@@ -1,11 +1,10 @@
 'use client';
-
 import { useState, useEffect } from 'react';
 import { ShieldAlert, ArrowDownNarrowWide, Lock, Bell, Calculator, History } from 'lucide-react';
 import { cn } from '@/shared/utils';
 import { useDatabase, useInventoryBatches, useProducts } from '@/core/db/hooks';
+import { getTenantInfo } from '@/core/auth/client';
 import type InventoryBatch from '@/core/db/models/InventoryBatch';
-
 interface Batch {
   id: string;
   sku: string;
@@ -18,16 +17,11 @@ interface Batch {
   blocked: boolean;
   action: string | null;
 }
-
 const TODAY = new Date(); // TODO: replace with WatermelonDB server-synced timestamp for testability
-
 const rupiah = (value: number) => 'Rp' + Math.round(value).toLocaleString('id-ID');
-
 const daysLeft = (iso: string) => Math.round((new Date(iso + 'T00:00:00').getTime() - TODAY.getTime()) / 86400000);
-
 type Range = '7' | '14' | '30' | 'all';
 type Sort = 'fefo' | 'latest' | 'value';
-
 export default function KedaluwarsaPage() {
   const { batches: rawBatches, isLoading } = useInventoryBatches();
   const { products } = useProducts();
@@ -37,6 +31,10 @@ export default function KedaluwarsaPage() {
   }
   const db = useDatabase();
 
+  // Branch name from device registration — all batches on this device belong
+  // to the same branch, so a single lookup is sufficient.
+  const branchName = getTenantInfo()?.branchName ?? 'Cabang';
+
   const batches: Batch[] = rawBatches.map(b => ({
     id: b.id,
     sku: b.productId,
@@ -45,23 +43,20 @@ export default function KedaluwarsaPage() {
     expiry: b.expiryDate instanceof Date
       ? b.expiryDate.toISOString().split('T')[0]
       : new Date(Number(b.expiryDate)).toISOString().split('T')[0],
-    branch: b.branchId,
+    branch: branchName,
     qty: b.currentQty,
     cost: b.unitCost,
     blocked: b.isBlocked,
     action: b.isBlocked ? 'blocked' : null,
   }));
-
   const [range, setRange] = useState<Range>('30');
   const [sort, setSort] = useState<Sort>('fefo');
   const [blockedBatches, setBlockedBatches] = useState<Set<string>>(new Set());
   const [returnRequested, setReturnRequested] = useState<Set<string>>(new Set());
   const [log, setLog] = useState<string[]>([]);
-
   useEffect(() => {
     setBlockedBatches(new Set(rawBatches.filter(b => b.isBlocked).map(b => b.id)));
   }, [rawBatches]);
-
   const bucketDefs = [
     { key: 'expired', label: 'Kedaluwarsa', tone: 'danger', test: (d: number) => d <= 0 },
     { key: '7', label: '≤7 hari', tone: 'danger', test: (d: number) => d > 0 && d <= 7 },
@@ -69,13 +64,11 @@ export default function KedaluwarsaPage() {
     { key: '30', label: '15–30 hari', tone: 'warn', test: (d: number) => d > 14 && d <= 30 },
     { key: 'later', label: '>30 hari', tone: 'calm', test: (d: number) => d > 30 },
   ];
-
   const inRange = (batch: Batch) => {
     if (range === 'all') return true;
     const days = daysLeft(batch.expiry);
     return days <= Number(range);
   };
-
   const getStatus = (batch: Batch) => {
     const days = daysLeft(batch.expiry);
     if (blockedBatches.has(batch.id)) return { chip: 'bg-[#101828] text-white', text: 'Diblokir' };
@@ -84,13 +77,11 @@ export default function KedaluwarsaPage() {
     if (days <= 30) return { chip: 'bg-[#fdf0da] text-[#8a5300]', text: 'Perhatian' };
     return { chip: 'bg-[#e3f4e9] text-[#136b3f]', text: 'Normal' };
   };
-
   const sortedBatches = batches.filter(inRange).sort((a, b) => {
     if (sort === 'latest') return daysLeft(b.expiry) - daysLeft(a.expiry);
     if (sort === 'value') return (b.qty * b.cost) - (a.qty * a.cost);
     return daysLeft(a.expiry) - daysLeft(b.expiry);
   });
-
   const handleBlock = async (id: string) => {
     // Optimistic UI update
     setBlockedBatches((prev) => { const next = new Set(prev); next.add(id); return next; });
@@ -111,7 +102,6 @@ export default function KedaluwarsaPage() {
       }
     }
   };
-
   const handleUnblock = async (id: string) => {
     setBlockedBatches((prev) => { const next = new Set(prev); next.delete(id); return next; });
     const batch = batches.find((b) => b.id === id);
@@ -130,7 +120,6 @@ export default function KedaluwarsaPage() {
       }
     }
   };
-
   const handleReturn = (id: string) => {
     setReturnRequested((prev) => {
       const next = new Set(prev);
@@ -142,7 +131,6 @@ export default function KedaluwarsaPage() {
       setLog((prev) => [`Retur supplier diajukan untuk ${batch.name} batch ${batch.batch}.`, ...prev.slice(0, 3)]);
     }
   };
-
   const chartData = [
     { label: 'Kedaluwarsa', tone: 'danger', count: batches.filter((b) => daysLeft(b.expiry) <= 0).length },
     { label: '≤7 hari', tone: 'danger', count: batches.filter((b) => { const d = daysLeft(b.expiry); return d > 0 && d <= 7; }).length },
@@ -151,9 +139,7 @@ export default function KedaluwarsaPage() {
     { label: '>30 hari', tone: 'calm', count: batches.filter((b) => daysLeft(b.expiry) > 30).length },
   ];
   const maxCount = Math.max(1, ...chartData.map((d) => d.count));
-
   const blockedList = batches.filter((b) => blockedBatches.has(b.id));
-
   return (
     <div className="grid gap-6">
       {/* Bucket Cards + Notice */}
@@ -201,7 +187,6 @@ export default function KedaluwarsaPage() {
           <span>Kasir otomatis menolak pemindaian bila seluruh batch SKU sudah kedaluwarsa atau diblokir. Batch dengan kedaluwarsa terdekat selalu diambil lebih dulu.</span>
         </div>
       </section>
-
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_minmax(280px,330px)] gap-6 items-start">
         <div className="grid gap-6">
           {/* Chart */}
@@ -232,7 +217,6 @@ export default function KedaluwarsaPage() {
               </div>
             </div>
           </section>
-
           {/* Table */}
           <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
             <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
@@ -275,7 +259,6 @@ export default function KedaluwarsaPage() {
                   </select>
                 </label>
               </div>
-
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[660px] text-[13px]">
                   <thead>
@@ -300,7 +283,6 @@ export default function KedaluwarsaPage() {
                       const status = getStatus(batch);
                       const isBlocked = blockedBatches.has(batch.id);
                       const isReturnRequested = returnRequested.has(batch.id);
-
                       return (
                         <tr key={batch.id} className="border-b border-[#e2e6ec]">
                           <td className="p-2.5">
@@ -358,7 +340,6 @@ export default function KedaluwarsaPage() {
             </div>
           </section>
         </div>
-
         {/* Sidebar */}
         <aside className="grid gap-4 content-start">
           <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
@@ -381,7 +362,6 @@ export default function KedaluwarsaPage() {
               </ul>
             </div>
           </section>
-
           <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
             <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
               <h2 className="m-0 text-[15px] font-semibold">Diblokir dari kasir</h2>
@@ -411,7 +391,6 @@ export default function KedaluwarsaPage() {
               )}
             </div>
           </section>
-
           <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
             <div className="p-4 lg:p-5 border-b border-[#e2e6ec]">
               <h2 className="m-0 text-[15px] font-semibold">Peringatan terbaru</h2>

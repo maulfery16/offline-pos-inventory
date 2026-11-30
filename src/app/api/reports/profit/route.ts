@@ -1,36 +1,28 @@
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
-
-
 // GET /api/reports/profit?from=&to=&branchId=
 export async function GET(request: NextRequest) {
   try {
     const tenantId = request.headers.get('x-tenant-id');
     const jwtBranchId = request.headers.get('x-branch-id');
-
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
-
     const { searchParams } = request.nextUrl;
     const from = searchParams.get('from');
     const to = searchParams.get('to');
     const branchIdParam = searchParams.get('branchId') ?? jwtBranchId;
-
     if (!from || !to) {
       return NextResponse.json(
         { error: 'Missing required params: from, to (ISO date strings)' },
         { status: 400 }
       );
     }
-
     const fromDate = new Date(from);
     const toDate = new Date(to);
     toDate.setHours(23, 59, 59, 999); // include end of day
-
     const transactions = await prisma.transaction.findMany({
       where: {
         tenantId,
@@ -40,6 +32,9 @@ export async function GET(request: NextRequest) {
       include: {
         items: {
           include: {
+            product: {
+              select: { name: true, sku: true },
+            },
             batchesApplied: {
               include: {
                 inventoryBatch: {
@@ -51,17 +46,19 @@ export async function GET(request: NextRequest) {
         },
       },
     });
-
     let totalRevenue = 0;
     let totalCOGS = 0;
-    const itemSummary: Array<{
-      transactionId: string;
+
+    // Aggregate by productId so each product appears once in the summary
+    const productMap = new Map<string, {
       productId: string;
+      productName: string;
+      sku: string;
       quantity: number;
       revenue: number;
       cogs: number;
       grossProfit: number;
-    }> = [];
+    }>();
 
     for (const tx of transactions) {
       for (const item of tx.items) {
@@ -74,15 +71,35 @@ export async function GET(request: NextRequest) {
         totalRevenue += revenue;
         totalCOGS += cogs;
 
-        itemSummary.push({
-          transactionId: tx.id,
-          productId: item.productId,
-          quantity: item.quantity,
-          revenue,
-          cogs,
-          grossProfit,
-        });
+        const existing = productMap.get(item.productId);
+        if (existing) {
+          existing.quantity += item.quantity;
+          existing.revenue += revenue;
+          existing.cogs += cogs;
+          existing.grossProfit += grossProfit;
+        } else {
+          productMap.set(item.productId, {
+            productId: item.productId,
+            productName: item.product?.name ?? '—',
+            sku: item.product?.sku ?? item.productId,
+            quantity: item.quantity,
+            revenue,
+            cogs,
+            grossProfit,
+          });
+        }
       }
+    }
+
+    const itemSummary = Array.from(productMap.values());
+    // Payment method breakdown — sum totalAmount per method
+    const paymentBreakdown = { tunai: 0, qris: 0, kartu: 0 };
+    for (const tx of transactions) {
+      const method = tx.paymentMethod.toLowerCase();
+      const amount = Number(tx.totalAmount);
+      if (method === 'tunai') paymentBreakdown.tunai += amount;
+      else if (method === 'qris') paymentBreakdown.qris += amount;
+      else if (method === 'kartu') paymentBreakdown.kartu += amount;
     }
 
     return NextResponse.json({
@@ -97,6 +114,7 @@ export async function GET(request: NextRequest) {
           ? (((totalRevenue - totalCOGS) / totalRevenue) * 100).toFixed(2)
           : '0.00',
       transactionCount: transactions.length,
+      paymentBreakdown,
       items: itemSummary,
     });
   } catch (error) {

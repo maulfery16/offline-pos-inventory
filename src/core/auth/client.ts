@@ -1,53 +1,42 @@
 'use client'
-
 const DEVICE_TOKEN_KEY = 'deviceToken'
 const SESSION_TOKEN_KEY = 'sessionToken'
-
 function isBrowser(): boolean {
   return typeof window !== 'undefined'
 }
-
 // Device JWT (30d) — issued on device registration
 export function getDeviceToken(): string | null {
   if (!isBrowser()) return null
   return localStorage.getItem(DEVICE_TOKEN_KEY)
 }
-
 export function setDeviceToken(token: string): void {
   if (!isBrowser()) return
   localStorage.setItem(DEVICE_TOKEN_KEY, token)
 }
-
 // Session token (8h) — issued on cashier PIN verify
 export function getSessionToken(): string | null {
   if (!isBrowser()) return null
   return localStorage.getItem(SESSION_TOKEN_KEY)
 }
-
 export function setSessionToken(token: string): void {
   if (!isBrowser()) return
   localStorage.setItem(SESSION_TOKEN_KEY, token)
 }
-
 export function clearDeviceToken(): void {
   if (!isBrowser()) return
   localStorage.removeItem(DEVICE_TOKEN_KEY)
 }
-
 export function clearSessionToken(): void {
   if (!isBrowser()) return
   localStorage.removeItem(SESSION_TOKEN_KEY)
 }
-
 export function clearAllTokens(): void {
   if (!isBrowser()) return
   localStorage.removeItem(DEVICE_TOKEN_KEY)
   localStorage.removeItem(SESSION_TOKEN_KEY)
   clearTenantInfo()
 }
-
 export interface TenantInfo { tenantName: string; branchName: string }
-
 export function getTenantInfo(): TenantInfo | null {
   if (!isBrowser()) return null
   try {
@@ -55,28 +44,73 @@ export function getTenantInfo(): TenantInfo | null {
     return raw ? JSON.parse(raw) as TenantInfo : null
   } catch { return null }
 }
-
 export function setTenantInfo(info: TenantInfo): void {
   if (!isBrowser()) return
   localStorage.setItem('tenantInfo', JSON.stringify(info))
 }
-
 export function clearTenantInfo(): void {
   if (!isBrowser()) return
   localStorage.removeItem('tenantInfo')
 }
-
 export function isDeviceRegistered(): boolean {
   return !!getDeviceToken()
 }
-
+/**
+ * Client-side pre-flight check: returns true only if the device JWT is present
+ * and its `exp` claim is in the future. Does NOT verify the signature — that
+ * happens server-side. Use this for UI decisions only (e.g. skipping a fetch
+ * that would obviously 401).
+ */
+export function isDeviceTokenLikelyValid(): boolean {
+  const token = getDeviceToken()
+  if (!token) return false
+  try {
+    const parts = token.split('.')
+    if (parts.length !== 3) return false
+    const payload = JSON.parse(
+      atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))
+    ) as Record<string, unknown>
+    return typeof payload.exp === 'number' && payload.exp * 1000 > Date.now()
+  } catch {
+    return false
+  }
+}
 // Returns Authorization header — prefers session token, falls back to device token
 export function getAuthHeaders(): Record<string, string> {
   const token = getSessionToken() || getDeviceToken()
   if (!token) return {}
   return { Authorization: `Bearer ${token}` }
 }
+/**
+ * Authenticated fetch wrapper for all dashboard API calls.
+ * - Automatically injects the Authorization header from the stored token.
+ * - On HTTP 401: clears the session token and redirects to /masuk.
+ *   The device token is preserved — the user only needs to re-login, not re-register.
+ * - All other responses are returned as-is for the caller to handle.
+ *
+ * Usage: replace `fetch('/api/...', { headers: getAuthHeaders() })` with
+ *        `apiFetch('/api/...')` everywhere in dashboard pages.
+ */
+export async function apiFetch(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers)
+  const authHeaders = getAuthHeaders()
+  if (authHeaders.Authorization) {
+    headers.set('Authorization', authHeaders.Authorization)
+  }
 
+  const response = await fetch(input, { ...init, headers })
+
+  if (response.status === 401 && isBrowser()) {
+    clearSessionToken()
+    // Preserve device token — user only needs to re-login, not re-register.
+    window.location.href = '/masuk'
+  }
+
+  return response
+}
 /**
  * Decodes the role claim from the session JWT without verifying the signature.
  * Signature verification happens server-side; this is purely for UI gating.
@@ -97,7 +131,6 @@ export function decodeSessionRole(): string | null {
     return null
   }
 }
-
 /**
  * Client-side JWT payload decoder (no signature verification).
  * Only use for UI-layer decisions (e.g. role guards, display data).

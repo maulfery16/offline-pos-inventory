@@ -7,7 +7,7 @@ import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { decodeSessionToken, getSessionToken, getAuthHeaders, getTenantInfo } from '@/core/auth/client';
 import { useDatabase, useProducts, useInventoryBatches } from '@/core/db/hooks';
 import { useCartStore } from '@/features/pos/store';
-import useSyncManager from '@/core/sync/useSyncManager';
+import { useSyncContext } from '@/core/sync/SyncContext';
 import { v4 as uuidv4 } from 'uuid';
 import { Q } from '@nozbe/watermelondb';
 import { checkProductExpiry } from '@/features/inventory/expiryGuard';
@@ -17,6 +17,7 @@ import { usePrinter } from '@/features/pos/hooks/usePrinter';
 type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
 
 interface Product {
+  id: string;    // WatermelonDB UUID — used as productId for FEFO deduction
   sku: string;
   name: string;
   price: number;
@@ -65,11 +66,12 @@ export default function KasirPage() {
   const [voidError, setVoidError] = useState(false);
   const [isVoidVerifying, setIsVoidVerifying] = useState(false);
   const [showReceiptDialog, setShowReceiptDialog] = useState(false);
-  const [lastTransaction, setLastTransaction] = useState<{ total: number; method: PaymentMethod; cash: number; change: number; syncedOnline: boolean; ref: string } | null>(null);
+  const [lastTransaction, setLastTransaction] = useState<{ total: number; method: PaymentMethod; cash: number; change: number; syncedOnline: boolean; ref: string; receiptNumber: string } | null>(null);
   const [cartSnapshot, setCartSnapshot] = useState<CartSnapshot[]>([]);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [pendingRestoreId, setPendingRestoreId] = useState<string | null>(null);
   const [expiryBlockedMessage, setExpiryBlockedMessage] = useState<string | null>(null);
+
   const scanInputRef = useRef<HTMLInputElement>(null);
   const clearConfirmBtnRef = useRef<HTMLButtonElement>(null);
   const restoreConfirmBtnRef = useRef<HTMLButtonElement>(null);
@@ -78,7 +80,7 @@ export default function KasirPage() {
   const db = useDatabase();
   const { products: rawProducts } = useProducts(scanInput.length >= 2 ? scanInput : undefined);
   const { batches: allBatches } = useInventoryBatches();
-  const { isSyncing, triggerSync } = useSyncManager(db);
+  const { isSyncing, triggerSync } = useSyncContext();
   const { isConnected: printerConnected, isSupported: printerSupported, connect: connectPrinter, print: printReceipt } = usePrinter();
 
   // Count today's transactions from WatermelonDB
@@ -109,6 +111,7 @@ export default function KasirPage() {
       return expT < now;
     });
     return {
+      id: p.id,
       sku: p.sku,
       name: p.name,
       price: p.sellingPrice,
@@ -143,7 +146,7 @@ export default function KasirPage() {
     if (product.blocked) return;
     setScanError('');
     storeAddItem({
-      productId: product.sku,
+      productId: product.id,   // UUID for backend FEFO deduction
       name: product.name,
       sku: product.sku,
       sellingPrice: product.price,
@@ -193,9 +196,11 @@ export default function KasirPage() {
     const existing = cartItems.find(i => i.sku === sku);
     if (existing) {
       const newQty = existing.quantity + delta;
-      storeUpdateQty(sku, Math.max(0, newQty));
+      storeUpdateQty(existing.productId, Math.max(0, newQty));
     }
   }, [cartItems, storeUpdateQty]);
+
+
 
   const removeFromCart = useCallback((sku: string) => {
     storeRemoveItem(sku);
@@ -268,6 +273,7 @@ export default function KasirPage() {
     if (paymentMethod === 'Tunai' && cashReceived < total) return;
     const actualCash = paymentMethod === 'Tunai' ? cashReceived : total;
     const txRef = uuidv4();
+    const receiptNumber = `RCP-${txRef.slice(0, 8).toUpperCase()}`;
 
     // Write transaction to WatermelonDB — NEVER call fetch/API directly
     if (db) {
@@ -329,7 +335,7 @@ export default function KasirPage() {
       sku: i.sku, name: i.name, price: i.sellingPrice, batch: '—', days: 0, stock: 0, qty: i.quantity
     }))]);
     // P2-A: record sync state
-    setLastTransaction({ total, method: paymentMethod, cash: actualCash, change: paymentMethod === 'Tunai' ? change : 0, syncedOnline: isOnline, ref: txRef });
+    setLastTransaction({ total, method: paymentMethod, cash: actualCash, change: paymentMethod === 'Tunai' ? change : 0, syncedOnline: isOnline, ref: txRef, receiptNumber });
     setShowReceiptDialog(true);
     storeClearCart();
     setCashReceived(0);
@@ -590,27 +596,53 @@ export default function KasirPage() {
                     <p className="m-0 text-sm tabular-nums whitespace-nowrap">{rupiah(item.sellingPrice * item.quantity)}</p>
                     <div className="col-span-2 flex items-center flex-wrap gap-2">
                       <div className="flex items-center gap-1">
-                        {/* A11y-D: aria-label on qty steppers */}
                         <button
                           type="button"
                           onClick={() => updateQty(item.sku, -1)}
                           aria-label={`Kurangi jumlah ${item.name}`}
-                          className="w-8 h-8 grid place-items-center border border-[#cbd2dc] rounded-[6px] bg-white cursor-pointer"
+                          className="w-8 h-8 grid place-items-center border border-[#cbd2dc] rounded-[6px] bg-white cursor-pointer hover:border-[#0f6d5f] transition-colors"
                         >
                           −
                         </button>
-                        {/* D-C: text-sm for qty */}
-                        <output className="min-w-[32px] text-center text-sm tabular-nums">{item.quantity}</output>
+
+                        {/* key resets the uncontrolled input when stepper buttons change qty */}
+                        <input
+                          key={item.quantity}
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          defaultValue={item.quantity}
+                          onFocus={(e) => e.target.select()}
+                          onBlur={(e) => {
+                            const v = parseInt(e.target.value, 10);
+                            storeUpdateQty(item.productId, v > 0 ? v : 1);
+                            setTimeout(() => scanInputRef.current?.focus(), 0);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const v = parseInt((e.target as HTMLInputElement).value, 10);
+                              storeUpdateQty(item.productId, v > 0 ? v : 1);
+                              setTimeout(() => scanInputRef.current?.focus(), 0);
+                            }
+                            if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setTimeout(() => scanInputRef.current?.focus(), 0);
+                            }
+                          }}
+                          aria-label={`Jumlah ${item.name}`}
+                          className="w-14 h-8 text-center text-sm tabular-nums border border-[#cbd2dc] rounded-[6px] bg-white focus:outline-none focus:border-[#0f6d5f] focus:ring-2 focus:ring-[#0f6d5f]/20"
+                        />
+
                         <button
                           type="button"
                           onClick={() => updateQty(item.sku, 1)}
                           aria-label={`Tambah jumlah ${item.name}`}
-                          className="w-8 h-8 grid place-items-center border border-[#cbd2dc] rounded-[6px] bg-white cursor-pointer"
+                          className="w-8 h-8 grid place-items-center border border-[#cbd2dc] rounded-[6px] bg-white cursor-pointer hover:border-[#0f6d5f] transition-colors"
                         >
                           +
                         </button>
                       </div>
-                      {/* D-C: text-xs for remove button */}
                       <button
                         type="button"
                         onClick={() => handleVoidRequest(item.sku)}
@@ -855,7 +887,7 @@ export default function KasirPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 id="receipt-dialog-title" className="m-0 text-lg font-bold">Transaksi selesai</h2>
-                  <p className="m-0 mt-1 text-xs text-[#5a6675]">Struk #{lastTransaction.ref} · {userName}</p>
+                  <p className="m-0 mt-1 text-xs text-[#5a6675]">Struk {lastTransaction.receiptNumber} · {userName}</p>
                 </div>
                 {/* P2-A: conditional sync badge */}
                 {lastTransaction.syncedOnline

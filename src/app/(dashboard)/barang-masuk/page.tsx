@@ -12,9 +12,9 @@ import {
 import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
 import { useDatabase } from '@/core/db/hooks';
-import { getAuthHeaders } from '@/core/auth/client';
+import { apiFetch } from '@/core/auth/client';
 import { toast } from 'sonner';
-import useSyncManager from '@/core/sync/useSyncManager';
+import { useSyncContext } from '@/core/sync/SyncContext';
 import { inboundHeaderSchema, inboundLineSchema } from '@/features/inventory/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
 import { fieldBorder } from '@/shared/components/forms/fieldBorder';
@@ -64,7 +64,7 @@ function StatusBadge({ level, text }: { level: string; text: string }) {
 
 export default function BarangMasukPage() {
   const db = useDatabase();
-  const { triggerSync } = useSyncManager(db);
+  const { triggerSync } = useSyncContext();
   const [isSaving, setIsSaving] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [showMobileSummary, setShowMobileSummary] = useState(false);
@@ -102,7 +102,7 @@ export default function BarangMasukPage() {
   const [warehouseOptions, setWarehouseOptions] = useState<{ value: string; label: string }[]>([]);
 
   useEffect(() => {
-    fetch('/api/branches', { headers: getAuthHeaders() })
+    apiFetch('/api/branches')
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then((json: { data: Array<{ id: string; name: string }> }) => {
         setWarehouseOptions((json.data ?? []).map(b => ({ value: b.name, label: b.name })));
@@ -158,9 +158,7 @@ export default function BarangMasukPage() {
 
     // 2. Fallback: query backend API (covers cases where WatermelonDB not yet synced)
     try {
-      const res = await fetch(`/api/products?search=${encodeURIComponent(sku)}`, {
-        headers: getAuthHeaders(),
-      });
+      const res = await apiFetch(`/api/products?search=${encodeURIComponent(sku)}`);
       if (res.ok) {
         const json = await res.json() as { data: Array<{ id: string; sku: string; name: string; unit?: string; defaultPrice?: number }> };
         const match = (json.data ?? []).find(p => p.sku === sku);
@@ -248,9 +246,9 @@ export default function BarangMasukPage() {
           sellingPrice: Math.round(line.cost * (1 + line.margin / 100)),
         })),
       };
-      const res = await fetch('/api/inbound', {
+      const res = await apiFetch('/api/inbound', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Gagal menyimpan');

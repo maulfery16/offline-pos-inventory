@@ -21,7 +21,7 @@ import {
   ScanBarcode,
 } from 'lucide-react';
 import type { TabProps } from '../types';
-import { getAuthHeaders } from '@/core/auth/client';
+import { apiFetch } from '@/core/auth/client';
 import { cn } from '@/shared/utils/index';
 import { productFormSchema } from '@/features/inventory/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
@@ -125,7 +125,7 @@ export default function ProductTab({ tenantId }: TabProps) {
     setLoading(true);
     try {
       const url = `/api/products?page=${params.page}&limit=${PAGE_SIZE}&search=${encodeURIComponent(params.search)}&sort=${params.sortField}&order=${params.sortDir}`;
-      const res = await fetch(url, { headers: getAuthHeaders() });
+      const res = await apiFetch(url);
       if (!res.ok) throw new Error('Gagal memuat produk');
       const json = await res.json() as {
         data: Product[];
@@ -195,9 +195,9 @@ export default function ProductTab({ tenantId }: TabProps) {
         defaultPrice: data.defaultPrice,
       };
       if (editTarget) {
-        const res = await fetch(`/api/products/${editTarget.id}`, {
+        const res = await apiFetch(`/api/products/${editTarget.id}`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
         if (!res.ok) {
@@ -208,9 +208,9 @@ export default function ProductTab({ tenantId }: TabProps) {
         setProducts(prev => prev.map(p => (p.id === updated.id ? updated : p)));
         toast.success('Produk berhasil diperbarui');
       } else {
-        const res = await fetch('/api/products', {
+        const res = await apiFetch('/api/products', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
         if (!res.ok) {
@@ -232,9 +232,8 @@ export default function ProductTab({ tenantId }: TabProps) {
   // ── Deactivate ─────────────────────────────────────────────────────────────
   const handleDeactivate = async (product: Product) => {
     try {
-      const res = await fetch(`/api/products/${product.id}`, {
+      const res = await apiFetch(`/api/products/${product.id}`, {
         method: 'DELETE',
-        headers: getAuthHeaders(),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -259,9 +258,8 @@ export default function ProductTab({ tenantId }: TabProps) {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const res = await fetch('/api/products/import', {
+      const res = await apiFetch('/api/products/import', {
         method: 'POST',
-        headers: getAuthHeaders(), // no Content-Type — browser sets multipart boundary
         body: formData,
       });
       const json = await res.json() as {

@@ -1,10 +1,9 @@
 'use client';
-
 import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
-import { getAuthHeaders } from '@/core/auth/client';
+import { apiFetch } from '@/core/auth/client';
 import { cn } from '@/shared/utils';
 import { branchFormSchema } from '@/features/tenants/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
@@ -12,7 +11,6 @@ import { fieldBorder } from '@/shared/components/forms/fieldBorder';
 import type { TabProps } from '../types';
 import { ChevronUp, Pencil, PlusCircle } from 'lucide-react';
 import { Input } from '@/shared/components/ui/input';
-
 interface Branch {
   id: string;
   name: string;
@@ -20,7 +18,6 @@ interface Branch {
   address: string | null;
   createdAt: string;
 }
-
 export default function BranchTab({ tenantId, branchId }: TabProps) {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState(true);
@@ -28,7 +25,6 @@ export default function BranchTab({ tenantId, branchId }: TabProps) {
   const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
-
   const {
     register,
     handleSubmit,
@@ -38,25 +34,19 @@ export default function BranchTab({ tenantId, branchId }: TabProps) {
   } = useForm({
     resolver: zodResolver(branchFormSchema),
   });
-
   const editForm = useForm<{ name: string; address: string }>({
     defaultValues: { name: '', address: '' },
   });
-
   // Suppress unused-var lint — props are kept to match TabProps contract
   void tenantId;
   void branchId;
-
   useEffect(() => {
     fetchBranches();
   }, []);
-
   async function fetchBranches() {
     setLoading(true);
     try {
-      const res = await fetch('/api/branches', {
-        headers: getAuthHeaders(),
-      });
+      const res = await apiFetch('/api/branches');
       if (!res.ok) throw new Error('Gagal memuat data cabang');
       const json = await res.json();
       setBranches(json.data ?? []);
@@ -66,15 +56,13 @@ export default function BranchTab({ tenantId, branchId }: TabProps) {
       setLoading(false);
     }
   }
-
   const onSubmit = handleSubmit(async (data) => {
     setSubmitting(true);
     try {
-      const res = await fetch('/api/branches', {
+      const res = await apiFetch('/api/branches', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...getAuthHeaders(),
         },
         body: JSON.stringify({
           name: data.name.trim(),
@@ -97,25 +85,22 @@ export default function BranchTab({ tenantId, branchId }: TabProps) {
       setSubmitting(false);
     }
   });
-
   function handleCancel() {
     setShowForm(false);
     reset();
   }
-
   function startEdit(branch: Branch) {
     setEditingId(branch.id);
     editForm.setValue('name', branch.name);
     editForm.setValue('address', branch.address ?? '');
   }
-
   async function submitEdit(data: { name: string; address: string }) {
     if (!editingId) return;
     setEditSubmitting(true);
     try {
-      const res = await fetch(`/api/branches/${editingId}`, {
+      const res = await apiFetch(`/api/branches/${editingId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: data.name.trim(), address: data.address.trim() || null }),
       });
       if (!res.ok) {
@@ -133,7 +118,6 @@ export default function BranchTab({ tenantId, branchId }: TabProps) {
       setEditSubmitting(false);
     }
   }
-
   return (
     <div className="rounded-[14px] border border-[#e2e6ec] bg-white">
       {/* Header */}
@@ -161,7 +145,6 @@ export default function BranchTab({ tenantId, branchId }: TabProps) {
           )}
         </button>
       </div>
-
       {/* Inline add form */}
       {showForm && (
         <form
@@ -232,7 +215,6 @@ export default function BranchTab({ tenantId, branchId }: TabProps) {
           </div>
         </form>
       )}
-
       {/* Table */}
       <div className="overflow-x-auto">
         {loading ? (
@@ -381,7 +363,6 @@ export default function BranchTab({ tenantId, branchId }: TabProps) {
                 ))}
               </tbody>
             </table>
-
             {/* Mobile card list */}
             <ul className="sm:hidden divide-y divide-[#e2e6ec] list-none m-0 p-0">
               {branches.map((b) => (

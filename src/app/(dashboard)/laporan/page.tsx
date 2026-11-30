@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Info, RefreshCw } from 'lucide-react';
+import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
-import { getAuthHeaders, decodeSessionToken, getSessionToken, getTenantInfo } from '@/core/auth/client';
+import { apiFetch, decodeSessionToken, getSessionToken, getTenantInfo } from '@/core/auth/client';
 
 type Period = 'today' | 'week' | 'month';
 
@@ -25,10 +25,31 @@ interface ReportData {
   grossProfit: number;
   grossMarginPct: string;
   transactionCount: number;
+  paymentBreakdown: { tunai: number; qris: number; kartu: number };
   items: ReportItem[];
 }
 
+interface ShiftReport {
+  id: string;
+  closedAt: string;
+  expectedCash: number;
+  physicalCash: number;
+  variance: number;
+  status: 'ok' | 'review';
+  note: string | null;
+  transactionCount: number;
+  totalRevenue: number;
+}
+
 const rupiah = (value: number) => 'Rp' + Math.round(value).toLocaleString('id-ID');
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+}
 
 function getPeriodRange(period: Period): { from: Date; to: Date } {
   const now = new Date();
@@ -58,6 +79,9 @@ export default function LaporanPage() {
   const [isLoadingReport, setIsLoadingReport] = useState(false);
   const [isErrorReport, setIsErrorReport] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
+  const [shiftHistory, setShiftHistory] = useState<ShiftReport[]>([]);
+  const [isLoadingShifts, setIsLoadingShifts] = useState(false);
+  const [expandedShiftId, setExpandedShiftId] = useState<string | null>(null);
 
   useEffect(() => {
     setIsOnline(navigator.onLine);
@@ -71,14 +95,21 @@ export default function LaporanPage() {
     };
   }, []);
 
+  const fetchShiftHistory = () => {
+    setIsLoadingShifts(true);
+    apiFetch('/api/reports/shift?limit=20')
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data?.data) setShiftHistory(data.data); })
+      .catch(() => {})
+      .finally(() => setIsLoadingShifts(false));
+  };
+
   const fetchReport = () => {
     if (!isOnline) return;
     const { from, to } = getPeriodRange(period);
     setIsLoadingReport(true);
     setIsErrorReport(false);
-    fetch(`/api/reports/profit?from=${from.toISOString()}&to=${to.toISOString()}`, {
-      headers: { ...getAuthHeaders() },
-    })
+    apiFetch(`/api/reports/profit?from=${from.toISOString()}&to=${to.toISOString()}`)
       .then((res) => {
         if (!res.ok) throw new Error('Non-OK response');
         return res.json();
@@ -93,6 +124,11 @@ export default function LaporanPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [period, isOnline]);
 
+  useEffect(() => {
+    if (isOnline) fetchShiftHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline]);
+
   // Derived values from API response
   const totalRevenue = reportData?.totalRevenue ?? 0;
   const totalCOGS = reportData?.totalCOGS ?? 0;
@@ -102,12 +138,12 @@ export default function LaporanPage() {
   const products = reportData?.items ?? [];
   const basket = trxCount > 0 ? totalRevenue / trxCount : 0;
 
-  // Shift reconciliation (kept exactly as-is, using live revenue for expected cash)
-  const expectedCash = Math.round(totalRevenue * 0.62);
-  const qrisAmount = Math.round(totalRevenue * 0.26);
-  const cardAmount = Math.round(totalRevenue * 0.12);
-  const cashValue = typeof shiftCash === 'number' ? shiftCash : 0;
-  const variance = cashValue - expectedCash;
+  // Shift reconciliation — real payment breakdown from API
+  const expectedCash = reportData?.paymentBreakdown.tunai ?? 0;
+  const qrisAmount   = reportData?.paymentBreakdown.qris  ?? 0;
+  const cardAmount   = reportData?.paymentBreakdown.kartu ?? 0;
+  const cashValue    = typeof shiftCash === 'number' ? shiftCash : 0;
+  const variance     = cashValue - expectedCash;
 
   const handleShiftClose = async (type: 'ok' | 'review') => {
     if (!isOnline) {
@@ -117,9 +153,9 @@ export default function LaporanPage() {
     const cashAmount = typeof shiftCash === 'number' ? shiftCash : 0;
     setIsClosingShift(true);
     try {
-      const res = await fetch('/api/reports/shift/close', {
+      const res = await apiFetch('/api/reports/shift/close', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cashAmount, note: shiftNote, status: type }),
       });
       if (!res.ok) {
@@ -128,6 +164,7 @@ export default function LaporanPage() {
       }
       setShiftResult(type);
       setShowShiftDialog(true);
+      fetchShiftHistory(); // refresh history after close
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Terjadi kesalahan saat menutup kasir.');
     } finally {
@@ -376,7 +413,7 @@ export default function LaporanPage() {
           )}
         </section>
 
-        {/* Shift Reconciliation — kept exactly as-is */}
+        {/* Shift Reconciliation */}
         <aside className="bg-white border border-[#e2e6ec] rounded-[14px]">
           <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
             <h2 className="m-0 text-[15px] font-semibold">Rekonsiliasi tutup kasir</h2>
@@ -385,21 +422,23 @@ export default function LaporanPage() {
           <div className="p-4 lg:p-5">
             <p className="text-[13px] text-[#5a6675]">{sessionPayload?.userName ?? 'Kasir'} · {getTenantInfo()?.branchName ?? 'Cabang'} · {trxCount} transaksi</p>
             <ul className="mt-3 grid gap-2 list-none m-0 p-0 text-[13px]">
-              {/* TODO: Replace with real payment breakdown from GET /api/reports/shift when Shift model is added */}
               <li className="flex items-baseline justify-between text-[#5a6675]">
-                <span>Kas seharusnya (sistem)</span>
+                <span>Kas seharusnya (tunai)</span>
                 <strong className="text-[#182230] tabular-nums">{rupiah(expectedCash)}</strong>
               </li>
-              <li className="flex items-baseline justify-between text-[#5a6675]">
-                <span>Pembayaran QRIS</span>
-                <strong className="text-[#182230] tabular-nums">{rupiah(qrisAmount)}</strong>
-              </li>
-              <li className="flex items-baseline justify-between text-[#5a6675]">
-                <span>Kartu debit/kredit</span>
-                <strong className="text-[#182230] tabular-nums">{rupiah(cardAmount)}</strong>
-              </li>
+              {qrisAmount > 0 && (
+                <li className="flex items-baseline justify-between text-[#5a6675]">
+                  <span>Pembayaran QRIS</span>
+                  <strong className="text-[#182230] tabular-nums">{rupiah(qrisAmount)}</strong>
+                </li>
+              )}
+              {cardAmount > 0 && (
+                <li className="flex items-baseline justify-between text-[#5a6675]">
+                  <span>Kartu debit/kredit</span>
+                  <strong className="text-[#182230] tabular-nums">{rupiah(cardAmount)}</strong>
+                </li>
+              )}
             </ul>
-            <p className="text-xs text-amber-600 mt-2">Estimasi berdasarkan rata-rata pembayaran</p>
             <div className="mt-3 grid gap-1.5">
               <label htmlFor="shift-cash" className="text-xs font-medium text-[#5a6675]">Kas fisik hasil hitung</label>
               <input
@@ -464,6 +503,126 @@ export default function LaporanPage() {
           </div>
         </aside>
       </div>
+
+      {/* Shift History Section */}
+      <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
+        <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-[#5a6675]" />
+            <h2 className="m-0 text-[15px] font-semibold">Riwayat tutup kasir</h2>
+          </div>
+          <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#f7f8fa] text-[#5a6675]">{shiftHistory.length} shift</span>
+        </div>
+
+        {isLoadingShifts && (
+          <div className="p-4 grid gap-2">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-14 bg-[#f7f8fa] rounded-[10px] animate-pulse" />
+            ))}
+          </div>
+        )}
+
+        {!isLoadingShifts && shiftHistory.length === 0 && (
+          <div className="flex flex-col items-center gap-2 p-8 text-[13px] text-[#5a6675]">
+            <Clock className="w-5 h-5 opacity-40" />
+            <p className="m-0">Belum ada shift yang ditutup.</p>
+            <p className="m-0 text-xs">Gunakan form rekonsiliasi di atas (pilih “Hari ini”) untuk menutup shift.</p>
+          </div>
+        )}
+
+        {!isLoadingShifts && shiftHistory.length > 0 && (
+          <ul className="divide-y divide-[#f0f2f5] list-none m-0 p-0">
+            {shiftHistory.map((shift) => {
+              const isExpanded = expandedShiftId === shift.id;
+              const isOk = shift.status === 'ok';
+              const absVariance = Math.abs(shift.variance);
+              return (
+                <li key={shift.id}>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedShiftId(isExpanded ? null : shift.id)}
+                    className="w-full flex items-center gap-3 px-4 lg:px-5 py-3.5 text-left hover:bg-[#f7f8fa] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0f6d5f]"
+                    aria-expanded={isExpanded}
+                  >
+                    {/* Status icon */}
+                    <span className="flex-none">
+                      {isOk
+                        ? <CheckCircle2 className="w-4 h-4 text-[#136b3f]" />
+                        : <AlertTriangle className="w-4 h-4 text-[#8a5300]" />
+                      }
+                    </span>
+
+                    {/* Date + time */}
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[13px] font-semibold text-[#182230]">
+                        {formatDate(shift.closedAt)}
+                        <span className="ml-2 text-[#5a6675] font-normal">{formatTime(shift.closedAt)}</span>
+                      </span>
+                      <span className="block mt-0.5 text-xs text-[#5a6675]">
+                        {shift.transactionCount} transaksi · {rupiah(shift.totalRevenue)}
+                      </span>
+                    </span>
+
+                    {/* Variance badge */}
+                    <span className={cn(
+                      'flex-none px-2 py-1 rounded-full text-xs font-semibold tabular-nums',
+                      shift.variance === 0 ? 'bg-[#e3f4e9] text-[#136b3f]' :
+                      absVariance <= 10000 ? 'bg-[#fdf0da] text-[#8a5300]' :
+                      'bg-[#fbe8e5] text-[#a52b22]'
+                    )}>
+                      {shift.variance === 0 ? 'Pas' : (shift.variance > 0 ? '+' : '') + rupiah(shift.variance)}
+                    </span>
+
+                    {/* Expand chevron */}
+                    <span className="flex-none text-[#8a94a3]">
+                      {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </span>
+                  </button>
+
+                  {/* Expanded detail */}
+                  {isExpanded && (
+                    <div className="px-4 lg:px-5 pb-4 grid gap-2 border-t border-[#f0f2f5] bg-[#fafbfc]">
+                      <dl className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-3 text-[13px]">
+                        <div className="p-3 rounded-[8px] bg-white border border-[#e2e6ec]">
+                          <dt className="text-xs text-[#5a6675]">Kas seharusnya</dt>
+                          <dd className="mt-0.5 font-semibold tabular-nums">{rupiah(shift.expectedCash)}</dd>
+                        </div>
+                        <div className="p-3 rounded-[8px] bg-white border border-[#e2e6ec]">
+                          <dt className="text-xs text-[#5a6675]">Kas fisik</dt>
+                          <dd className="mt-0.5 font-semibold tabular-nums">{rupiah(shift.physicalCash)}</dd>
+                        </div>
+                        <div className={cn(
+                          'p-3 rounded-[8px] border',
+                          shift.variance === 0 ? 'bg-[#e3f4e9] border-[#9ed6b4]' :
+                          absVariance <= 10000 ? 'bg-[#fdf0da] border-[#f1c97a]' :
+                          'bg-[#fbe8e5] border-[#f5b7b1]'
+                        )}>
+                          <dt className="text-xs text-[#5a6675]">Selisih</dt>
+                          <dd className="mt-0.5 font-semibold tabular-nums">
+                            {shift.variance === 0 ? '—' : (shift.variance > 0 ? '+' : '') + rupiah(shift.variance)}
+                          </dd>
+                        </div>
+                      </dl>
+                      {shift.note && (
+                        <p className="mt-1 text-xs text-[#5a6675] italic">{shift.note}</p>
+                      )}
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <span className={cn(
+                          'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium',
+                          isOk ? 'bg-[#e3f4e9] text-[#136b3f]' : 'bg-[#fdf0da] text-[#8a5300]'
+                        )}>
+                          {isOk ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                          {isOk ? 'Ditandai selesai' : 'Perlu ditinjau'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       {/* Shift Result Dialog */}
       <Dialog open={showShiftDialog && !!shiftResult} onOpenChange={(open) => { if (!open) { setShowShiftDialog(false); setShiftResult(null); } }}>
