@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { AlertTriangle, CheckCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
-import { getAuthHeaders } from '@/core/auth/client';
+import { apiFetch } from '@/core/auth/client';
 import {
   Dialog,
   DialogContent,
@@ -63,9 +63,7 @@ function AnomalySectionInner() {
     setIsLoading(true);
     setOfflineError(false);
     try {
-      const res = await fetch('/api/inventory/anomalies', {
-        headers: getAuthHeaders(),
-      });
+      const res = await apiFetch('/api/inventory/anomalies');
       if (!res.ok) throw new Error('fetch failed');
       const data: AnomalyEntry[] = await res.json();
       setAnomalies(data);
@@ -98,12 +96,9 @@ function AnomalySectionInner() {
     if (!resolveTarget || correctedQty === '') return;
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/inventory/anomalies/resolve', {
+      const res = await apiFetch('/api/inventory/anomalies/resolve', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getAuthHeaders(),
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ batchId: resolveTarget.id, correctedQty: Number(correctedQty) }),
       });
 

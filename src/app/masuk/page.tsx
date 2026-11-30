@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Store, Wifi, WifiOff, Eye, EyeOff, Check, ChevronDown, AlertCircle, CloudOff, Tablet } from 'lucide-react';
-import { getDeviceToken, setSessionToken, setDeviceToken, getAuthHeaders, setTenantInfo, getTenantInfo } from '@/core/auth/client';
+import { getDeviceToken, setSessionToken, setDeviceToken, clearDeviceToken, getAuthHeaders, setTenantInfo, getTenantInfo } from '@/core/auth/client';
 import { usePendingSyncCount } from '@/core/sync/usePendingSyncCount';
 import { deviceRegistrationSchema, kasirLoginSchema, adminLoginSchema, type DeviceRegistrationForm, type AdminLoginForm } from '@/core/auth/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
@@ -47,6 +47,7 @@ export default function MasukPage() {
 
   // Device registration state
   const [showRegister, setShowRegister] = useState(false);
+  const [reRegisterReason, setReRegisterReason] = useState<string | null>(null);
   const [isRegistering, setIsRegistering] = useState(false);
   const [regError, setRegError] = useState('');
 
@@ -90,7 +91,15 @@ export default function MasukPage() {
 
   const loadKasirList = (token: string) => {
     fetch('/api/users?role=kasir', { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => r.ok ? r.json() : null)
+      .then((r) => {
+        if (r.status === 401) {
+          clearDeviceToken();
+          setReRegisterReason('Sesi perangkat telah berakhir. Daftarkan ulang perangkat ini.');
+          setShowRegister(true);
+          return null;
+        }
+        return r.ok ? r.json() : null;
+      })
       .then((data) => {
         const list = data?.data ?? data?.users ?? [];
         if (list.length > 0) {
@@ -118,7 +127,15 @@ export default function MasukPage() {
     if (!deviceToken) return;
     setCabangLoading(true);
     fetch('/api/branches', { headers: getAuthHeaders() })
-      .then((r) => r.ok ? r.json() : null)
+      .then((r) => {
+        if (r.status === 401) {
+          clearDeviceToken();
+          setReRegisterReason('Sesi perangkat telah berakhir. Daftarkan ulang perangkat ini.');
+          setShowRegister(true);
+          return null;
+        }
+        return r.ok ? r.json() : null;
+      })
       .then((data) => {
         const branches = data?.data ?? data?.branches ?? [];
         if (branches.length > 0) {
@@ -165,6 +182,7 @@ export default function MasukPage() {
         setTenantInfo({ tenantName: resData.tenantName ?? '', branchName: resData.branchName ?? '' });
       }
       setShowRegister(false);
+      setReRegisterReason(null);
       loadKasirList(resData.token);
     } catch {
       setRegError('Koneksi gagal. Periksa jaringan internet.');
@@ -360,6 +378,13 @@ export default function MasukPage() {
                 </div>
                 <p className="m-0 text-sm text-[#5a6675]">Perangkat baru perlu didaftarkan sekali oleh admin toko sebelum bisa digunakan.</p>
               </div>
+
+              {reRegisterReason && (
+                <div role="alert" className="flex items-start gap-2 rounded-[8px] border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-700">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{reRegisterReason}</span>
+                </div>
+              )}
 
               <form onSubmit={handleRegisterDevice} className="grid gap-4">
                 <div className="grid gap-2">

@@ -1,10 +1,8 @@
 'use client';
-
 import { Database, Q } from '@nozbe/watermelondb';
 import { useEffect, useState, useCallback } from 'react';
 import { syncDatabase } from './index';
 import Transaction from '@/core/db/models/Transaction';
-
 async function writePendingCount(db: Database) {
   try {
     const count = await db
@@ -16,18 +14,14 @@ async function writePendingCount(db: Database) {
     // non-fatal — ignore
   }
 }
-
 export default function useSyncManager(db: Database | null) {
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
-
   const triggerSync = useCallback(async () => {
     if (!db || isSyncing) return;
-
     setIsSyncing(true);
     setSyncError(null);
-
     try {
       await syncDatabase(db);
       setLastSyncAt(new Date());
@@ -35,6 +29,7 @@ export default function useSyncManager(db: Database | null) {
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : 'Sync failed';
+      console.error('[useSyncManager] Sync failed:', error);
       setSyncError(message);
     } finally {
       setIsSyncing(false);
@@ -42,25 +37,20 @@ export default function useSyncManager(db: Database | null) {
       await writePendingCount(db);
     }
   }, [db, isSyncing]);
-
   // Write initial pending count on mount so the login page sees a value immediately
   useEffect(() => {
     if (!db) return;
     writePendingCount(db);
   }, [db]);
-
   // Sync on mount and whenever the browser comes back online
   useEffect(() => {
     if (!db) return;
-
     triggerSync();
     window.addEventListener('online', triggerSync);
-
     return () => {
       window.removeEventListener('online', triggerSync);
     };
   }, [db]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Periodic sync every 30 seconds
   useEffect(() => {
     const interval = setInterval(() => {
@@ -68,9 +58,7 @@ export default function useSyncManager(db: Database | null) {
         triggerSync();
       }
     }, 30_000);
-
     return () => clearInterval(interval);
   }, [db, isSyncing]); // eslint-disable-line react-hooks/exhaustive-deps
-
   return { isSyncing, lastSyncAt, syncError, triggerSync };
 }

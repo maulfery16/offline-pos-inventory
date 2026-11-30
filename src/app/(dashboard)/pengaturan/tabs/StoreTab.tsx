@@ -1,17 +1,15 @@
 'use client';
-
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils/cn';
 import { computeDiff } from '@/shared/utils/diff';
-import { getAuthHeaders } from '@/core/auth/client';
+import { apiFetch } from '@/core/auth/client';
 import { storeFormSchema } from '@/features/tenants/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
 import type { TabProps } from '../types';
 import { Input } from '@/shared/components/ui/input';
-
 interface TenantInfo {
   id: string;
   name: string;
@@ -20,21 +18,17 @@ interface TenantInfo {
   phone: string | null;
   email: string | null;
 }
-
 interface FormState {
   name: string;
   address: string;
   phone: string;
   email: string;
 }
-
 export default function StoreTab({ tenantId }: TabProps) {
   const [tenantCode, setTenantCode] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-
   const originalRef = useRef<FormState | null>(null);
-
   const {
     register,
     handleSubmit,
@@ -44,13 +38,10 @@ export default function StoreTab({ tenantId }: TabProps) {
     resolver: zodResolver(storeFormSchema),
     defaultValues: { name: '', address: '', phone: '', email: '' },
   });
-
   useEffect(() => {
     async function loadTenant() {
       try {
-        const res = await fetch(`/api/tenants/${tenantId}`, {
-          headers: getAuthHeaders(),
-        });
+        const res = await apiFetch(`/api/tenants/${tenantId}`);
         if (!res.ok) throw new Error('Gagal memuat data toko');
         const data: TenantInfo = await res.json();
         setTenantCode(data.code ?? '');
@@ -71,7 +62,6 @@ export default function StoreTab({ tenantId }: TabProps) {
     }
     loadTenant();
   }, [tenantId, reset]);
-
   const onSave = handleSubmit(async (data) => {
     if (!originalRef.current) return;
     const changed = computeDiff(
@@ -84,20 +74,17 @@ export default function StoreTab({ tenantId }: TabProps) {
     }
     setSaving(true);
     try {
-      const res = await fetch(`/api/tenants/${tenantId}`, {
+      const res = await apiFetch(`/api/tenants/${tenantId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          ...getAuthHeaders(),
         },
         body: JSON.stringify(changed),
       });
-
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body?.error ?? 'Gagal menyimpan');
       }
-
       const updated: TenantInfo = await res.json();
       const newState: FormState = {
         name: updated.name ?? '',
@@ -115,7 +102,6 @@ export default function StoreTab({ tenantId }: TabProps) {
       setSaving(false);
     }
   });
-
   if (loading) {
     return (
       <div className="flex items-center justify-center py-16 text-[13px] text-[#5a6675]">
@@ -123,7 +109,6 @@ export default function StoreTab({ tenantId }: TabProps) {
       </div>
     );
   }
-
   return (
     <div className="rounded-[14px] border border-[#e2e6ec] bg-white">
       {/* Card header */}
@@ -133,7 +118,6 @@ export default function StoreTab({ tenantId }: TabProps) {
           Kelola nama toko, alamat, dan kontak yang tampil di struk.
         </p>
       </div>
-
       {/* Form */}
       <form onSubmit={onSave} className="grid gap-5 px-6 py-5">
         {/* Kode Toko — read-only, used for device registration */}
@@ -151,7 +135,6 @@ export default function StoreTab({ tenantId }: TabProps) {
             <span className="text-[11px] text-[#8a94a3]">Digunakan untuk registrasi perangkat</span>
           </div>
         </div>
-
         {/* Nama Toko */}
         <div className="grid gap-1.5">
           <label
@@ -170,7 +153,6 @@ export default function StoreTab({ tenantId }: TabProps) {
           />
           <FieldError>{errors.name?.message}</FieldError>
         </div>
-
         {/* Alamat */}
         <div className="grid gap-1.5">
           <label
@@ -192,7 +174,6 @@ export default function StoreTab({ tenantId }: TabProps) {
             )}
           />
         </div>
-
         {/* Telepon & Email — 2-col on md+ */}
         <div className="grid gap-5 sm:grid-cols-2">
           {/* Nomor Telepon */}
@@ -211,7 +192,6 @@ export default function StoreTab({ tenantId }: TabProps) {
               fullWidth
             />
           </div>
-
           {/* Email */}
           <div className="grid gap-1.5">
             <label
@@ -231,7 +211,6 @@ export default function StoreTab({ tenantId }: TabProps) {
             <FieldError>{errors.email?.message}</FieldError>
           </div>
         </div>
-
         {/* Actions */}
         <div className="flex items-center justify-end gap-3 border-t border-[#e2e6ec] pt-4">
           <button

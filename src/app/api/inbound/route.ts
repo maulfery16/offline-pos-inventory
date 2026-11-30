@@ -45,26 +45,38 @@ export async function POST(request: NextRequest) {
 
     await prisma.$transaction(async (prismaTx: Prisma.TransactionClient) => {
       for (const item of items) {
-        const { productId, qty, unitCost, batchNumber, expiryDate, sellingPrice } = item;
+        const {
+          productId,
+          batchNumber,
+          expiryDate,
+        } = item;
+        const qty = Number(item.qty);
+        const unitCost = Number(item.unitCost);
+        const sellingPrice = Number(item.sellingPrice);
 
         if (!productId || qty <= 0 || unitCost < 0 || sellingPrice < 0) {
           throw new Error(`Invalid item data for productId: ${productId}`);
         }
 
-        // Verify product belongs to this tenant
+        // Accept either a UUID (id) or a SKU string as productId
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(productId);
         const product = await prismaTx.product.findFirst({
-          where: { id: productId, tenantId, deletedAt: null },
+          where: isUuid
+            ? { id: productId, tenantId, deletedAt: null }
+            : { sku: productId, tenantId, deletedAt: null },
         });
         if (!product) {
           throw new Error(`Product not found: ${productId}`);
         }
+
+        const resolvedProductId = product.id;
 
         // Create inventory batch
         const batch = await prismaTx.inventoryBatch.create({
           data: {
             tenantId,
             branchId,
-            productId,
+            productId: resolvedProductId,
             batchNumber: batchNumber ?? null,
             receivedDate: new Date(),
             expiryDate: expiryDate ? new Date(expiryDate) : null,
@@ -80,7 +92,7 @@ export async function POST(request: NextRequest) {
         // Update product's default price if sellingPrice changed
         if (Number(product.defaultPrice) !== sellingPrice) {
           await prismaTx.product.update({
-            where: { id: productId },
+            where: { id: resolvedProductId },
             data: { defaultPrice: sellingPrice },
           });
         }

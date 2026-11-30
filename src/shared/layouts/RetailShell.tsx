@@ -10,6 +10,7 @@ import {
   Boxes,
   CalendarClock,
   ChartLine,
+  Tag,
   Settings,
   Menu,
   X,
@@ -21,7 +22,9 @@ import { clearSessionToken, clearAllTokens, getSessionToken, decodeSessionToken,
 import { Badge } from '@/shared/components/Badge';
 import { cn } from '@/shared/utils';
 import { useLowStockBadge } from '@/features/inventory/hooks/useLowStockBadge';
-import { useProductCount } from '@/core/db/hooks';
+import { useDatabase } from '@/core/db/hooks';
+import useSyncManager from '@/core/sync/useSyncManager';
+import { SyncContext } from '@/core/sync/SyncContext';
 
 interface NavigationChild {
   label: string;
@@ -40,8 +43,9 @@ interface NavigationItem {
 const navigationItems: NavigationItem[] = [
   { label: 'Kasir (POS)',        href: '/kasir',        icon: <ScanBarcode   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['kasir'] },
   { label: 'Barang Masuk',       href: '/barang-masuk', icon: <PackagePlus   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
-  { label: 'Inventaris',         href: '/inventaris',   icon: <Boxes         className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
-  { label: 'Kedaluwarsa & FEFO', href: '/kedaluwarsa',  icon: <CalendarClock className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
+  { label: 'Inventaris',         href: '/inventaris',          icon: <Boxes         className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
+  { label: 'Produk',             href: '/pengaturan/produk',   icon: <Tag           className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
+  { label: 'Kedaluwarsa & FEFO', href: '/kedaluwarsa',         icon: <CalendarClock className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
   { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik',    roles: ['admin', 'owner'] },
   {
     label: 'Pengaturan',
@@ -53,7 +57,6 @@ const navigationItems: NavigationItem[] = [
       { label: 'Cabang',    href: '/pengaturan/cabang' },
       { label: 'Kasir',     href: '/pengaturan/kasir' },
       { label: 'Perangkat', href: '/pengaturan/perangkat' },
-      { label: 'Produk',    href: '/pengaturan/produk' },
       { label: 'Info Toko', href: '/pengaturan/info-toko' },
     ],
   },
@@ -104,18 +107,25 @@ export const RetailShell: React.FC<RetailShellProps> = ({
   const tenantName = tenantInfo?.tenantName ?? 'Toko';
   const branchName = tenantInfo?.branchName ?? 'Cabang';
 
+  // Mount sync manager here so sync runs on every dashboard page (inventaris,
+  // kedaluwarsa, laporan, etc.) — not just kasir and barang-masuk.
+  const shellDb = useDatabase();
+  const { isSyncing, triggerSync, lastSyncAt, syncError } = useSyncManager(shellDb);
+
   const [lastSyncDisplay, setLastSyncDisplay] = useState<string>('Tersinkron');
   useEffect(() => {
-    const raw = localStorage.getItem('lastSyncAt');
-    if (!raw) return;
-    const syncDate = new Date(raw);
+    const syncDate = lastSyncAt ?? (() => {
+      const raw = localStorage.getItem('lastSyncAt');
+      return raw ? new Date(raw) : null;
+    })();
+    if (!syncDate) return;
     const diffMs = Date.now() - syncDate.getTime();
     if (diffMs < 2 * 60 * 1000) {
       setLastSyncDisplay('baru saja');
     } else {
       setLastSyncDisplay('Tersinkron · ' + syncDate.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
     }
-  }, []);
+  }, [lastSyncAt]);
 
   const visibleNavItems = navigationItems.filter(
     item => !item.roles || !userRole || item.roles.includes(userRole)
@@ -275,7 +285,6 @@ export const RetailShell: React.FC<RetailShellProps> = ({
     const sessionPayload = decodeSessionToken<{ userName?: string; role?: string }>(getSessionToken() ?? '');
     const userName = sessionPayload?.userName ?? 'Pengguna';
     const role = decodeSessionRole() ?? 'kasir';
-    const productCount = useProductCount();
 
     const initials = (() => {
       const words = userName.trim().split(/\s+/);
@@ -352,13 +361,15 @@ export const RetailShell: React.FC<RetailShellProps> = ({
             </div>
           )}
         </div>
-        <p className="m-0 px-1">Mode offline siap · {productCount.toLocaleString('id-ID')} SKU lokal</p>
       </div>
     </>
     );
   }
 
+  const syncValue = { isSyncing, triggerSync, lastSyncAt, syncError } as const;
+
   return (
+    <SyncContext.Provider value={syncValue}>
     <div className="min-h-screen bg-[#f2f4f7] text-[#182230]">
 
       {/* ── Desktop sidebar ─────────────────────────────────────────────────── */}
@@ -474,5 +485,6 @@ export const RetailShell: React.FC<RetailShellProps> = ({
         </main>
       </div>
     </div>
+    </SyncContext.Provider>
   );
 };

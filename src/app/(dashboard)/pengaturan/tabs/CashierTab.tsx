@@ -6,12 +6,11 @@ import { toast } from 'sonner';
 import { PlusCircle, UserX, Loader2, ChevronUp, KeyRound, Users } from 'lucide-react';
 import bcrypt from 'bcryptjs';
 import type { TabProps } from '../types';
-import { getAuthHeaders } from '@/core/auth/client';
+import { apiFetch } from '@/core/auth/client';
 import { cashierAddSchema, type CashierAddForm } from '@/core/auth/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
 import { cn } from '@/shared/utils/cn';
 import { Input } from '@/shared/components/ui/input';
-
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Cashier {
   id: string;
@@ -20,7 +19,6 @@ interface Cashier {
   isActive: boolean;
   createdAt: string;
 }
-
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function CashierTab({ tenantId, branchId }: TabProps) {
   const [cashiers, setCashiers] = useState<Cashier[]>([]);
@@ -29,7 +27,6 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
   const [submitting, setSubmitting] = useState(false);
   const [deactivating, setDeactivating] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
-
   const {
     register,
     handleSubmit,
@@ -40,14 +37,11 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
     resolver: zodResolver(cashierAddSchema),
     defaultValues: { name: '', pin: '' },
   });
-
   // ── Fetch ─────────────────────────────────────────────────────────────────
   const fetchCashiers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/users?role=kasir', {
-        headers: getAuthHeaders(),
-      });
+      const res = await apiFetch('/api/users?role=kasir');
       if (!res.ok) throw new Error('Gagal memuat daftar kasir');
       const json = await res.json();
       setCashiers((json.data ?? []) as Cashier[]);
@@ -57,22 +51,19 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
       setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     void fetchCashiers();
   }, [fetchCashiers]);
-
   // ── Suppress unused-var warning for tenantId (used via auth JWT, not body)
   void tenantId;
-
   // ── Add cashier ───────────────────────────────────────────────────────────
   const handleAdd = handleSubmit(async (data: CashierAddForm) => {
     setSubmitting(true);
     try {
       const hashedPin = await bcrypt.hash(data.pin, 10);
-      const res = await fetch('/api/users', {
+      const res = await apiFetch('/api/users', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: data.name.trim(), hashedPin, branchId }),
       });
       if (!res.ok) {
@@ -89,15 +80,14 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
       setSubmitting(false);
     }
   });
-
   // ── Deactivate ────────────────────────────────────────────────────────────
   async function handleDeactivate(cashier: Cashier) {
     // NOTE: window.confirm removed — UI handles inline confirmation
     setDeactivating(cashier.id);
     try {
-      const res = await fetch(`/api/users/${cashier.id}`, {
+      const res = await apiFetch(`/api/users/${cashier.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isActive: false }),
       });
       if (!res.ok) {
@@ -114,29 +104,24 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
       setDeactivating(null);
     }
   }
-
   // ── Reset PIN (stub) ──────────────────────────────────────────────────────
   function handleResetPin(cashier: Cashier) {
     toast.info(`Reset PIN untuk "${cashier.name}" — fitur segera tersedia.`);
   }
-
   // ── Helpers ───────────────────────────────────────────────────────────────
   function getInitials(name: string): string {
     const words = name.trim().split(/\s+/);
     if (words.length >= 2) return (words[0][0] + words[words.length - 1][0]).toUpperCase();
     return name.slice(0, 2).toUpperCase();
   }
-
   function handleCancel() {
     setShowForm(false);
     reset();
     setConfirmId(null);
   }
-
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="rounded-[14px] border border-[#e2e6ec] bg-white overflow-hidden">
-
       {/* ── Header ──────────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between gap-4 border-b border-[#e2e6ec] px-5 py-4">
         <div>
@@ -162,7 +147,6 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
           )}
         </button>
       </div>
-
       {/* ── Add form ────────────────────────────────────────────────────────── */}
       {showForm && (
         <form
@@ -232,9 +216,7 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
           </div>
         </form>
       )}
-
       {/* ── Body states ─────────────────────────────────────────────────────── */}
-
       {/* Loading skeleton */}
       {loading ? (
         <div className="divide-y divide-[#e2e6ec]">
@@ -249,7 +231,6 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
             </div>
           ))}
         </div>
-
       ) : cashiers.length === 0 ? (
         /* Empty state */
         <div className="flex flex-col items-center justify-center gap-4 py-16 px-6 text-center">
@@ -271,7 +252,6 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
             Tambah Kasir Pertama
           </button>
         </div>
-
       ) : (
         <>
           {/* ── Desktop table ─────────────────────────────────────────────── */}
@@ -393,7 +373,6 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
                         </div>
                       </td>
                     </tr>
-
                     {/* ── Inline confirmation row ── */}
                     {confirmId === cashier.id && (
                       <tr className="bg-[#fff8f7] border-b border-[#fdd9d3]">
@@ -447,7 +426,6 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
               </p>
             </div>
           </div>
-
           {/* ── Mobile card list ────────────────────────────────────────────── */}
           <ul className="sm:hidden list-none m-0 p-0 divide-y divide-[#e2e6ec]">
             {cashiers.map((cashier) => (
@@ -487,7 +465,6 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
                     </div>
                   </div>
                 </div>
-
                 {/* Action row — only for active cashiers */}
                 {cashier.isActive && (
                   <div className="mt-3 flex items-center gap-2">
@@ -523,7 +500,6 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
                     </button>
                   </div>
                 )}
-
                 {/* Mobile inline confirmation */}
                 {confirmId === cashier.id && cashier.isActive && (
                   <div className="mt-3 rounded-[10px] border border-[#fdd9d3] bg-[#fff8f7] px-4 py-3">
@@ -555,7 +531,6 @@ export default function CashierTab({ tenantId, branchId }: TabProps) {
               </li>
             ))}
           </ul>
-
           {/* Mobile footer count */}
           <div className="sm:hidden border-t border-[#e2e6ec] px-4 py-3 bg-[#f7f9fb]">
             <p className="text-[12px] text-[#8a94a3]">

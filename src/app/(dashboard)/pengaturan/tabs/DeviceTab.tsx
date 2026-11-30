@@ -1,15 +1,12 @@
 'use client';
-
 import { useEffect, useState, useCallback } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import type { TabProps } from '../types';
-import { getAuthHeaders } from '@/core/auth/client';
-
+import { apiFetch } from '@/core/auth/client';
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-
 interface DeviceRow {
   id: string;
   name: string;
@@ -17,11 +14,9 @@ interface DeviceRow {
   createdAt: string;
   branch: { name: string };
 }
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('id-ID', {
     day: '2-digit',
@@ -29,37 +24,30 @@ function formatDate(iso: string): string {
     year: 'numeric',
   });
 }
-
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
-
 export default function DeviceTab({ tenantId }: TabProps) {
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [loading, setLoading] = useState(true);
   // confirmId tracks which device row has the inline confirm open
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
-
   // ------------------------------------------------------------------
   // Fetch
   // ------------------------------------------------------------------
-
   const fetchDevices = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/devices', {
+      const res = await apiFetch('/api/devices', {
         headers: {
-          ...getAuthHeaders(),
           'x-tenant-id': tenantId,
         },
       });
-
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         throw new Error((json as { error?: string }).error ?? 'Gagal memuat perangkat');
       }
-
       const json = (await res.json()) as { devices: DeviceRow[] };
       setDevices(json.devices);
     } catch (err) {
@@ -68,31 +56,25 @@ export default function DeviceTab({ tenantId }: TabProps) {
       setLoading(false);
     }
   }, [tenantId]);
-
   useEffect(() => {
     void fetchDevices();
   }, [fetchDevices]);
-
   // ------------------------------------------------------------------
   // Revoke
   // ------------------------------------------------------------------
-
   async function handleRevoke(id: string) {
     setRevoking(id);
     try {
-      const res = await fetch(`/api/devices/${id}`, {
+      const res = await apiFetch(`/api/devices/${id}`, {
         method: 'DELETE',
         headers: {
-          ...getAuthHeaders(),
           'x-tenant-id': tenantId,
         },
       });
-
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         throw new Error((json as { error?: string }).error ?? 'Gagal mencabut akses');
       }
-
       // Mark device as revoked in local state (no refetch needed)
       setDevices((prev) =>
         prev.map((d) => (d.id === id ? { ...d, isRevoked: true } : d))
@@ -105,11 +87,9 @@ export default function DeviceTab({ tenantId }: TabProps) {
       setRevoking(null);
     }
   }
-
   // ------------------------------------------------------------------
   // Render
   // ------------------------------------------------------------------
-
   return (
     <div
       className={cn(
@@ -126,7 +106,6 @@ export default function DeviceTab({ tenantId }: TabProps) {
           </p>
         </div>
       </div>
-
       {/* Body */}
       {loading ? (
         <div className="flex items-center justify-center py-16">
@@ -212,7 +191,6 @@ export default function DeviceTab({ tenantId }: TabProps) {
               </tbody>
             </table>
           </div>
-
           {/* Mobile: card list */}
           <ul className="sm:hidden divide-y divide-[#e2e6ec] list-none m-0 p-0">
             {devices.map((device) => (
@@ -269,7 +247,6 @@ export default function DeviceTab({ tenantId }: TabProps) {
           </ul>
         </>
       )}
-
       {/* Footer count */}
       {!loading && devices.length > 0 && (
         <div className="border-t border-[#e2e6ec] px-5 py-3 text-[12px] text-[#8a94a3]">
