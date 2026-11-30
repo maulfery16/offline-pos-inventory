@@ -7,18 +7,18 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && prisma migrate deploy && next build",
     "start": "next start",
     "lint": "next lint",
     "format": "prettier --write .",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:migrate:deploy": "npx --yes dotenv-cli -e .env -- prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "typecheck": "rm -f tsconfig.tsbuildinfo && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prisma:seed:prod": "node prisma/seed-production.mjs"
+    "prisma:seed:prod": "npx --yes dotenv-cli -e .env -- node prisma/seed-production.mjs"
   },
   "dependencies": {
     "@nozbe/watermelondb": "0.27.1",
