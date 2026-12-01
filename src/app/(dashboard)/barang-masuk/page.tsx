@@ -510,7 +510,7 @@ export default function BarangMasukPage() {
                         <div className="flex items-start justify-between gap-3 min-w-0">
                           <div className="min-w-0 flex-1">
                             <p className="m-0 text-[15px] font-semibold leading-tight truncate">{meta?.name ?? '—'}</p>
-                            <p className="m-0 mt-0.5 text-xs text-[#5a6675] font-mono">{meta?.sku} · {meta?.unit}</p>
+                            <p className="m-0 mt-0.5 text-xs text-[#5a6675] font-mono">{meta?.sku}{meta?.unit ? ' · ' + meta.unit : ''}</p>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <StatusBadge level={status.level} text={status.text} />

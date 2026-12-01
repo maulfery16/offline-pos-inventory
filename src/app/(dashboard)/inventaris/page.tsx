@@ -62,7 +62,7 @@ export default function InventarisPage() {
     return {
       sku: product.sku,
       name: product.name,
-      category: product.unit || 'Umum',
+      category: 'Umum',
       available: Math.max(0, available),
       physical: Math.max(0, available), // default physical = available until opname
       reorder: product.reorderPoint || 0,

@@ -25,6 +25,7 @@ model Tenant {
   users            User[]
   devices          Device[]
   products         Product[]
+  units            Unit[]
   inventoryBatches InventoryBatch[]
   transactions     Transaction[]
   shiftReports     ShiftReport[]
@@ -97,13 +98,29 @@ model Device {
 // 3. MASTER DATA (PRODUCTS)
 // -----------------------------------------------------------------------------
 
+model Unit {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String    @db.Uuid
+  code      String    @db.VarChar(50)
+  name      String?   @db.VarChar(100)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products  Product[]
+  @@unique([tenantId, code])
+  @@index([tenantId, deletedAt])
+  @@map("units")
+}
+
 model Product {
   id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId         String   @db.Uuid
   sku              String   @db.VarChar(100)
   name             String   @db.VarChar(255)
   barcode          String?  @db.VarChar(255)
-  unit             String   @default("pcs") @db.VarChar(50)
+  unitId           String?  @db.Uuid
+  unitRef          Unit?    @relation(fields: [unitId], references: [id], onDelete: SetNull)
   reorderPoint     Int      @default(0)
   defaultPrice     Decimal  @db.Decimal(12, 2)
   createdAt        DateTime @default(now())
