@@ -44,7 +44,7 @@ const navigationItems: NavigationItem[] = [
   { label: 'Kasir (POS)',        href: '/kasir',        icon: <ScanBarcode   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['kasir'] },
   { label: 'Barang Masuk',       href: '/barang-masuk', icon: <PackagePlus   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
   { label: 'Inventaris',         href: '/inventaris',          icon: <Boxes         className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
-  { label: 'Produk',             href: '/pengaturan/produk',   icon: <Tag           className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
+  { label: 'Produk',             href: '/produk',   icon: <Tag           className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
   { label: 'Kedaluwarsa & FEFO', href: '/kedaluwarsa',         icon: <CalendarClock className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
   { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik',    roles: ['admin', 'owner'] },
   {

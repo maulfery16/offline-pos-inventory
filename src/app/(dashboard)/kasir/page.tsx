@@ -2,9 +2,11 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { ScanBarcode, Sparkles, Wifi, WifiOff, Pause, Trash2, Check, Banknote, QrCode, CreditCard, Printer, AlertCircle, X, RefreshCw } from 'lucide-react';
+import { NumericFormat } from 'react-number-format';
 import { cn } from '@/shared/utils';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { decodeSessionToken, getSessionToken, getAuthHeaders, getTenantInfo } from '@/core/auth/client';
+import { formatIDR } from '@/shared/utils';
 import { useDatabase, useProducts, useInventoryBatches } from '@/core/db/hooks';
 import { useCartStore } from '@/features/pos/store';
 import { useSyncContext } from '@/core/sync/SyncContext';
@@ -38,7 +40,7 @@ interface CartSnapshot {
   qty: number;
 }
 
-const rupiah = (value: number) => 'Rp' + Math.round(value).toLocaleString('id-ID');
+
 
 const discount = 0;
 
@@ -515,7 +517,7 @@ export default function KasirPage() {
                       {' '}
                       <span className="font-mono text-xs text-[#5a6675]">{item.sku}</span>
                     </span>
-                    <span className="text-sm tabular-nums">{rupiah(item.price)}</span>
+                    <span className="text-sm tabular-nums">{formatIDR(item.price)}</span>
                   </button>
                 </li>
               ))}
@@ -559,7 +561,7 @@ export default function KasirPage() {
                         </span>
                       )}
                     </span>
-                    <span className="text-[15px] font-bold tabular-nums">{rupiah(product.price)}</span>
+                    <span className="text-[15px] font-bold tabular-nums">{formatIDR(product.price)}</span>
                   </button>
                 </li>
               ))}
@@ -593,7 +595,7 @@ export default function KasirPage() {
                       <p className="m-0 text-sm font-semibold">{item.name}</p>
                       <p className="m-0 mt-0.5 text-xs text-[#5a6675]">FEFO</p>
                     </div>
-                    <p className="m-0 text-sm tabular-nums whitespace-nowrap">{rupiah(item.sellingPrice * item.quantity)}</p>
+                    <p className="m-0 text-sm tabular-nums whitespace-nowrap">{formatIDR(item.sellingPrice * item.quantity)}</p>
                     <div className="col-span-2 flex items-center flex-wrap gap-2">
                       <div className="flex items-center gap-1">
                         <button
@@ -660,19 +662,19 @@ export default function KasirPage() {
           <dl className="grid gap-2 p-4 lg:p-5 border-t border-[#e2e6ec]">
             <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
               <dt>Subtotal</dt>
-              <dd className="tabular-nums">{rupiah(total)}</dd>
+              <dd className="tabular-nums">{formatIDR(total)}</dd>
             </div>
             {/* P2-D: hide discount row when zero */}
             {discount > 0 && (
               <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
                 <dt>Diskon member</dt>
-                <dd className="tabular-nums">−{rupiah(discount)}</dd>
+                <dd className="tabular-nums">−{formatIDR(discount)}</dd>
               </div>
             )}
             {/* P3: 20px/700, A11y-B: aria-live on total */}
             <div className="flex items-baseline justify-between text-[20px] font-bold text-[#182230]">
               <dt>Total</dt>
-              <dd className="tabular-nums" aria-live="polite" aria-atomic="true">{rupiah(total)}</dd>
+              <dd className="tabular-nums" aria-live="polite" aria-atomic="true">{formatIDR(total)}</dd>
             </div>
           </dl>
         </div>
@@ -709,20 +711,24 @@ export default function KasirPage() {
               <>
                 <div className="grid gap-1">
                   <label htmlFor="cash" className="text-xs font-medium text-[#5a6675]">Uang diterima</label>
-                  {/* P2-B: min="0" */}
-                  <input
+                  {/* P2-B: NumericFormat with Rp prefix + Indonesian thousand separator */}
+                  <NumericFormat
                     id="cash"
-                    type="number"
-                    min="0"
                     value={cashReceived || ''}
-                    onChange={(e) => setCashReceived(Number(e.target.value) || 0)}
-                    className="min-h-[44px] px-3 text-[15px] tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                    onValueChange={({ floatValue }) => setCashReceived(floatValue ?? 0)}
+                    thousandSeparator="."
+                    decimalSeparator=","
+                    prefix="Rp"
+                    allowNegative={false}
+                    placeholder="Rp0"
+                    inputMode="numeric"
+                    className="min-h-[44px] w-full px-3 text-[15px] tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
                   />
                 </div>
                 {/* P0-A: shortfall warning */}
                 {paymentMethod === 'Tunai' && cashReceived > 0 && cashReceived < total && (
                   <div className="text-sm text-[#a52b22] bg-[#fbe8e5] px-3 py-2 rounded-[10px]">
-                    Uang kurang {rupiah(total - cashReceived)}
+                    Uang kurang {formatIDR(total - cashReceived)}
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2">
@@ -733,7 +739,7 @@ export default function KasirPage() {
                       onClick={() => setQuickCash(amount)}
                       className="min-h-9 px-2.5 text-xs border border-[#cbd2dc] rounded-full bg-white hover:border-[#0f6d5f] cursor-pointer"
                     >
-                      {rupiah(amount)}
+                      {formatIDR(amount)}
                     </button>
                   ))}
                   <button
@@ -747,7 +753,7 @@ export default function KasirPage() {
                 <div className="flex items-baseline justify-between text-sm">
                   <span className="text-[#5a6675]">Kembalian</span>
                   {/* A11y-C: aria-live on kembalian */}
-                  <strong className="tabular-nums text-[#182230] font-semibold" aria-live="polite" aria-atomic="true">{rupiah(change)}</strong>
+                  <strong className="tabular-nums text-[#182230] font-semibold" aria-live="polite" aria-atomic="true">{formatIDR(change)}</strong>
                 </div>
               </>
             )}
@@ -808,7 +814,7 @@ export default function KasirPage() {
                       <span className="block text-xs text-[#5a6675]">
                         {new Date(held.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                         {' · '}
-                        <span className="tabular-nums">{rupiah(held.items.reduce((s, i) => s + i.quantity * i.sellingPrice, 0))}</span>
+                        <span className="tabular-nums">{formatIDR(held.items.reduce((s, i) => s + i.quantity * i.sellingPrice, 0))}</span>
                       </span>
                     </div>
                     {/* P1-C: guard against active cart */}
@@ -896,10 +902,10 @@ export default function KasirPage() {
                 }
               </div>
               <ul className="grid gap-2 list-none m-0 p-0 text-sm">
-                <li className="flex justify-between"><span>Total</span><strong className="tabular-nums">{rupiah(lastTransaction.total)}</strong></li>
-                <li className="flex justify-between"><span>{lastTransaction.method}</span><span className="tabular-nums">{rupiah(lastTransaction.cash)}</span></li>
+                <li className="flex justify-between"><span>Total</span><strong className="tabular-nums">{formatIDR(lastTransaction.total)}</strong></li>
+                <li className="flex justify-between"><span>{lastTransaction.method}</span><span className="tabular-nums">{formatIDR(lastTransaction.cash)}</span></li>
                 {lastTransaction.method === 'Tunai' && (
-                  <li className="flex justify-between"><span>Kembalian</span><span className="tabular-nums">{rupiah(lastTransaction.change)}</span></li>
+                  <li className="flex justify-between"><span>Kembalian</span><span className="tabular-nums">{formatIDR(lastTransaction.change)}</span></li>
                 )}
               </ul>
               {/* P1-D: itemized cart snapshot */}
@@ -908,8 +914,8 @@ export default function KasirPage() {
                   {cartSnapshot.map(item => (
                     <li key={item.sku} className="flex justify-between gap-3 px-3 py-2 text-sm">
                       <span>{item.name} ×{item.qty}</span>
-                      <span className="tabular-nums whitespace-nowrap" aria-label={`Harga: ${rupiah(item.price * item.qty)}`}>
-                        {rupiah(item.price * item.qty)}
+                      <span className="tabular-nums whitespace-nowrap" aria-label={`Harga: ${formatIDR(item.price * item.qty)}`}>
+                        {formatIDR(item.price * item.qty)}
                       </span>
                     </li>
                   ))}

@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
 import { apiFetch, decodeSessionToken, getSessionToken, getTenantInfo } from '@/core/auth/client';
+import { formatIDR } from '@/shared/utils';
 
 type Period = 'today' | 'week' | 'month';
 
@@ -41,7 +42,7 @@ interface ShiftReport {
   totalRevenue: number;
 }
 
-const rupiah = (value: number) => 'Rp' + Math.round(value).toLocaleString('id-ID');
+
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
@@ -217,17 +218,17 @@ export default function LaporanPage() {
         <section className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3">
           <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
             <span className="text-xs text-[#5a6675]">Penjualan bersih</span>
-            <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{rupiah(totalRevenue)}</p>
-            <span className="text-xs text-[#5a6675]">Rata-rata {rupiah(basket)} per transaksi</span>
+            <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{formatIDR(totalRevenue)}</p>
+            <span className="text-xs text-[#5a6675]">Rata-rata {formatIDR(basket)} per transaksi</span>
           </div>
           <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
             <span className="text-xs text-[#5a6675]">HPP aktual (FEFO)</span>
-            <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{rupiah(totalCOGS)}</p>
+            <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{formatIDR(totalCOGS)}</p>
             <span className="text-xs text-[#5a6675]">Dari batch yang benar-benar terjual</span>
           </div>
           <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
             <span className="text-xs text-[#5a6675]">Laba kotor</span>
-            <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{rupiah(grossProfit)}</p>
+            <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{formatIDR(grossProfit)}</p>
             <span className={cn('text-xs font-medium', marginPct >= 22 ? 'text-[#136b3f]' : 'text-[#a52b22]')}>
               {marginPct >= 22 ? 'Di atas target 22% · komposisi produk sehat' : 'Di bawah target 22% · periksa margin produk cepat laku'}
             </span>
@@ -239,7 +240,7 @@ export default function LaporanPage() {
           </div>
           <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
             <span className="text-xs text-[#5a6675]">Rata-rata nilai transaksi</span>
-            <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{rupiah(basket)}</p>
+            <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{formatIDR(basket)}</p>
             <span className="text-xs text-[#5a6675]">{trxCount} transaksi · {periodLabel(period)}</span>
           </div>
         </section>
@@ -290,7 +291,7 @@ export default function LaporanPage() {
                 <p className="text-[13px] text-[#5a6675] m-0">Grafik tren per periode tersedia dalam pengembangan</p>
                 {reportData && (
                   <p className="text-xs text-[#5a6675] m-0">
-                    Total {rupiah(totalRevenue)} penjualan · {rupiah(grossProfit)} laba kotor · {periodLabel(period)}
+                    Total {formatIDR(totalRevenue)} penjualan · {formatIDR(grossProfit)} laba kotor · {periodLabel(period)}
                   </p>
                 )}
               </div>
@@ -315,15 +316,15 @@ export default function LaporanPage() {
               <div className="grid gap-3 text-[13px]">
                 <div className="flex items-baseline justify-between p-3 rounded-[10px] bg-[#f7f8fa]">
                   <span className="text-[#5a6675]">Total penjualan</span>
-                  <strong className="tabular-nums">{rupiah(totalRevenue)}</strong>
+                  <strong className="tabular-nums">{formatIDR(totalRevenue)}</strong>
                 </div>
                 <div className="flex items-baseline justify-between p-3 rounded-[10px] bg-[#f7f8fa]">
                   <span className="text-[#5a6675]">HPP aktual</span>
-                  <strong className="tabular-nums">{rupiah(totalCOGS)}</strong>
+                  <strong className="tabular-nums">{formatIDR(totalCOGS)}</strong>
                 </div>
                 <div className="flex items-baseline justify-between p-3 rounded-[10px] bg-[#f7f8fa]">
                   <span className="text-[#5a6675]">Laba kotor</span>
-                  <strong className="tabular-nums text-[#136b3f]">{rupiah(grossProfit)}</strong>
+                  <strong className="tabular-nums text-[#136b3f]">{formatIDR(grossProfit)}</strong>
                 </div>
                 <div className="flex items-baseline justify-between p-3 rounded-[10px] bg-[#f7f8fa]">
                   <span className="text-[#5a6675]">Jumlah transaksi</span>
@@ -400,9 +401,9 @@ export default function LaporanPage() {
                           <span className="block text-xs text-[#5a6675] font-mono">{p.sku}</span>
                         </td>
                         <td className="p-3 text-right tabular-nums">{p.quantity}</td>
-                        <td className="p-3 text-right tabular-nums">{rupiah(p.revenue)}</td>
-                        <td className="p-3 text-right tabular-nums">{rupiah(p.cogs)}</td>
-                        <td className="p-3 text-right tabular-nums">{rupiah(p.grossProfit)}</td>
+                        <td className="p-3 text-right tabular-nums">{formatIDR(p.revenue)}</td>
+                        <td className="p-3 text-right tabular-nums">{formatIDR(p.cogs)}</td>
+                        <td className="p-3 text-right tabular-nums">{formatIDR(p.grossProfit)}</td>
                         <td className="p-3 text-right tabular-nums">{pMargin.toFixed(1).replace('.', ',')}%</td>
                       </tr>
                     );
@@ -424,18 +425,18 @@ export default function LaporanPage() {
             <ul className="mt-3 grid gap-2 list-none m-0 p-0 text-[13px]">
               <li className="flex items-baseline justify-between text-[#5a6675]">
                 <span>Kas seharusnya (tunai)</span>
-                <strong className="text-[#182230] tabular-nums">{rupiah(expectedCash)}</strong>
+                <strong className="text-[#182230] tabular-nums">{formatIDR(expectedCash)}</strong>
               </li>
               {qrisAmount > 0 && (
                 <li className="flex items-baseline justify-between text-[#5a6675]">
                   <span>Pembayaran QRIS</span>
-                  <strong className="text-[#182230] tabular-nums">{rupiah(qrisAmount)}</strong>
+                  <strong className="text-[#182230] tabular-nums">{formatIDR(qrisAmount)}</strong>
                 </li>
               )}
               {cardAmount > 0 && (
                 <li className="flex items-baseline justify-between text-[#5a6675]">
                   <span>Kartu debit/kredit</span>
-                  <strong className="text-[#182230] tabular-nums">{rupiah(cardAmount)}</strong>
+                  <strong className="text-[#182230] tabular-nums">{formatIDR(cardAmount)}</strong>
                 </li>
               )}
             </ul>
@@ -468,7 +469,7 @@ export default function LaporanPage() {
                 'text-lg tabular-nums',
                 variance === 0 ? 'text-[#136b3f]' : variance > 0 ? 'text-[#12507f]' : 'text-[#a52b22]'
               )}>
-                {rupiah(variance)}
+                {formatIDR(variance)}
               </strong>
             </div>
             <p className={cn(
@@ -559,7 +560,7 @@ export default function LaporanPage() {
                         <span className="ml-2 text-[#5a6675] font-normal">{formatTime(shift.closedAt)}</span>
                       </span>
                       <span className="block mt-0.5 text-xs text-[#5a6675]">
-                        {shift.transactionCount} transaksi · {rupiah(shift.totalRevenue)}
+                        {shift.transactionCount} transaksi · {formatIDR(shift.totalRevenue)}
                       </span>
                     </span>
 
@@ -570,7 +571,7 @@ export default function LaporanPage() {
                       absVariance <= 10000 ? 'bg-[#fdf0da] text-[#8a5300]' :
                       'bg-[#fbe8e5] text-[#a52b22]'
                     )}>
-                      {shift.variance === 0 ? 'Pas' : (shift.variance > 0 ? '+' : '') + rupiah(shift.variance)}
+                      {shift.variance === 0 ? 'Pas' : (shift.variance > 0 ? '+' : '') + formatIDR(shift.variance)}
                     </span>
 
                     {/* Expand chevron */}
@@ -585,11 +586,11 @@ export default function LaporanPage() {
                       <dl className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-3 text-[13px]">
                         <div className="p-3 rounded-[8px] bg-white border border-[#e2e6ec]">
                           <dt className="text-xs text-[#5a6675]">Kas seharusnya</dt>
-                          <dd className="mt-0.5 font-semibold tabular-nums">{rupiah(shift.expectedCash)}</dd>
+                          <dd className="mt-0.5 font-semibold tabular-nums">{formatIDR(shift.expectedCash)}</dd>
                         </div>
                         <div className="p-3 rounded-[8px] bg-white border border-[#e2e6ec]">
                           <dt className="text-xs text-[#5a6675]">Kas fisik</dt>
-                          <dd className="mt-0.5 font-semibold tabular-nums">{rupiah(shift.physicalCash)}</dd>
+                          <dd className="mt-0.5 font-semibold tabular-nums">{formatIDR(shift.physicalCash)}</dd>
                         </div>
                         <div className={cn(
                           'p-3 rounded-[8px] border',
@@ -599,7 +600,7 @@ export default function LaporanPage() {
                         )}>
                           <dt className="text-xs text-[#5a6675]">Selisih</dt>
                           <dd className="mt-0.5 font-semibold tabular-nums">
-                            {shift.variance === 0 ? '—' : (shift.variance > 0 ? '+' : '') + rupiah(shift.variance)}
+                            {shift.variance === 0 ? '—' : (shift.variance > 0 ? '+' : '') + formatIDR(shift.variance)}
                           </dd>
                         </div>
                       </dl>
@@ -636,16 +637,16 @@ export default function LaporanPage() {
                 <ul className="grid gap-2 list-none m-0 p-0 text-[13px]">
                   <li className="flex items-center justify-between p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
                     <strong>Kas seharusnya</strong>
-                    <span className="tabular-nums">{rupiah(expectedCash)}</span>
+                    <span className="tabular-nums">{formatIDR(expectedCash)}</span>
                   </li>
                   <li className="flex items-center justify-between p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
                     <strong>Kas fisik</strong>
-                    <span className="tabular-nums">{rupiah(cashValue)}</span>
+                    <span className="tabular-nums">{formatIDR(cashValue)}</span>
                   </li>
                   <li className="flex items-center justify-between p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
                     <strong>Selisih</strong>
                     <span className={cn('tabular-nums font-semibold', variance < 0 ? 'text-[#a52b22]' : variance > 0 ? 'text-[#136b3f]' : '')}>
-                      {rupiah(variance)}
+                      {formatIDR(variance)}
                     </span>
                   </li>
                 </ul>

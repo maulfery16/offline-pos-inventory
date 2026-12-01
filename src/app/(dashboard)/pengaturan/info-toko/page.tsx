@@ -1,26 +1,198 @@
 'use client';
+import { useEffect, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { toast } from 'sonner';
+import { cn } from '@/shared/utils/cn';
+import { computeDiff } from '@/shared/utils/diff';
+import { apiFetch } from '@/core/auth/client';
+import { useAuthPayload } from '@/core/auth/useAuthPayload';
+import { storeFormSchema } from '@/features/tenants/schemas';
+import { FieldError } from '@/shared/components/forms/FieldError';
+import { Input } from '@/shared/components/ui/input';
 
-import { useEffect, useState } from 'react';
-import { getSessionToken, getDeviceToken, decodeSessionToken } from '@/core/auth/client';
-import type { JWTPayload } from '@/core/auth/types';
-import StoreTab from '../tabs/StoreTab';
+interface TenantInfo {
+  id: string;
+  name: string;
+  code: string;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+}
+
+interface FormState {
+  name: string;
+  address: string;
+  phone: string;
+  email: string;
+}
 
 export default function InfoTokoPage() {
-  const [props, setProps] = useState<{ tenantId: string; branchId: string } | null>(null);
+  const auth = useAuthPayload();
+  const [tenantCode, setTenantCode] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const originalRef = useRef<FormState | null>(null);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<FormState>({
+    resolver: zodResolver(storeFormSchema),
+    defaultValues: { name: '', address: '', phone: '', email: '' },
+  });
 
   useEffect(() => {
-    const raw = getSessionToken() ?? getDeviceToken();
-    if (!raw) return;
-    const payload = decodeSessionToken<JWTPayload>(raw);
-    if (!payload) return;
-    setProps({ tenantId: payload.tenantId, branchId: payload.branchId });
-  }, []);
+    if (!auth?.tenantId) return;
+    async function loadTenant() {
+      try {
+        const res = await apiFetch(`/api/tenants/${auth!.tenantId}`);
+        if (!res.ok) throw new Error('Gagal memuat data toko');
+        const data: TenantInfo = await res.json();
+        setTenantCode(data.code ?? '');
+        const state: FormState = {
+          name: data.name ?? '',
+          address: data.address ?? '',
+          phone: data.phone ?? '',
+          email: data.email ?? '',
+        };
+        originalRef.current = state;
+        reset(state);
+      } catch (err) {
+        console.error(err);
+        toast.error('Gagal memuat informasi toko');
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadTenant();
+  }, [auth?.tenantId, reset]);
 
-  if (!props) return null;
+  const onSave = handleSubmit(async (data) => {
+    if (!originalRef.current || !auth?.tenantId) return;
+    const changed = computeDiff(
+      originalRef.current as unknown as Record<string, unknown>,
+      (data as unknown) as Record<string, unknown>,
+    ) as Partial<FormState>;
+    if (Object.keys(changed).length === 0) {
+      toast.info('Tidak ada perubahan untuk disimpan');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await apiFetch(`/api/tenants/${auth.tenantId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(changed),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.error ?? 'Gagal menyimpan');
+      }
+      const updated: TenantInfo = await res.json();
+      const newState: FormState = {
+        name: updated.name ?? '',
+        address: updated.address ?? '',
+        phone: updated.phone ?? '',
+        email: updated.email ?? '',
+      };
+      originalRef.current = newState;
+      reset(newState);
+      toast.success('Informasi toko berhasil disimpan');
+    } catch (err) {
+      console.error(err);
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan informasi toko');
+    } finally {
+      setSaving(false);
+    }
+  });
+
+  if (!auth) return null;
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-16 text-[13px] text-[#5a6675]">
+        Memuat informasi toko…
+      </div>
+    );
+  }
 
   return (
     <div className="grid gap-6">
-      <StoreTab {...props} />
+      <div className="rounded-[14px] border border-[#e2e6ec] bg-white">
+        <div className="border-b border-[#e2e6ec] px-6 py-4">
+          <h2 className="text-[15px] font-semibold text-[#182230]">Informasi Toko</h2>
+          <p className="mt-0.5 text-[12px] text-[#5a6675]">
+            Kelola nama toko, alamat, dan kontak yang tampil di struk.
+          </p>
+        </div>
+        <form onSubmit={onSave} className="grid gap-5 px-6 py-5">
+          <div className="grid gap-1.5">
+            <label className="text-xs font-medium text-[#5a6675]">Kode Toko</label>
+            <div className={cn(
+              'flex items-center justify-between h-10 w-full rounded-[10px] border border-[#e2e6ec] bg-[#f8fafc] px-3',
+              'text-[13px]',
+            )}>
+              <span className="font-mono font-semibold tracking-widest text-[#182230]">{tenantCode || '—'}</span>
+              <span className="text-[11px] text-[#8a94a3]">Digunakan untuk registrasi perangkat</span>
+            </div>
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="store-name" className="text-xs font-medium text-[#5a6675]">
+              Nama Toko<span className="text-red-500">*</span>
+            </label>
+            <Input id="store-name" type="text" {...register('name')} placeholder="Masukkan nama toko" fullWidth />
+            <FieldError>{errors.name?.message}</FieldError>
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="store-address" className="text-xs font-medium text-[#5a6675]">Alamat</label>
+            <textarea
+              id="store-address"
+              {...register('address')}
+              placeholder="Masukkan alamat lengkap"
+              rows={3}
+              className={cn(
+                'w-full resize-none rounded-[10px] border border-[#cbd2dc] bg-white px-3 py-2',
+                'text-[13px] text-[#182230] placeholder:text-[#adb5c0]',
+                'outline-none transition-colors',
+                'focus:border-[#0f6d5f] focus:ring-2 focus:ring-[#0f6d5f]/10',
+              )}
+            />
+          </div>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <label htmlFor="store-phone" className="text-xs font-medium text-[#5a6675]">Nomor Telepon</label>
+              <Input id="store-phone" type="tel" {...register('phone')} placeholder="contoh: 021-1234567" fullWidth />
+            </div>
+            <div className="grid gap-1.5">
+              <label htmlFor="store-email" className="text-xs font-medium text-[#5a6675]">
+                Email<span className="text-red-500">*</span>
+              </label>
+              <Input id="store-email" type="email" {...register('email')} placeholder="contoh: toko@email.com" fullWidth />
+              <FieldError>{errors.email?.message}</FieldError>
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-3 border-t border-[#e2e6ec] pt-4">
+            <button
+              type="button"
+              onClick={() => originalRef.current && reset(originalRef.current)}
+              disabled={saving}
+              className={cn('h-9 rounded-[10px] border border-[#cbd2dc] px-4', 'text-[13px] font-medium text-[#5a6675]', 'transition-colors hover:bg-[#f6f8fa] disabled:opacity-50')}
+            >
+              Batalkan
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className={cn('h-9 rounded-[10px] bg-[#0f6d5f] px-5', 'text-[13px] font-medium text-white', 'transition-colors hover:bg-[#0a5549] disabled:opacity-50')}
+            >
+              {saving ? 'Menyimpan…' : 'Simpan Perubahan'}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

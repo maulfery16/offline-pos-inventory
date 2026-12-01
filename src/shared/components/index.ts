@@ -16,4 +16,5 @@ export * from './ui/dialog';
 export * from './ui/dropdown-menu';
 export * from './ui/input';
 export * from './ui/table';
+export * from './ui/select';
 export * from './ui/sonner';

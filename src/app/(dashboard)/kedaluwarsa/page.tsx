@@ -1,9 +1,11 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { ShieldAlert, ArrowDownNarrowWide, Lock, Bell, Calculator, History } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { cn } from '@/shared/utils';
 import { useDatabase, useInventoryBatches, useProducts } from '@/core/db/hooks';
 import { getTenantInfo } from '@/core/auth/client';
+import { formatIDR } from '@/shared/utils';
 import type InventoryBatch from '@/core/db/models/InventoryBatch';
 interface Batch {
   id: string;
@@ -18,7 +20,7 @@ interface Batch {
   action: string | null;
 }
 const TODAY = new Date(); // TODO: replace with WatermelonDB server-synced timestamp for testability
-const rupiah = (value: number) => 'Rp' + Math.round(value).toLocaleString('id-ID');
+
 const daysLeft = (iso: string) => Math.round((new Date(iso + 'T00:00:00').getTime() - TODAY.getTime()) / 86400000);
 type Range = '7' | '14' | '30' | 'all';
 type Sort = 'fefo' | 'latest' | 'value';
@@ -26,8 +28,10 @@ export default function KedaluwarsaPage() {
   const { batches: rawBatches, isLoading } = useInventoryBatches();
   const { products } = useProducts();
   const productMap: Record<string, string> = {};
+  const skuMap: Record<string, string> = {};
   for (const p of products) {
     productMap[p.id] = p.name;
+    skuMap[p.id] = p.sku;
   }
   const db = useDatabase();
 
@@ -37,7 +41,7 @@ export default function KedaluwarsaPage() {
 
   const batches: Batch[] = rawBatches.map(b => ({
     id: b.id,
-    sku: b.productId,
+    sku: skuMap[b.productId] ?? b.productId,
     name: productMap[b.productId] ?? b.batchNumber,
     batch: b.batchNumber,
     expiry: b.expiryDate instanceof Date
@@ -174,7 +178,7 @@ export default function KedaluwarsaPage() {
                     {rows.length} batch
                   </span>
                 </span>
-                <span className="text-2xl font-bold tabular-nums">{rupiah(value)}</span>
+                <span className="text-2xl font-bold tabular-nums">{formatIDR(value)}</span>
                 <span className={cn('text-xs', bucket.tone === 'danger' ? 'text-[#a52b22]' : 'text-[#5a6675]')}>
                   {rows.reduce((sum, b) => sum + b.qty, 0)} unit pada {rows.length} batch
                 </span>
@@ -248,15 +252,16 @@ export default function KedaluwarsaPage() {
                 </div>
                 <label className="flex items-center gap-2 text-[13px] text-[#5a6675]">
                   Urutkan
-                  <select
-                    value={sort}
-                    onChange={(e) => setSort(e.target.value as Sort)}
-                    className="min-h-[40px] px-2.5 text-[13px] border border-[#cbd2dc] rounded-[10px] bg-white focus:outline-none"
-                  >
-                    <option value="fefo">FEFO (terdekat dulu)</option>
-                    <option value="latest">Kedaluwarsa terbaru</option>
-                    <option value="value">Nilai HPP terbesar</option>
-                  </select>
+                  <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
+                    <SelectTrigger className="min-h-[40px] w-auto px-2.5 text-[13px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="fefo">FEFO (terdekat dulu)</SelectItem>
+                      <SelectItem value="latest">Kedaluwarsa terbaru</SelectItem>
+                      <SelectItem value="value">Nilai HPP terbesar</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </label>
               </div>
               <div className="overflow-x-auto">
@@ -298,7 +303,7 @@ export default function KedaluwarsaPage() {
                           </td>
                           <td className="p-2.5">{batch.branch}</td>
                           <td className="p-2.5 text-right tabular-nums">{batch.qty}</td>
-                          <td className="p-2.5 text-right tabular-nums">{rupiah(batch.qty * batch.cost)}</td>
+                          <td className="p-2.5 text-right tabular-nums">{formatIDR(batch.qty * batch.cost)}</td>
                           <td className="p-2.5">
                             <span className={cn('px-2 py-1 rounded-full text-xs font-medium', status.chip)}>
                               {status.text}

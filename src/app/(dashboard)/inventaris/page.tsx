@@ -1,11 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Search, ChevronDown } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { useDatabase, useProducts, useInventoryBatches } from '@/core/db/hooks';
 import { decodeSessionRole } from '@/core/auth/client';
+import { formatIDR } from '@/shared/utils';
 import AnomalySection from '@/features/inventory/AnomalySection';
 
 interface InventoryItem {
@@ -129,7 +131,7 @@ export default function InventarisPage() {
     .filter(b => !b.isBlocked)
     .reduce((sum, b) => sum + Math.max(0, b.currentQty) * (b.unitCost ?? 0), 0);
 
-  const rupiah = (v: number) => 'Rp' + Math.round(v).toLocaleString('id-ID');
+
 
   const counts = {
     all: items.length,
@@ -155,7 +157,7 @@ export default function InventarisPage() {
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
           <span className="text-xs text-[#5a6675]">Nilai persediaan (HPP)</span>
-          <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{rupiah(totalInventoryValue)}</p>
+          <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{formatIDR(totalInventoryValue)}</p>
           <span className="text-xs text-[#5a6675]">{items.length} SKU aktif</span>
         </div>
         <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
@@ -402,22 +404,19 @@ export default function InventarisPage() {
                     className="min-h-[44px] px-3 text-[15px] tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
                   />
                 </div>
-                <div className="grid gap-1.5">
+                  <div className="grid gap-1.5">
                   <label htmlFor="adjust-reason" className="text-xs font-medium text-[#5a6675]">Alasan penyesuaian</label>
-                  <div className="relative">
-                    <select
-                      id="adjust-reason"
-                      value={adjustReason}
-                      onChange={(e) => setAdjustReason(e.target.value)}
-                      className="w-full min-h-[44px] px-3 text-[15px] border border-[#cbd2dc] rounded-[10px] bg-white focus:outline-none focus:border-[#0f6d5f] appearance-none cursor-pointer"
-                    >
-                      <option>Opname tidak cocok</option>
-                      <option>Barang rusak</option>
-                      <option>Salah input kasir</option>
-                      <option>Retur supplier</option>
-                    </select>
-                    <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5a6675] pointer-events-none" />
-                  </div>
+                  <Select value={adjustReason} onValueChange={setAdjustReason}>
+                    <SelectTrigger id="adjust-reason">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Opname tidak cocok">Opname tidak cocok</SelectItem>
+                      <SelectItem value="Barang rusak">Barang rusak</SelectItem>
+                      <SelectItem value="Salah input kasir">Salah input kasir</SelectItem>
+                      <SelectItem value="Retur supplier">Retur supplier</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="grid gap-1.5">
                   <label htmlFor="adjust-note" className="text-xs font-medium text-[#5a6675]">Catatan (opsional)</label>
