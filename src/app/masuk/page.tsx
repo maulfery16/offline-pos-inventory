@@ -2,9 +2,10 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Store, Wifi, WifiOff, Eye, EyeOff, Check, ChevronDown, AlertCircle, CloudOff, Tablet } from 'lucide-react';
+import { Store, Wifi, WifiOff, Eye, EyeOff, Check, AlertCircle, CloudOff, Tablet } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { getDeviceToken, setSessionToken, setDeviceToken, clearDeviceToken, getAuthHeaders, setTenantInfo, getTenantInfo } from '@/core/auth/client';
 import { usePendingSyncCount } from '@/core/sync/usePendingSyncCount';
 import { deviceRegistrationSchema, kasirLoginSchema, adminLoginSchema, type DeviceRegistrationForm, type AdminLoginForm } from '@/core/auth/schemas';
@@ -63,6 +64,7 @@ export default function MasukPage() {
   const {
     register: registerKasir,
     handleSubmit: handleSubmitKasir,
+    control: controlKasir,
     setError: setKasirError,
     formState: { errors: kasirErrors },
   } = useForm({ resolver: zodResolver(kasirLoginSchema) });
@@ -70,6 +72,7 @@ export default function MasukPage() {
   const {
     register: registerAdmin,
     handleSubmit: handleSubmitAdmin,
+    control: controlAdmin,
     setValue: setAdminValue,
     watch: watchAdmin,
     formState: { errors: adminErrors },
@@ -506,25 +509,34 @@ export default function MasukPage() {
                 <div className="grid gap-2">
                   <label htmlFor="kasir" className="text-sm font-medium">Kasir aktif</label>
                   <div className="relative">
-                    <select
-                      id="kasir"
-                      {...registerKasir('kasirId')}
-                      value={selectedKasir}
-                      onChange={(e) => {
-                        setSelectedKasir(e.target.value);
-                        registerKasir('kasirId').onChange(e);
-                      }}
-                      className={`w-full min-h-[46px] px-3 pr-10 text-base border ${fieldBorder(!!kasirErrors.kasirId, 'border-[#cbd2dc]')} rounded-[10px] bg-white appearance-none cursor-pointer focus:outline-none focus:border-[#0f6d5f] focus:ring-[3px] focus:ring-[#e2f2ee]`}
-                    >
-                      <option value="" disabled>— Pilih kasir —</option>
-                      {kasirList.length > 0
-                        ? kasirList.map((opt) => (
-                            <option key={opt.value} value={opt.value}>{opt.label}</option>
-                          ))
-                        : <option value="" disabled>— Tidak ada kasir terdaftar —</option>
-                      }
-                    </select>
-                    <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5a6675] pointer-events-none" />
+                    <Controller
+                      name="kasirId"
+                      control={controlKasir}
+                      render={({ field }) => (
+                        <Select
+                          value={field.value ?? selectedKasir}
+                          onValueChange={(v) => {
+                            setSelectedKasir(v);
+                            field.onChange(v);
+                          }}
+                        >
+                          <SelectTrigger
+                            id="kasir"
+                            className={`w-full min-h-[46px] text-base ${fieldBorder(!!kasirErrors.kasirId, 'border-[#cbd2dc]')}`}
+                          >
+                            <SelectValue placeholder="— Pilih kasir —" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {kasirList.length > 0
+                              ? kasirList.map((opt) => (
+                                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                                ))
+                              : <SelectItem value="__none__" disabled>— Tidak ada kasir terdaftar —</SelectItem>
+                            }
+                          </SelectContent>
+                        </Select>
+                      )}
+                    />
                   </div>
                   <FieldError>{kasirErrors.kasirId?.message as string | undefined}</FieldError>
                 </div>
@@ -637,16 +649,25 @@ export default function MasukPage() {
                     Cabang{cabangLoading && <span className="ml-1 text-[#5a6675] font-normal">— memuat…</span>}
                   </label>
                   <div className="relative">
-                    <select
-                      id="cabang"
-                      {...registerAdmin('cabang')}
-                      className={`w-full min-h-[46px] px-3 pr-10 text-base border ${fieldBorder(!!adminErrors.cabang, 'border-[#cbd2dc]')} rounded-[10px] bg-white appearance-none cursor-pointer focus:outline-none focus:border-[#0f6d5f] focus:ring-[3px] focus:ring-[#e2f2ee]`}
-                    >
-                      {visibleCabangOptions.map((opt) => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                      ))}
-                    </select>
-                    <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5a6675] pointer-events-none" />
+                    <Controller
+                      name="cabang"
+                      control={controlAdmin}
+                      render={({ field }) => (
+                        <Select value={field.value} onValueChange={field.onChange}>
+                          <SelectTrigger
+                            id="cabang"
+                            className={`w-full min-h-[46px] text-base ${fieldBorder(!!adminErrors.cabang, 'border-[#cbd2dc]')}`}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {visibleCabangOptions.map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    />
                   </div>
                   <FieldError>{adminErrors.cabang?.message}</FieldError>
                   <p className="text-xs text-[#5a6675]">Admin hanya melihat satu cabang; owner dapat melihat seluruh cabang sekaligus.</p>

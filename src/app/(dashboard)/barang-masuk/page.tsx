@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
-import { useForm, useFieldArray } from 'react-hook-form';
+import { useForm, useFieldArray, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
@@ -11,8 +11,11 @@ import {
 } from 'lucide-react';
 import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { NumericFormat } from 'react-number-format';
 import { useDatabase } from '@/core/db/hooks';
 import { apiFetch } from '@/core/auth/client';
+import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
 import { useSyncContext } from '@/core/sync/SyncContext';
 import { inboundHeaderSchema, inboundLineSchema } from '@/features/inventory/schemas';
@@ -33,7 +36,7 @@ interface LineMeta {
   perishable: boolean;
 }
 
-const rupiah = (value: number) => 'Rp' + Math.round(value).toLocaleString('id-ID');
+
 const TODAY = new Date();
 
 // ─── Status badge — short, icon-led, never wraps ──────────────────────────────
@@ -279,15 +282,15 @@ export default function BarangMasukPage() {
             </li>
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
               <span>Total HPP</span>
-              <strong className="text-[#182230] tabular-nums">{rupiah(totalCost)}</strong>
+              <strong className="text-[#182230] tabular-nums">{formatIDR(totalCost)}</strong>
             </li>
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
               <span>Est. penjualan</span>
-              <strong className="text-[#182230] tabular-nums">{rupiah(totalSales)}</strong>
+              <strong className="text-[#182230] tabular-nums">{formatIDR(totalSales)}</strong>
             </li>
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
               <span>Est. laba kotor</span>
-              <strong className="text-[#182230] tabular-nums">{rupiah(totalProfit)}</strong>
+              <strong className="text-[#182230] tabular-nums">{formatIDR(totalProfit)}</strong>
             </li>
             <li className="pt-3 border-t border-[#e2e6ec] flex items-baseline justify-between gap-2 text-[15px] font-bold text-[#182230]">
               <span>Margin rata-rata</span>
@@ -361,7 +364,7 @@ export default function BarangMasukPage() {
             </div>
             <div className="p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
               <span className="text-xs text-[#5a6675]">Total HPP</span>
-              <p className="m-0 mt-0.5 text-[18px] font-bold tabular-nums leading-tight">{rupiah(totalCost)}</p>
+              <p className="m-0 mt-0.5 text-[18px] font-bold tabular-nums leading-tight">{formatIDR(totalCost)}</p>
               <span className="text-xs text-[#5a6675]">COGS FEFO</span>
             </div>
             <div className="hidden sm:block p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
@@ -386,35 +389,52 @@ export default function BarangMasukPage() {
             </div>
             {/* 1-col mobile → 2-col sm → 4-col lg */}
             <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="grid gap-1.5">
-                <label htmlFor="supplier" className="text-xs font-medium text-[#5a6675]">Supplier</label>
-                <input
-                  id="supplier"
-                  type="text"
-                  placeholder="Nama supplier…"
-                  {...register('supplier')}
-                  className={inputCls(!!errors.supplier)}
-                />
+              <div>
+                <div className="grid gap-1.5">
+                  <label htmlFor="supplier" className="text-xs font-medium text-[#5a6675]">Supplier</label>
+                  <input
+                    id="supplier"
+                    type="text"
+                    placeholder="Nama supplier…"
+                    {...register('supplier')}
+                    className={inputCls(!!errors.supplier)}
+                  />
+                </div>
                 <FieldError>{errors.supplier?.message}</FieldError>
               </div>
-              <div className="grid gap-1.5">
-                <label htmlFor="invoice" className="text-xs font-medium text-[#5a6675]">Nomor faktur</label>
-                <input id="invoice" type="text" {...register('invoice')} className={inputCls(!!errors.invoice)} />
+              <div>
+                <div className="grid gap-1.5">
+                  <label htmlFor="invoice" className="text-xs font-medium text-[#5a6675]">Nomor faktur</label>
+                  <input id="invoice" type="text" {...register('invoice')} className={inputCls(!!errors.invoice)} />
+                </div>
                 <FieldError>{errors.invoice?.message}</FieldError>
               </div>
-              <div className="grid gap-1.5">
-                <label htmlFor="date" className="text-xs font-medium text-[#5a6675]">Tanggal terima</label>
-                <input id="date" type="date" {...register('date')} className={inputCls(!!errors.date)} />
+              <div>
+                <div className="grid gap-1.5">
+                  <label htmlFor="date" className="text-xs font-medium text-[#5a6675]">Tanggal terima</label>
+                  <input id="date" type="date" {...register('date')} className={inputCls(!!errors.date)} />
+                </div>
                 <FieldError>{errors.date?.message}</FieldError>
               </div>
-              <div className="grid gap-1.5">
-                <label htmlFor="warehouse" className="text-xs font-medium text-[#5a6675]">Gudang tujuan</label>
-                <div className="relative">
-                  <select id="warehouse" {...register('warehouse')} className={inputCls(!!errors.warehouse, 'appearance-none pr-10 cursor-pointer')}>
-                    <option value="">Pilih gudang…</option>
-                    {warehouseOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5a6675]" />
+              <div>
+                <div className="grid gap-1.5">
+                  <label htmlFor="warehouse" className="text-xs font-medium text-[#5a6675]">Gudang tujuan</label>
+                  <Controller
+                    name="warehouse"
+                    control={control}
+                    render={({ field }) => (
+                      <Select value={field.value} onValueChange={field.onChange}>
+                        <SelectTrigger id="warehouse" className={inputCls(!!errors.warehouse)}>
+                          <SelectValue placeholder="Pilih gudang…" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {warehouseOptions.map(o => (
+                            <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
                 </div>
                 <FieldError>{errors.warehouse?.message}</FieldError>
               </div>
@@ -519,14 +539,24 @@ export default function BarangMasukPage() {
                             <FieldError>{lineErrors?.qty?.message}</FieldError>
                           </div>
                           <div className="grid gap-1">
-                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`cost-${field.id}`}>HPP / unit (Rp)</label>
-                            <input
-                              id={`cost-${field.id}`}
-                              type="number"
-                              min={0}
-                              step={100}
-                              {...register(`lines.${index}.cost`)}
-                              className={fieldInputCls(!!lineErrors?.cost)}
+                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`cost-${field.id}`}>HPP / unit</label>
+                            <Controller
+                              name={`lines.${index}.cost`}
+                              control={control}
+                              render={({ field: costField }) => (
+                                <NumericFormat
+                                  id={`cost-${field.id}`}
+                                  value={costField.value || ''}
+                                  onValueChange={({ floatValue }) => costField.onChange(floatValue ?? 0)}
+                                  thousandSeparator="."
+                                  decimalSeparator=","
+                                  prefix="Rp"
+                                  allowNegative={false}
+                                  placeholder="Rp0"
+                                  inputMode="numeric"
+                                  className={fieldInputCls(!!lineErrors?.cost)}
+                                />
+                              )}
                             />
                             <FieldError>{lineErrors?.cost?.message}</FieldError>
                           </div>
@@ -575,11 +605,11 @@ export default function BarangMasukPage() {
                         <div className="rounded-[10px] overflow-hidden border border-[#e2e6ec] bg-[#e2e6ec]">
                           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
                             <span className="text-[#5a6675]">Harga jual</span>
-                            <strong className="tabular-nums text-[#182230]">{rupiah(sellPrice)}</strong>
+                            <strong className="tabular-nums text-[#182230]">{formatIDR(sellPrice)}</strong>
                           </div>
                           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
                             <span className="text-[#5a6675]">Subtotal HPP</span>
-                            <strong className="tabular-nums text-[#182230]">{rupiah(lineCost)}</strong>
+                            <strong className="tabular-nums text-[#182230]">{formatIDR(lineCost)}</strong>
                           </div>
                         </div>
                       </li>
@@ -627,7 +657,7 @@ export default function BarangMasukPage() {
               <div className="min-w-0">
                 <p className="m-0 text-xs text-[#5a6675]">{fields.length} baris · {totalUnits} unit</p>
                 <p className="m-0 text-[13px] font-semibold tabular-nums text-[#182230]">
-                  {rupiah(totalCost)}
+                  {formatIDR(totalCost)}
                 </p>
                 {incompleteCount > 0 && (
                   <span className="text-xs font-normal text-[#a52b22]">{incompleteCount} belum lengkap</span>
@@ -662,7 +692,7 @@ export default function BarangMasukPage() {
               {[
                 { label: 'Baris barang',   value: `${fields.length} SKU` },
                 { label: 'Total unit',     value: `${totalUnits} unit` },
-                { label: 'Total HPP masuk', value: rupiah(totalCost) },
+                { label: 'Total HPP masuk', value: formatIDR(totalCost) },
               ].map(({ label, value }) => (
                 <li key={label} className="flex items-baseline justify-between gap-2 p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
                   <span className="text-[#5a6675]">{label}</span>

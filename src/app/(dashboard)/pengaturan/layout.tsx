@@ -9,11 +9,6 @@ import { useRouter } from 'next/navigation';
 import { getSessionToken, getDeviceToken, decodeSessionToken } from '@/core/auth/client';
 import type { JWTPayload } from '@/core/auth/types';
 
-export interface TabProps {
-  tenantId: string;
-  branchId: string;
-}
-
 export default function PengaturanLayout({
   children,
 }: {

@@ -1,4 +1,4 @@
-/** Shared props every Pengaturan tab/page receives */
+/** Shared props contract for Pengaturan page components */
 export interface TabProps {
   tenantId: string;
   branchId: string;
