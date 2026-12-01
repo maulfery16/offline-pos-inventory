@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
     const body = await request.json();
-    const { sku, name, barcode, unit, reorderPoint, defaultPrice } = body;
+    const { sku, name, barcode, reorderPoint, defaultPrice } = body;
     if (!sku || !name || defaultPrice === undefined) {
       return NextResponse.json(
         { error: 'Missing required fields: sku, name, defaultPrice' },
@@ -85,7 +85,6 @@ export async function POST(request: NextRequest) {
         sku,
         name,
         barcode: barcode ?? null,
-        unit: unit ?? 'pcs',
         reorderPoint: reorderPoint ?? 0,
         defaultPrice,
       },
