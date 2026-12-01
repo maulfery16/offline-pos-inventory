@@ -167,7 +167,6 @@ async function main() {
         sku: p.sku,
         name: p.name,
         barcode: p.barcode,
-        unit: p.unit,
         defaultPrice: p.defaultPrice,
         reorderPoint: p.reorderPoint,
       },
