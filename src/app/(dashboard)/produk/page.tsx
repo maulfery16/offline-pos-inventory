@@ -42,32 +42,26 @@ import {
   TableCell,
 } from '@/shared/components/ui/table';
 import { Input } from '@/shared/components/ui/input';
-
 interface Product {
   id: string;
   name: string;
   sku: string;
   barcode: string | null;
-  unit: string;
+  unit?: string | null;
+  unitRef?: { code: string; name: string | null } | null;
   defaultPrice: number;
   deletedAt: string | null;
 }
-
 interface FetchParams {
   page: number;
   search: string;
   sortField: 'name' | 'sku' | 'defaultPrice';
   sortDir: 'asc' | 'desc';
 }
-
-
-
 export default function ProdukPage() {
   const auth = useAuthPayload();
-
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
-
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sortField, setSortField] = useState<'name' | 'sku' | 'defaultPrice'>('name');
@@ -79,17 +73,13 @@ export default function ProdukPage() {
     limit: number;
   }>({ total: 0, totalPages: 1, limit: 20 });
   const PAGE_SIZE = 20;
-
   const [csvImporting, setCsvImporting] = useState(false);
   const csvInputRef = useRef<HTMLInputElement>(null);
-
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Product | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
   const [skuFocused, setSkuFocused] = useState(false);
   const skuInputRef = useRef<HTMLInputElement | null>(null);
-
   const {
     register,
     handleSubmit,
@@ -100,7 +90,6 @@ export default function ProdukPage() {
     resolver: zodResolver(productFormSchema),
     defaultValues: { name: '', sku: '', unit: 'pcs', defaultPrice: '' },
   });
-
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(search);
@@ -108,11 +97,9 @@ export default function ProdukPage() {
     }, 350);
     return () => clearTimeout(timer);
   }, [search]);
-
   useEffect(() => {
     setPage(1);
   }, [sortField, sortDir]);
-
   const fetchProducts = useCallback(async (params: FetchParams) => {
     setLoading(true);
     try {
@@ -131,11 +118,9 @@ export default function ProdukPage() {
       setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     void fetchProducts({ page, search: debouncedSearch, sortField, sortDir });
   }, [fetchProducts, page, debouncedSearch, sortField, sortDir]);
-
   const handleSort = (field: 'name' | 'sku' | 'defaultPrice') => {
     if (field === sortField) {
       setSortDir(prev => (prev === 'asc' ? 'desc' : 'asc'));
@@ -144,14 +129,12 @@ export default function ProdukPage() {
       setSortDir('asc');
     }
   };
-
   const SortIcon = ({ field }: { field: 'name' | 'sku' | 'defaultPrice' }) => {
     if (sortField !== field) return <ChevronsUpDown className="ml-1 inline h-3 w-3 text-[#8a94a3]" />;
     return sortDir === 'asc'
       ? <ChevronUp className="ml-1 inline h-3 w-3 text-[#0f6d5f]" />
       : <ChevronDown className="ml-1 inline h-3 w-3 text-[#0f6d5f]" />;
   };
-
   const openAdd = () => {
     setEditTarget(null);
     reset({ name: '', sku: '', unit: 'pcs', defaultPrice: '' });
@@ -162,7 +145,7 @@ export default function ProdukPage() {
     reset({
       name: product.name,
       sku: product.sku,
-      unit: product.unit,
+      unit: product.unit ?? undefined,
       defaultPrice: String(product.defaultPrice),
     });
     setDialogOpen(true);
@@ -173,7 +156,6 @@ export default function ProdukPage() {
     reset({ name: '', sku: '', unit: 'pcs', defaultPrice: '' });
     setSkuFocused(false);
   };
-
   const onSubmit = handleSubmit(async (data) => {
     setSubmitting(true);
     try {
@@ -217,7 +199,6 @@ export default function ProdukPage() {
       setSubmitting(false);
     }
   });
-
   const handleDeactivate = async (product: Product) => {
     try {
       const res = await apiFetch(`/api/products/${product.id}`, { method: 'DELETE' });
@@ -235,7 +216,6 @@ export default function ProdukPage() {
       toast.error(err instanceof Error ? err.message : 'Terjadi kesalahan');
     }
   };
-
   async function handleCsvImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -270,7 +250,6 @@ export default function ProdukPage() {
       e.target.value = '';
     }
   }
-
   function downloadTemplate() {
     const csv =
       'nama,sku,harga,satuan,barcode,reorderpoint\nContoh Produk,SKU-001,5000,pcs,,10\n';
@@ -282,12 +261,9 @@ export default function ProdukPage() {
     a.click();
     URL.revokeObjectURL(url);
   }
-
   const isActive = (p: Product) => p.deletedAt === null;
   const skuField = register('sku');
-
   if (!auth) return null;
-
   return (
     <div className="grid gap-6">
       <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-5">
@@ -312,7 +288,6 @@ export default function ProdukPage() {
             </button>
           </div>
         </div>
-
         {/* Import CSV */}
         <div className="flex gap-2 items-center mb-4">
           <button
@@ -345,7 +320,6 @@ export default function ProdukPage() {
           onChange={(e) => void handleCsvImport(e)}
           className="hidden"
         />
-
         {/* Search */}
         <div className="mb-4 relative">
           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8a94a3] pointer-events-none">
@@ -373,7 +347,6 @@ export default function ProdukPage() {
             </button>
           )}
         </div>
-
         {/* Table */}
         {loading ? (
           <div className="flex items-center justify-center py-12 text-[#5a6675]">
@@ -414,7 +387,7 @@ export default function ProdukPage() {
                       <TableRow key={product.id} className={cn(!active && 'opacity-50')}>
                         <TableCell className="text-[13px] font-medium text-[#182230]">{product.name}</TableCell>
                         <TableCell className="font-mono text-[12px] text-[#5a6675]">{product.sku}</TableCell>
-                        <TableCell className="text-[13px] text-[#5a6675]">{product.unit}</TableCell>
+                        <TableCell className="text-[13px] text-[#5a6675] uppercase">{product.unitRef?.code ?? '—'}</TableCell>
                         <TableCell className="text-[13px] tabular-nums text-[#182230]">{formatIDR(product.defaultPrice)}</TableCell>
                         <TableCell>
                           <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium', active ? 'bg-[#e6f4f0] text-[#0f6d5f]' : 'bg-[#f0f2f5] text-[#8a94a3]')}>
@@ -439,7 +412,6 @@ export default function ProdukPage() {
                 </TableBody>
               </Table>
             </div>
-
             {/* Mobile card list */}
             <ul className="sm:hidden -mx-5 divide-y divide-[#e2e6ec] list-none m-0 p-0 border-t border-[#e2e6ec]">
               {products.map(product => {
@@ -449,7 +421,7 @@ export default function ProdukPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="m-0 text-[14px] font-semibold text-[#182230] truncate">{product.name}</p>
-                        <p className="m-0 mt-0.5 font-mono text-[12px] text-[#5a6675]">{product.sku} · {product.unit}</p>
+                        <p className="m-0 mt-0.5 font-mono text-[12px] text-[#5a6675]">{product.sku}{product.unitRef?.code ? ' · ' + product.unitRef.code.toUpperCase() : ''}</p>
                       </div>
                       <div className="flex-none flex flex-col items-end gap-1">
                         <span className="text-[14px] font-semibold tabular-nums text-[#182230]">{formatIDR(product.defaultPrice)}</span>
@@ -472,7 +444,6 @@ export default function ProdukPage() {
                 );
               })}
             </ul>
-
             {/* Pagination */}
             {pagination.totalPages > 1 && (
               <div className="mt-4 flex items-center justify-between gap-4 border-t border-[#e2e6ec] pt-4">
@@ -490,7 +461,6 @@ export default function ProdukPage() {
             )}
           </>
         )}
-
         {/* Add / Edit Dialog */}
         <Dialog open={dialogOpen} onOpenChange={open => { if (!open) closeDialog(); }}>
           <DialogContent className="max-w-md">
@@ -507,7 +477,6 @@ export default function ProdukPage() {
                 <Input id="prod-name" type="text" {...register('name')} placeholder="Nama produk" fullWidth />
                 <FieldError>{errors.name?.message}</FieldError>
               </div>
-
               <div className="grid gap-1.5">
                 <div className="flex items-center justify-between">
                   <label htmlFor="prod-sku" className="text-[12px] font-medium text-[#5a6675]">
@@ -549,12 +518,10 @@ export default function ProdukPage() {
                   Arahkan scanner barcode saat field ini aktif untuk mengisi otomatis.
                 </p>
               </div>
-
               <div className="grid gap-1.5">
                 <label htmlFor="prod-unit" className="text-[12px] font-medium text-[#5a6675]">Satuan</label>
                 <Input id="prod-unit" type="text" {...register('unit')} placeholder="pcs, kg, ltr, …" fullWidth />
               </div>
-
               <div className="grid gap-1.5">
                 <label htmlFor="prod-price" className="text-[12px] font-medium text-[#5a6675]">
                   Harga Jual (Rp) <span className="text-[#a52b22]">*</span>
@@ -562,7 +529,6 @@ export default function ProdukPage() {
                 <Input id="prod-price" type="number" min={0} step={1} {...register('defaultPrice')} placeholder="0" className="tabular-nums" fullWidth />
                 <FieldError>{errors.defaultPrice?.message}</FieldError>
               </div>
-
               <DialogFooter className="pt-2">
                 <button type="button" onClick={closeDialog} disabled={submitting} className="rounded-[10px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-50">
                   Batal

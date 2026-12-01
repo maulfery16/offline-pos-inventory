@@ -14,8 +14,6 @@ export default class Product extends Model {
   // @ts-ignore
   @field('sku') sku!: string
   // @ts-ignore
-  @field('unit') unit!: string
-  // @ts-ignore
   @field('selling_price') sellingPrice!: number
   // @ts-ignore
   @field('reorder_point') reorderPoint!: number

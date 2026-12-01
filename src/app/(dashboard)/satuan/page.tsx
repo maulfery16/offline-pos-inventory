@@ -1,0 +1,576 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { Loader2, Pencil, PlusCircle, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+
+import { apiFetch } from '@/core/auth/client';
+import { useDatabase } from '@/core/db/hooks';
+import Unit from '@/core/db/models/Unit';
+import { useUnits } from '@/features/units/hooks/useUnits';
+import { editUnitSchema, newUnitSchema } from '@/features/units/schemas';
+import { cn } from '@/shared/utils/index';
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/shared/components/ui/alert-dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/shared/components/ui/table';
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+interface InlineRowState {
+  editingId: string | null;
+  isAddingNew: boolean;
+  draftCode: string;
+  draftName: string;
+  codeError: string | null;
+}
+
+const IDLE: InlineRowState = {
+  editingId: null,
+  isAddingNew: false,
+  draftCode: '',
+  draftName: '',
+  codeError: null,
+};
+
+// ---------------------------------------------------------------------------
+// InlineReadRow
+// ---------------------------------------------------------------------------
+
+function InlineReadRow({
+  unit,
+  isAnyActive,
+  onEdit,
+  onDelete,
+}: {
+  unit: Unit;
+  isAnyActive: boolean;
+  onEdit: (unit: Unit) => void;
+  onDelete: (unit: Unit) => void;
+}) {
+  return (
+    <TableRow>
+      <TableCell className="text-[13px] font-medium text-[#182230]">
+        {unit.code}
+      </TableCell>
+      <TableCell className="text-[13px] text-[#5a6675]">
+        {unit.name ?? '-'}
+      </TableCell>
+      <TableCell className="text-right">
+        <div className="flex items-center justify-end gap-2">
+          <button
+            onClick={() => onEdit(unit)}
+            disabled={isAnyActive}
+            className={cn(
+              'flex items-center gap-1 rounded-md border border-[#e2e6ec] px-2 py-1 text-[12px] text-[#5a6675] transition-colors',
+              'hover:border-[#0f6d5f] hover:text-[#0f6d5f]',
+              'disabled:cursor-not-allowed disabled:opacity-40',
+            )}
+            aria-label={`Edit ${unit.code}`}
+          >
+            <Pencil className="h-3 w-3" />
+            Edit
+          </button>
+          <button
+            onClick={() => onDelete(unit)}
+            disabled={isAnyActive}
+            className={cn(
+              'flex items-center gap-1 rounded-md border border-[#e2e6ec] px-2 py-1 text-[12px] text-[#a52b22] transition-colors',
+              'hover:border-[#a52b22]',
+              'disabled:cursor-not-allowed disabled:opacity-40',
+            )}
+            aria-label={`Hapus ${unit.code}`}
+          >
+            <Trash2 className="h-3 w-3" />
+            Hapus
+          </button>
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// InlineEditRow
+// ---------------------------------------------------------------------------
+
+function InlineEditRow({
+  initialCode,
+  initialName,
+  codeError,
+  onCodeChange,
+  onSave,
+  onCancel,
+  saving,
+  maxCode,
+}: {
+  initialCode: string;
+  initialName: string;
+  codeError: string | null;
+  onCodeChange: (val: string) => void;
+  onSave: (code: string, name: string) => void;
+  onCancel: () => void;
+  saving: boolean;
+  maxCode: number;
+}) {
+  const [code, setCode] = useState(initialCode);
+  const [name, setName] = useState(initialName);
+  const codeRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    codeRef.current?.focus();
+  }, []);
+
+  const handleCodeChange = (val: string) => {
+    setCode(val);
+    onCodeChange(val);
+  };
+
+  return (
+    <TableRow className="bg-[#f8fafb]">
+      <TableCell className="py-2">
+        <div className="grid gap-1">
+          <input
+            ref={codeRef}
+            type="text"
+            value={code}
+            maxLength={maxCode}
+            onChange={e => handleCodeChange(e.target.value)}
+            placeholder="Kode satuan"
+            className={cn(
+              'h-8 w-full rounded-[8px] border px-2.5 text-[13px] text-[#182230] placeholder:text-[#8a94a3]',
+              'focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
+              codeError ? 'border-[#a52b22]' : 'border-[#e2e6ec]',
+            )}
+          />
+          {codeError && (
+            <p className="text-[11px] text-[#a52b22]">{codeError}</p>
+          )}
+        </div>
+      </TableCell>
+      <TableCell className="py-2">
+        <input
+          type="text"
+          value={name}
+          maxLength={maxCode === 50 ? 200 : 100}
+          onChange={e => setName(e.target.value)}
+          placeholder="Keterangan (opsional)"
+          className={cn(
+            'h-8 w-full rounded-[8px] border border-[#e2e6ec] px-2.5 text-[13px] text-[#182230] placeholder:text-[#8a94a3]',
+            'focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
+          )}
+        />
+      </TableCell>
+      <TableCell className="text-right py-2">
+        <div className="flex items-center justify-end gap-2">
+          <button
+            onClick={() => onSave(code, name)}
+            disabled={saving}
+            className={cn(
+              'flex items-center gap-1 rounded-[8px] bg-[#0f6d5f] px-3 py-1.5 text-[12px] font-medium text-white',
+              'hover:opacity-90 transition-opacity disabled:opacity-60',
+            )}
+          >
+            {saving && <Loader2 className="h-3 w-3 animate-spin" />}
+            Simpan
+          </button>
+          <button
+            onClick={onCancel}
+            disabled={saving}
+            className="rounded-[8px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-50"
+          >
+            Batal
+          </button>
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// InlineNewRow — same structure as InlineEditRow, empty initial values
+// ---------------------------------------------------------------------------
+
+function InlineNewRow({
+  codeError,
+  onCodeChange,
+  onSave,
+  onCancel,
+  saving,
+}: {
+  codeError: string | null;
+  onCodeChange: (val: string) => void;
+  onSave: (code: string, name: string) => void;
+  onCancel: () => void;
+  saving: boolean;
+}) {
+  return (
+    <InlineEditRow
+      initialCode=""
+      initialName=""
+      codeError={codeError}
+      onCodeChange={onCodeChange}
+      onSave={onSave}
+      onCancel={onCancel}
+      saving={saving}
+      maxCode={50}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// SatuanPage
+// ---------------------------------------------------------------------------
+
+export default function SatuanPage() {
+  const db = useDatabase();
+  const { units, isLoading } = useUnits();
+
+  const [state, setState] = useState<InlineRowState>(IDLE);
+  const [saving, setSaving] = useState(false);
+
+  // Delete confirmation state
+  const [deleteTarget, setDeleteTarget] = useState<Unit | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const isAnyActive = state.isAddingNew || state.editingId !== null;
+
+  // -------------------------------------------------------------------------
+  // Handlers — Tambah Satuan
+  // -------------------------------------------------------------------------
+
+  const handleStartAdd = () => {
+    setState({ ...IDLE, isAddingNew: true });
+  };
+
+  const handleCancelAdd = () => {
+    setState(IDLE);
+  };
+
+  const handleSaveNew = async (code: string, name: string) => {
+    const result = newUnitSchema.safeParse({ code: code.trim(), name: name.trim() || undefined });
+    if (!result.success) {
+      const msg = result.error.issues[0]?.message ?? 'Input tidak valid';
+      setState(prev => ({ ...prev, codeError: msg }));
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await apiFetch('/api/units', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: code.trim(), name: name.trim() || undefined }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({})) as { error?: string };
+        if (res.status === 409) {
+          setState(prev => ({ ...prev, codeError: err.error ?? 'Kode satuan sudah digunakan' }));
+          return;
+        }
+        throw new Error(err.error ?? 'Gagal menyimpan satuan');
+      }
+
+      const created = await res.json() as { id: string; code: string; name: string | null };
+
+      // Write to WatermelonDB
+      if (db) {
+        try {
+          await db.write(async () => {
+            await db.collections.get<Unit>('units').create(record => {
+              record._raw.id = created.id;
+              (record as unknown as Record<string, unknown>).tenantId = '';
+              (record as unknown as Record<string, unknown>).code = created.code;
+              (record as unknown as Record<string, unknown>).name = created.name ?? null;
+            });
+          });
+        } catch {
+          // WDB write failure is non-blocking — sync will reconcile
+        }
+      }
+
+      setState(IDLE);
+      toast.success(`Satuan "${created.code}" berhasil ditambahkan`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan satuan. Coba lagi.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // Handlers — Edit
+  // -------------------------------------------------------------------------
+
+  const handleStartEdit = (unit: Unit) => {
+    setState({
+      editingId: unit.id,
+      isAddingNew: false,
+      draftCode: unit.code,
+      draftName: unit.name ?? '',
+      codeError: null,
+    });
+  };
+
+  const handleCancelEdit = () => {
+    setState(IDLE);
+  };
+
+  const handleSaveEdit = async (unit: Unit, code: string, name: string) => {
+    const result = editUnitSchema.safeParse({ code: code.trim(), name: name.trim() || undefined });
+    if (!result.success) {
+      const msg = result.error.issues[0]?.message ?? 'Input tidak valid';
+      setState(prev => ({ ...prev, codeError: msg }));
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await apiFetch(`/api/units/${unit.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: code.trim(), name: name.trim() || undefined }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({})) as { error?: string };
+        if (res.status === 409) {
+          setState(prev => ({ ...prev, codeError: err.error ?? 'Kode satuan sudah digunakan' }));
+          return;
+        }
+        throw new Error(err.error ?? 'Gagal menyimpan perubahan');
+      }
+
+      const updated = await res.json() as { code: string; name: string | null };
+
+      // Update WatermelonDB
+      if (db) {
+        try {
+          await db.write(async () => {
+            await unit.update(record => {
+              (record as unknown as Record<string, unknown>).code = updated.code;
+              (record as unknown as Record<string, unknown>).name = updated.name ?? null;
+            });
+          });
+        } catch {
+          // non-blocking
+        }
+      }
+
+      setState(IDLE);
+      toast.success(`Satuan "${updated.code}" berhasil diperbarui`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan perubahan. Coba lagi.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // Handlers — Delete
+  // -------------------------------------------------------------------------
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await apiFetch(`/api/units/${deleteTarget.id}`, { method: 'DELETE' });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({})) as { error?: string };
+        toast.error(err.error ?? 'Gagal menghapus satuan');
+        return;
+      }
+
+      // Soft-delete in WatermelonDB
+      if (db) {
+        try {
+          await db.write(async () => {
+            await deleteTarget.markAsDeleted();
+          });
+        } catch {
+          // non-blocking
+        }
+      }
+
+      setDeleteTarget(null);
+      toast.success(`Satuan "${deleteTarget.code}" berhasil dihapus`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menghapus satuan');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // Error clear on typing (Req 6.5)
+  // -------------------------------------------------------------------------
+
+  const handleCodeDraftChange = (val: string) => {
+    if (state.codeError) {
+      setState(prev => ({ ...prev, codeError: null, draftCode: val }));
+    } else {
+      setState(prev => ({ ...prev, draftCode: val }));
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // Tambah Satuan button — shared between header and empty state
+  // -------------------------------------------------------------------------
+
+  const TambahButton = ({ className }: { className?: string }) => (
+    <button
+      onClick={handleStartAdd}
+      disabled={isAnyActive}
+      className={cn(
+        'flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-white bg-[#0f6d5f] transition-opacity hover:opacity-90 active:opacity-80',
+        'disabled:cursor-not-allowed disabled:opacity-50',
+        className,
+      )}
+    >
+      <PlusCircle className="h-4 w-4" />
+      Tambah Satuan
+    </button>
+  );
+
+  // -------------------------------------------------------------------------
+  // Render
+  // -------------------------------------------------------------------------
+
+  return (
+    <div className="grid gap-6">
+      <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-5">
+        {/* Header */}
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[15px] font-semibold text-[#182230]">Master Data Satuan</h2>
+            <p className="mt-0.5 text-[12px] text-[#5a6675]">
+              Kelola satuan pengukuran (Unit of Measure) untuk produk.
+            </p>
+          </div>
+          <TambahButton />
+        </div>
+
+        {/* Loading */}
+        {isLoading ? (
+          <div className="flex items-center justify-center py-12 text-[#5a6675]">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            Memuat…
+          </div>
+        ) : units.length === 0 && !state.isAddingNew ? (
+          /* Empty state (Req 2.5) */
+          <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
+            <p className="text-[13px] text-[#8a94a3]">
+              Belum ada satuan. Tambahkan satuan pertama.
+            </p>
+            <TambahButton />
+          </div>
+        ) : (
+          /* Table */
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="text-[12px]">Satuan</TableHead>
+                  <TableHead className="text-[12px]">Keterangan</TableHead>
+                  <TableHead className="text-[12px]" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {units.map(unit => {
+                  if (state.editingId === unit.id) {
+                    return (
+                      <InlineEditRow
+                        key={unit.id}
+                        initialCode={unit.code}
+                        initialName={unit.name ?? ''}
+                        codeError={state.codeError}
+                        onCodeChange={handleCodeDraftChange}
+                        onSave={(code, name) => void handleSaveEdit(unit, code, name)}
+                        onCancel={handleCancelEdit}
+                        saving={saving}
+                        maxCode={20}
+                      />
+                    );
+                  }
+                  return (
+                    <InlineReadRow
+                      key={unit.id}
+                      unit={unit}
+                      isAnyActive={isAnyActive}
+                      onEdit={handleStartEdit}
+                      onDelete={u => setDeleteTarget(u)}
+                    />
+                  );
+                })}
+
+                {/* New row appended at bottom */}
+                {state.isAddingNew && (
+                  <InlineNewRow
+                    codeError={state.codeError}
+                    onCodeChange={handleCodeDraftChange}
+                    onSave={(code, name) => void handleSaveNew(code, name)}
+                    onCancel={handleCancelAdd}
+                    saving={saving}
+                  />
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </div>
+
+      {/* Delete confirmation dialog (Req 5.1–5.5) */}
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={open => { if (!open && !deleting) setDeleteTarget(null); }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-[15px] font-semibold text-[#182230]">
+              Hapus Satuan &ldquo;{deleteTarget?.code}&rdquo;?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-[13px] text-[#5a6675]">
+              Satuan akan dihapus dari daftar. Tindakan ini tidak dapat dibatalkan jika satuan
+              sudah tidak digunakan produk mana pun.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleting}
+            >
+              Batal
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => void handleDeleteConfirm()}
+              disabled={deleting}
+              className={cn(deleting && 'opacity-60 cursor-not-allowed')}
+            >
+              {deleting && <Loader2 className="mr-1.5 inline h-3.5 w-3.5 animate-spin" />}
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

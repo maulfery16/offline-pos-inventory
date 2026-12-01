@@ -2,7 +2,6 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
-
 // GET /api/products?search=&page=&limit=&sort=&order=
 export async function GET(request: NextRequest) {
   try {
@@ -15,7 +14,6 @@ export async function GET(request: NextRequest) {
     const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10));
     const limit = Math.min(100, parseInt(searchParams.get('limit') ?? '20', 10));
     const skip = (page - 1) * limit;
-
     // Sort support
     const sortParam = searchParams.get('sort') ?? 'name';
     const orderParam = searchParams.get('order') ?? 'asc';
@@ -25,7 +23,6 @@ export async function GET(request: NextRequest) {
       ? (sortParam as SortField)
       : 'name';
     const sortOrder: 'asc' | 'desc' = orderParam === 'desc' ? 'desc' : 'asc';
-
     const where = {
       tenantId,
       deletedAt: null,
@@ -46,6 +43,7 @@ export async function GET(request: NextRequest) {
         take: limit,
         orderBy: { [sortField]: sortOrder },
         include: {
+          unitRef: { select: { code: true, name: true } },
           _count: {
             select: {
               inventoryBatches: {
@@ -66,7 +64,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
-
 // POST /api/products
 export async function POST(request: NextRequest) {
   try {
@@ -75,7 +72,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
     const body = await request.json();
-    const { sku, name, barcode, unit, reorderPoint, defaultPrice } = body;
+    const { sku, name, barcode, reorderPoint, defaultPrice } = body;
     if (!sku || !name || defaultPrice === undefined) {
       return NextResponse.json(
         { error: 'Missing required fields: sku, name, defaultPrice' },
@@ -88,7 +85,6 @@ export async function POST(request: NextRequest) {
         sku,
         name,
         barcode: barcode ?? null,
-        unit: unit ?? 'pcs',
         reorderPoint: reorderPoint ?? 0,
         defaultPrice,
       },

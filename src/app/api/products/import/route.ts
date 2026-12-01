@@ -137,7 +137,6 @@ export async function POST(request: NextRequest) {
           where: { tenantId_sku: { tenantId, sku } },
           update: {
             name,
-            unit,
             defaultPrice,
             barcode,
             reorderPoint: isNaN(reorderPoint) ? 0 : reorderPoint,
@@ -146,7 +145,6 @@ export async function POST(request: NextRequest) {
             tenantId,
             sku,
             name,
-            unit,
             defaultPrice,
             barcode,
             reorderPoint: isNaN(reorderPoint) ? 0 : reorderPoint,

@@ -59,16 +59,43 @@ export async function GET(request: NextRequest) {
     const deletedBatchIds = batches
       .filter((b) => b.deletedAt !== null)
       .map((b) => b.id);
+    // Pull units for this tenant (not branch-specific)
+    const units = await prisma.unit.findMany({
+      where: {
+        tenantId,
+        OR: [
+          { createdAt: { gt: lastPulledAt } },
+          { updatedAt: { gt: lastPulledAt } },
+        ],
+      },
+    });
+    const createdUnits = units.filter(
+      (u) => !u.deletedAt && u.createdAt > lastPulledAt
+    );
+    const updatedUnits = units.filter(
+      (u) => !u.deletedAt && u.updatedAt > lastPulledAt && u.createdAt <= lastPulledAt
+    );
+    const deletedUnitIds = units
+      .filter((u) => u.deletedAt !== null)
+      .map((u) => u.id);
     // WatermelonDB requires snake_case column names matching the local schema
     const mapProduct = (p: typeof products[number]) => ({
       id: p.id,
       tenant_id: p.tenantId,
       name: p.name,
       sku: p.sku,
-      unit: p.unit,
       selling_price: Number(p.defaultPrice),
       reorder_point: p.reorderPoint,
       deleted_at: p.deletedAt ? p.deletedAt.getTime() : null,
+    });
+    const mapUnit = (u: typeof units[number]) => ({
+      id: u.id,
+      tenant_id: u.tenantId,
+      code: u.code,
+      name: u.name ?? '',
+      created_at: u.createdAt.getTime(),
+      updated_at: u.updatedAt.getTime(),
+      deleted_at: u.deletedAt ? u.deletedAt.getTime() : null,
     });
     const mapBatch = (b: typeof batches[number]) => ({
       id: b.id,
@@ -95,6 +122,11 @@ export async function GET(request: NextRequest) {
           created: createdBatches.map(mapBatch),
           updated: updatedBatches.map(mapBatch),
           deleted: deletedBatchIds,
+        },
+        units: {
+          created: createdUnits.map(mapUnit),
+          updated: updatedUnits.map(mapUnit),
+          deleted: deletedUnitIds,
         },
       },
       timestamp: now,
@@ -132,6 +164,15 @@ interface WDBTransactionItemRecord {
   selling_price: number;
 }
 
+interface WDBUnitRecord {
+  id: string;
+  tenant_id: string;
+  code: string;
+  name?: string;
+  created_at?: number;
+  updated_at?: number;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const tenantId = request.headers.get('x-tenant-id');
@@ -148,10 +189,6 @@ export async function POST(request: NextRequest) {
     const rawItems: WDBTransactionItemRecord[] =
       body?.changes?.transaction_items?.created ?? [];
 
-    // No transactions to process — return success immediately so the pull phase runs
-    if (rawTransactions.length === 0) {
-      return NextResponse.json({ processedCount: 0, anomalies: [] });
-    }
     let processedCount = 0;
     const anomalies: { transactionId: string; productId: string; shortfall: number }[] = [];
     for (const tx of rawTransactions) {
@@ -274,6 +311,52 @@ export async function POST(request: NextRequest) {
       });
       processedCount++;
     }
+    // ---------------------------------------------------------------------------
+    // Unit changes — processed outside FEFO $transaction loop
+    // ---------------------------------------------------------------------------
+    const rawUnitCreated: WDBUnitRecord[] = body?.changes?.units?.created ?? [];
+    const rawUnitUpdated: WDBUnitRecord[] = body?.changes?.units?.updated ?? [];
+    const rawUnitDeleted: string[] = body?.changes?.units?.deleted ?? [];
+
+    // Process created units — idempotent upsert via id
+    for (const u of rawUnitCreated) {
+      const existing = await prisma.unit.findUnique({ where: { id: u.id } });
+      if (!existing) {
+        await prisma.unit.create({
+          data: {
+            id: u.id,
+            tenantId,       // always from JWT, not from record body
+            code: u.code,
+            name: u.name ?? null,
+          },
+        });
+      }
+    }
+
+    // Process updated units — only if tenantId matches
+    for (const u of rawUnitUpdated) {
+      await prisma.unit.updateMany({
+        where: { id: u.id, tenantId, deletedAt: null },
+        data: {
+          code: u.code,
+          name: u.name ?? null,
+        },
+      });
+    }
+
+    // Process deleted units — soft delete only if no active products reference it
+    for (const unitId of rawUnitDeleted) {
+      const activeProductCount = await prisma.product.count({
+        where: { unitId, deletedAt: null },
+      });
+      if (activeProductCount === 0) {
+        await prisma.unit.updateMany({
+          where: { id: unitId, tenantId, deletedAt: null },
+          data: { deletedAt: new Date() },
+        });
+      }
+    }
+
     return NextResponse.json({ processedCount, anomalies });
   } catch (error) {
     console.error('[POST /api/sync]', error);

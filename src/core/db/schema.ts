@@ -3,7 +3,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb/Schema'
 
 const schema = appSchema({
-  version: 1,
+  version: 2,
   tables: [
     tableSchema({
       name: 'products',
@@ -12,7 +12,6 @@ const schema = appSchema({
         { name: 'name', type: 'string' },
         { name: 'sku', type: 'string' },
         { name: 'selling_price', type: 'number' },
-        { name: 'unit', type: 'string' },
         { name: 'reorder_point', type: 'number' },
         { name: 'deleted_at', type: 'number', isOptional: true },
       ],
@@ -54,6 +53,17 @@ const schema = appSchema({
         { name: 'product_name', type: 'string' },
         { name: 'quantity', type: 'number' },
         { name: 'selling_price', type: 'number' },
+      ],
+    }),
+    tableSchema({
+      name: 'units',
+      columns: [
+        { name: 'tenant_id',  type: 'string' },
+        { name: 'code',       type: 'string' },
+        { name: 'name',       type: 'string', isOptional: true },
+        { name: 'created_at', type: 'number' },
+        { name: 'updated_at', type: 'number' },
+        { name: 'deleted_at', type: 'number', isOptional: true },
       ],
     }),
   ],

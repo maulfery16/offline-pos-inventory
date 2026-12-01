@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import bcrypt from 'bcryptjs';
 import { signJWT } from '@/core/auth';
+import { createSeedUnits } from '@/features/units/seed';
 
 
 export async function POST(request: NextRequest) {
@@ -56,6 +57,9 @@ export async function POST(request: NextRequest) {
         name: deviceName,
       },
     });
+
+    // Seed default units for this tenant (idempotent — safe on repeat registrations)
+    await createSeedUnits(tenant.id);
 
     // Sign long-lived device JWT (30 days)
     const token = await signJWT(
