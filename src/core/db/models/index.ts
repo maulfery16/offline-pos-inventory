@@ -5,6 +5,7 @@ export { default as TransactionItem } from './TransactionItem';
 export { default as Unit } from './Unit';
 export { default as Category } from './Category';
 export { default as Brand } from './Brand';
+export { default as CustomerGroup } from './CustomerGroup';
 
 import Product from './Product';
 import InventoryBatch from './InventoryBatch';
@@ -13,5 +14,6 @@ import TransactionItem from './TransactionItem';
 import Unit from './Unit';
 import Category from './Category';
 import Brand from './Brand';
+import CustomerGroup from './CustomerGroup';
 
-export const modelClasses = [Product, InventoryBatch, Transaction, TransactionItem, Unit, Category, Brand];
+export const modelClasses = [Product, InventoryBatch, Transaction, TransactionItem, Unit, Category, Brand, CustomerGroup];

@@ -31,6 +31,7 @@ model Tenant {
   inventoryBatches InventoryBatch[]
   transactions     Transaction[]
   shiftReports     ShiftReport[]
+  customerGroups   CustomerGroup[]
   @@map("tenants")
 }
 
@@ -143,6 +144,30 @@ model Brand {
   @@unique([tenantId, name])
   @@index([tenantId, deletedAt])
   @@map("brands")
+}
+
+model CustomerGroup {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String    @db.Uuid
+  code       String    @db.VarChar(20)
+  name       String    @db.VarChar(100)
+  discount   Decimal   @default(0) @db.Decimal(5, 2)
+  priceLevel Int
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customers  Customer[]
+  @@unique([tenantId, code])
+  @@index([tenantId, deletedAt])
+  @@map("customer_groups")
+}
+
+model Customer {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerGroupId String         @db.Uuid
+  customerGroup   CustomerGroup  @relation(fields: [customerGroupId], references: [id], onDelete: Restrict)
+  @@map("customers")
 }
 
 model Product {

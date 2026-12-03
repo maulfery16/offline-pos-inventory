@@ -119,6 +119,27 @@ export async function GET(request: NextRequest) {
       .filter((b) => b.deletedAt !== null)
       .map((b) => b.id);
 
+    // Pull customer groups for this tenant
+    const customerGroups = await prisma.customerGroup.findMany({
+      where: {
+        tenantId,
+        OR: [
+          { createdAt: { gt: lastPulledAt } },
+          { updatedAt: { gt: lastPulledAt } },
+          { deletedAt: { gt: lastPulledAt } },
+        ],
+      },
+    });
+    const createdCustomerGroups = customerGroups.filter(
+      (g) => !g.deletedAt && g.createdAt > lastPulledAt
+    );
+    const updatedCustomerGroups = customerGroups.filter(
+      (g) => !g.deletedAt && g.updatedAt > lastPulledAt && g.createdAt <= lastPulledAt
+    );
+    const deletedCustomerGroupIds = customerGroups
+      .filter((g) => g.deletedAt !== null && g.deletedAt > lastPulledAt)
+      .map((g) => g.id);
+
     // WatermelonDB requires snake_case column names matching the local schema
     const mapProduct = (p: typeof products[number]) => ({
       id: p.id,
@@ -170,6 +191,17 @@ export async function GET(request: NextRequest) {
       updated_at: b.updatedAt.getTime(),
       deleted_at: b.deletedAt ? b.deletedAt.getTime() : null,
     });
+    const mapCustomerGroup = (g: typeof customerGroups[number]) => ({
+      id: g.id,
+      tenant_id: g.tenantId,
+      code: g.code,
+      name: g.name,
+      discount: Number(g.discount),
+      price_level: g.priceLevel,
+      created_at: g.createdAt.getTime(),
+      updated_at: g.updatedAt.getTime(),
+      deleted_at: g.deletedAt ? g.deletedAt.getTime() : null,
+    });
     return NextResponse.json({
       changes: {
         products: {
@@ -196,6 +228,11 @@ export async function GET(request: NextRequest) {
           created: createdBrands.map(mapBrand),
           updated: updatedBrands.map(mapBrand),
           deleted: deletedBrandIds,
+        },
+        customer_groups: {
+          created: createdCustomerGroups.map(mapCustomerGroup),
+          updated: updatedCustomerGroups.map(mapCustomerGroup),
+          deleted: deletedCustomerGroupIds,
         },
       },
       timestamp: now,
@@ -237,6 +274,17 @@ interface WDBUnitRecord {
   name?: string;
   created_at?: number;
   updated_at?: number;
+}
+interface WDBCustomerGroupRecord {
+  id: string;
+  tenant_id: string;
+  code: string;
+  name: string;
+  discount: number;
+  price_level: number;
+  created_at?: number;
+  updated_at?: number;
+  deleted_at?: number | null;
 }
 export async function POST(request: NextRequest) {
   try {
@@ -410,6 +458,70 @@ export async function POST(request: NextRequest) {
           where: { id: unitId, tenantId, deletedAt: null },
           data: { deletedAt: new Date() },
         });
+      }
+    }
+    // ---------------------------------------------------------------------------
+    // Customer group changes — processed outside the main $transaction
+    // ---------------------------------------------------------------------------
+    const rawGroupCreated: WDBCustomerGroupRecord[] =
+      body?.changes?.customer_groups?.created ?? [];
+    const rawGroupUpdated: WDBCustomerGroupRecord[] =
+      body?.changes?.customer_groups?.updated ?? [];
+    const rawGroupDeleted: string[] =
+      body?.changes?.customer_groups?.deleted ?? [];
+    // Process created groups — idempotent upsert via id
+    for (const g of rawGroupCreated) {
+      const existing = await prisma.customerGroup.findUnique({
+        where: { id: g.id },
+      });
+      if (!existing) {
+        await prisma.customerGroup.create({
+          data: {
+            id: g.id,
+            tenantId, // always from JWT, not from record body
+            code: g.code,
+            name: g.name,
+            discount: Number(g.discount) || 0,
+            priceLevel: Number(g.price_level) || 1,
+          },
+        });
+      }
+    }
+    // Process updated groups — only if tenantId matches
+    for (const g of rawGroupUpdated) {
+      await prisma.customerGroup.updateMany({
+        where: { id: g.id, tenantId, deletedAt: null },
+        data: {
+          code: g.code,
+          name: g.name,
+          discount: Number(g.discount) || 0,
+          priceLevel: Number(g.price_level) || 1,
+        },
+      });
+    }
+    // Process deleted groups — soft delete only if no active customers reference it
+    for (const groupId of rawGroupDeleted) {
+      let activeCustomerCount = 0;
+      try {
+        // Customer model may not have deletedAt in the current schema (placeholder table).
+        // Attempt a full count — if the model lacks deletedAt, any reference blocks deletion.
+        activeCustomerCount = await prisma.customer.count({
+          where: { customerGroupId: groupId },
+        });
+      } catch {
+        // If Customer table does not exist yet, treat as 0 references
+        activeCustomerCount = 0;
+      }
+      if (activeCustomerCount === 0) {
+        await prisma.customerGroup.updateMany({
+          where: { id: groupId, tenantId, deletedAt: null },
+          data: { deletedAt: new Date() },
+        });
+      } else {
+        console.warn(
+          `[POST /api/sync] customer_groups ${groupId}: skipped delete, ` +
+            `${activeCustomerCount} active customer(s) still reference it`
+        );
       }
     }
     return NextResponse.json({ processedCount, anomalies });
