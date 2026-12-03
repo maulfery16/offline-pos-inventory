@@ -5,6 +5,7 @@ import { Loader2, Pencil, PlusCircle, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useDatabase } from '@/core/db/hooks';
+import { syncDatabase } from '@/core/sync';
 import CustomerGroup from '@/core/db/models/CustomerGroup';
 import { apiFetch } from '@/core/auth/client';
 import { useCustomerGroups } from '@/features/customer-groups/hooks/useCustomerGroups';
@@ -687,28 +688,8 @@ export default function GrupPelangganPage() {
         discount: number | string;
         priceLevel: number;
       };
-
-      // Write to WatermelonDB — non-blocking, sync reconciles on failure
-      if (db) {
-        try {
-          await db.write(async () => {
-            await db.collections.get<CustomerGroup>('customer_groups').create(record => {
-              record._raw.id = created.id;
-              const r = record as unknown as Record<string, unknown>;
-              r.tenantId = created.tenantId ?? '';
-              r.code = created.code;
-              r.name = created.name;
-              r.discount = Number(created.discount);
-              r.priceLevel = created.priceLevel;
-              r.createdAt = new Date();
-              r.updatedAt = new Date();
-              r.deletedAt = null;
-            });
-          });
-        } catch {
-          // non-blocking
-        }
-      }
+      // Trigger sync after save — server delivers the new record via pull.
+      if (db) { void syncDatabase(db); }
 
       setState(IDLE);
       toast.success(`Grup "${created.code}" berhasil ditambahkan`);
@@ -751,23 +732,8 @@ export default function GrupPelangganPage() {
         discount: number | string;
         priceLevel: number;
       };
-
-      // Update WatermelonDB — non-blocking, sync reconciles on failure
-      if (db) {
-        try {
-          await db.write(async () => {
-            await group.update(record => {
-              const r = record as unknown as Record<string, unknown>;
-              r.name = updated.name;
-              r.discount = Number(updated.discount);
-              r.priceLevel = updated.priceLevel;
-              r.updatedAt = new Date();
-            });
-          });
-        } catch {
-          // non-blocking
-        }
-      }
+      // Trigger sync after edit — server delivers the updated record via pull.
+      if (db) { void syncDatabase(db); }
 
       setState(IDLE);
       toast.success(`Grup "${group.code}" berhasil diperbarui`);
