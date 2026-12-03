@@ -4,6 +4,7 @@ import { Loader2, Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
 import { useDatabase } from '@/core/db/hooks';
+import { syncDatabase } from '@/core/sync';
 import Brand from '@/core/db/models/Brand';
 import { useBrands } from '@/features/brands/hooks/useBrands';
 import { editBrandSchema, newBrandSchema } from '@/features/brands/schemas';
@@ -260,21 +261,7 @@ export default function MerekPage() {
         throw new Error(err.error ?? 'Gagal menyimpan merek');
       }
       const created = await res.json() as { id: string; name: string; note: string | null };
-      if (db) {
-        try {
-          await db.write(async () => {
-            await db.collections.get<Brand>('brands').create(record => {
-              record._raw.id = created.id;
-              (record as unknown as Record<string, unknown>).tenantId = '';
-              (record as unknown as Record<string, unknown>).name = created.name;
-              (record as unknown as Record<string, unknown>).note = created.note ?? null;
-            });
-          });
-        } catch {
-          // non-blocking
-        }
-      }
-      setState(IDLE);
+      if (db) { void syncDatabase(db); }
       toast.success(`Merek "${created.name}" berhasil ditambahkan`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan merek. Coba lagi.');
@@ -321,19 +308,7 @@ export default function MerekPage() {
         throw new Error(err.error ?? 'Gagal menyimpan perubahan');
       }
       const updated = await res.json() as { name: string; note: string | null };
-      if (db) {
-        try {
-          await db.write(async () => {
-            await brand.update(record => {
-              (record as unknown as Record<string, unknown>).name = updated.name;
-              (record as unknown as Record<string, unknown>).note = updated.note ?? null;
-            });
-          });
-        } catch {
-          // non-blocking
-        }
-      }
-      setState(IDLE);
+      if (db) { void syncDatabase(db); }
       toast.success(`Merek "${updated.name}" berhasil diperbarui`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan perubahan. Coba lagi.');

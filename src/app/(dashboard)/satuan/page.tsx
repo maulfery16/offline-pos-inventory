@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { apiFetch } from '@/core/auth/client';
 import { useDatabase } from '@/core/db/hooks';
+import { syncDatabase } from '@/core/sync';
 import Unit from '@/core/db/models/Unit';
 import { useUnits } from '@/features/units/hooks/useUnits';
 import { editUnitSchema, newUnitSchema } from '@/features/units/schemas';
@@ -289,21 +290,7 @@ export default function SatuanPage() {
 
       const created = await res.json() as { id: string; code: string; name: string | null };
 
-      // Write to WatermelonDB
-      if (db) {
-        try {
-          await db.write(async () => {
-            await db.collections.get<Unit>('units').create(record => {
-              record._raw.id = created.id;
-              (record as unknown as Record<string, unknown>).tenantId = '';
-              (record as unknown as Record<string, unknown>).code = created.code;
-              (record as unknown as Record<string, unknown>).name = created.name ?? null;
-            });
-          });
-        } catch {
-          // WDB write failure is non-blocking — sync will reconcile
-        }
-      }
+      if (db) { void syncDatabase(db); }
 
       setState(IDLE);
       toast.success(`Satuan "${created.code}" berhasil ditambahkan`);
@@ -359,19 +346,7 @@ export default function SatuanPage() {
 
       const updated = await res.json() as { code: string; name: string | null };
 
-      // Update WatermelonDB
-      if (db) {
-        try {
-          await db.write(async () => {
-            await unit.update(record => {
-              (record as unknown as Record<string, unknown>).code = updated.code;
-              (record as unknown as Record<string, unknown>).name = updated.name ?? null;
-            });
-          });
-        } catch {
-          // non-blocking
-        }
-      }
+      if (db) { void syncDatabase(db); }
 
       setState(IDLE);
       toast.success(`Satuan "${updated.code}" berhasil diperbarui`);

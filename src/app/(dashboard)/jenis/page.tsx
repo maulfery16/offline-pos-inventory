@@ -4,6 +4,7 @@ import { Loader2, Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
 import { useDatabase } from '@/core/db/hooks';
+import { syncDatabase } from '@/core/sync';
 import Category from '@/core/db/models/Category';
 import { useCategories } from '@/features/categories/hooks/useCategories';
 import { editCategorySchema, newCategorySchema } from '@/features/categories/schemas';
@@ -260,21 +261,7 @@ export default function JenisPage() {
         throw new Error(err.error ?? 'Gagal menyimpan jenis');
       }
       const created = await res.json() as { id: string; name: string; note: string | null };
-      if (db) {
-        try {
-          await db.write(async () => {
-            await db.collections.get<Category>('categories').create(record => {
-              record._raw.id = created.id;
-              (record as unknown as Record<string, unknown>).tenantId = '';
-              (record as unknown as Record<string, unknown>).name = created.name;
-              (record as unknown as Record<string, unknown>).note = created.note ?? null;
-            });
-          });
-        } catch {
-          // non-blocking
-        }
-      }
-      setState(IDLE);
+      if (db) { void syncDatabase(db); }
       toast.success(`Jenis "${created.name}" berhasil ditambahkan`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan jenis. Coba lagi.');
@@ -321,19 +308,7 @@ export default function JenisPage() {
         throw new Error(err.error ?? 'Gagal menyimpan perubahan');
       }
       const updated = await res.json() as { name: string; note: string | null };
-      if (db) {
-        try {
-          await db.write(async () => {
-            await category.update(record => {
-              (record as unknown as Record<string, unknown>).name = updated.name;
-              (record as unknown as Record<string, unknown>).note = updated.note ?? null;
-            });
-          });
-        } catch {
-          // non-blocking
-        }
-      }
-      setState(IDLE);
+      if (db) { void syncDatabase(db); }
       toast.success(`Jenis "${updated.name}" berhasil diperbarui`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan perubahan. Coba lagi.');
