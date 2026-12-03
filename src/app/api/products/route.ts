@@ -43,7 +43,9 @@ export async function GET(request: NextRequest) {
         take: limit,
         orderBy: { [sortField]: sortOrder },
         include: {
-          unitRef: { select: { code: true, name: true } },
+          unitRef:      { select: { code: true, name: true } },
+          categoryRef:  { select: { id: true, name: true } },
+          brandRef:     { select: { id: true, name: true } },
           _count: {
             select: {
               inventoryBatches: {

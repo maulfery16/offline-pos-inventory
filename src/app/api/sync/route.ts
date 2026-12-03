@@ -78,6 +78,68 @@ export async function GET(request: NextRequest) {
     const deletedUnitIds = units
       .filter((u) => u.deletedAt !== null)
       .map((u) => u.id);
+
+    // Pull categories for this tenant
+    const categories = await prisma.category.findMany({
+      where: {
+        tenantId,
+        OR: [
+          { createdAt: { gt: lastPulledAt } },
+          { updatedAt: { gt: lastPulledAt } },
+        ],
+      },
+    });
+    const createdCategories = categories.filter(
+      (c) => !c.deletedAt && c.createdAt > lastPulledAt
+    );
+    const updatedCategories = categories.filter(
+      (c) => !c.deletedAt && c.updatedAt > lastPulledAt && c.createdAt <= lastPulledAt
+    );
+    const deletedCategoryIds = categories
+      .filter((c) => c.deletedAt !== null)
+      .map((c) => c.id);
+
+    // Pull brands for this tenant
+    const brands = await prisma.brand.findMany({
+      where: {
+        tenantId,
+        OR: [
+          { createdAt: { gt: lastPulledAt } },
+          { updatedAt: { gt: lastPulledAt } },
+        ],
+      },
+    });
+    const createdBrands = brands.filter(
+      (b) => !b.deletedAt && b.createdAt > lastPulledAt
+    );
+    const updatedBrands = brands.filter(
+      (b) => !b.deletedAt && b.updatedAt > lastPulledAt && b.createdAt <= lastPulledAt
+    );
+    const deletedBrandIds = brands
+      .filter((b) => b.deletedAt !== null)
+      .map((b) => b.id);
+
+    // Pull customer groups for this tenant
+    const customerGroups = await prisma.customerGroup.findMany({
+      where: {
+        tenantId,
+        OR: [
+          { createdAt: { gt: lastPulledAt } },
+          { updatedAt: { gt: lastPulledAt } },
+          { deletedAt: { gt: lastPulledAt } },
+        ],
+      },
+    });
+    const createdCustomerGroups = customerGroups.filter(
+      (g) => !g.deletedAt && g.createdAt > lastPulledAt
+    );
+    const updatedCustomerGroups = customerGroups.filter(
+      (g) => !g.deletedAt && g.updatedAt > lastPulledAt && g.createdAt <= lastPulledAt
+    );
+    const deletedCustomerGroupIds = customerGroups
+      .filter((g) => g.deletedAt !== null && g.deletedAt > lastPulledAt)
+      .map((g) => g.id);
+
     // WatermelonDB requires snake_case column names matching the local schema
     const mapProduct = (p: typeof products[number]) => ({
       id: p.id,
@@ -111,6 +173,35 @@ export async function GET(request: NextRequest) {
       is_blocked: b.isBlocked,
       has_anomaly_flag: b.hasAnomalyFlag,
     });
+    const mapCategory = (c: typeof categories[number]) => ({
+      id: c.id,
+      tenant_id: c.tenantId,
+      name: c.name,
+      note: c.note ?? null,
+      created_at: c.createdAt.getTime(),
+      updated_at: c.updatedAt.getTime(),
+      deleted_at: c.deletedAt ? c.deletedAt.getTime() : null,
+    });
+    const mapBrand = (b: typeof brands[number]) => ({
+      id: b.id,
+      tenant_id: b.tenantId,
+      name: b.name,
+      note: b.note ?? null,
+      created_at: b.createdAt.getTime(),
+      updated_at: b.updatedAt.getTime(),
+      deleted_at: b.deletedAt ? b.deletedAt.getTime() : null,
+    });
+    const mapCustomerGroup = (g: typeof customerGroups[number]) => ({
+      id: g.id,
+      tenant_id: g.tenantId,
+      code: g.code,
+      name: g.name,
+      discount: Number(g.discount),
+      price_level: g.priceLevel,
+      created_at: g.createdAt.getTime(),
+      updated_at: g.updatedAt.getTime(),
+      deleted_at: g.deletedAt ? g.deletedAt.getTime() : null,
+    });
     return NextResponse.json({
       changes: {
         products: {
@@ -128,6 +219,21 @@ export async function GET(request: NextRequest) {
           updated: updatedUnits.map(mapUnit),
           deleted: deletedUnitIds,
         },
+        categories: {
+          created: createdCategories.map(mapCategory),
+          updated: updatedCategories.map(mapCategory),
+          deleted: deletedCategoryIds,
+        },
+        brands: {
+          created: createdBrands.map(mapBrand),
+          updated: updatedBrands.map(mapBrand),
+          deleted: deletedBrandIds,
+        },
+        customer_groups: {
+          created: createdCustomerGroups.map(mapCustomerGroup),
+          updated: updatedCustomerGroups.map(mapCustomerGroup),
+          deleted: deletedCustomerGroupIds,
+        },
       },
       timestamp: now,
     });
@@ -140,7 +246,6 @@ export async function GET(request: NextRequest) {
 // POST /api/sync
 // WatermelonDB sync push — processes offline transactions with FEFO deduction
 // ---------------------------------------------------------------------------
-
 // WatermelonDB pushes records with snake_case column names matching the local schema.
 // These interfaces reflect what actually arrives in the push payload.
 interface WDBTransactionRecord {
@@ -154,7 +259,6 @@ interface WDBTransactionRecord {
   created_at?: number;  // ms timestamp from WatermelonDB
   synced_at?: number | null;
 }
-
 interface WDBTransactionItemRecord {
   id: string;
   transaction_id: string;
@@ -163,7 +267,6 @@ interface WDBTransactionItemRecord {
   quantity: number;
   selling_price: number;
 }
-
 interface WDBUnitRecord {
   id: string;
   tenant_id: string;
@@ -172,7 +275,17 @@ interface WDBUnitRecord {
   created_at?: number;
   updated_at?: number;
 }
-
+interface WDBCustomerGroupRecord {
+  id: string;
+  tenant_id: string;
+  code: string;
+  name: string;
+  discount: number;
+  price_level: number;
+  created_at?: number;
+  updated_at?: number;
+  deleted_at?: number | null;
+}
 export async function POST(request: NextRequest) {
   try {
     const tenantId = request.headers.get('x-tenant-id');
@@ -181,14 +294,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
     const body = await request.json();
-
     // WatermelonDB pushChanges body shape:
     // { changes: { transactions: { created, updated, deleted }, transaction_items: { created, ... }, ... }, lastPulledAt }
     const rawTransactions: WDBTransactionRecord[] =
       body?.changes?.transactions?.created ?? [];
     const rawItems: WDBTransactionItemRecord[] =
       body?.changes?.transaction_items?.created ?? [];
-
     let processedCount = 0;
     const anomalies: { transactionId: string; productId: string; shortfall: number }[] = [];
     for (const tx of rawTransactions) {
@@ -199,11 +310,9 @@ export async function POST(request: NextRequest) {
           where: { id: tx.id },
         });
         if (existing) return;
-
         // Generate receipt number server-side (WatermelonDB schema has no receiptNumber column)
         const receiptNumber = `RCP-${tx.id.slice(0, 8).toUpperCase()}`;
         const transactionDate = tx.created_at ? new Date(tx.created_at) : new Date();
-
         // Create the transaction record — tenantId/branchId always from JWT
         await prismaTx.transaction.create({
           data: {
@@ -217,7 +326,6 @@ export async function POST(request: NextRequest) {
             transactionDate,
           },
         });
-
         // transaction_items are pushed as a separate flat array keyed by transaction_id
         const txItems = rawItems.filter(i => i.transaction_id === tx.id);
         for (const item of txItems) {
@@ -235,7 +343,6 @@ export async function POST(request: NextRequest) {
             }
             resolvedProductId = product.id;
           }
-
           // Create transaction item
           const txItem = await prismaTx.transactionItem.create({
             data: {
@@ -317,7 +424,6 @@ export async function POST(request: NextRequest) {
     const rawUnitCreated: WDBUnitRecord[] = body?.changes?.units?.created ?? [];
     const rawUnitUpdated: WDBUnitRecord[] = body?.changes?.units?.updated ?? [];
     const rawUnitDeleted: string[] = body?.changes?.units?.deleted ?? [];
-
     // Process created units — idempotent upsert via id
     for (const u of rawUnitCreated) {
       const existing = await prisma.unit.findUnique({ where: { id: u.id } });
@@ -332,7 +438,6 @@ export async function POST(request: NextRequest) {
         });
       }
     }
-
     // Process updated units — only if tenantId matches
     for (const u of rawUnitUpdated) {
       await prisma.unit.updateMany({
@@ -343,7 +448,6 @@ export async function POST(request: NextRequest) {
         },
       });
     }
-
     // Process deleted units — soft delete only if no active products reference it
     for (const unitId of rawUnitDeleted) {
       const activeProductCount = await prisma.product.count({
@@ -356,7 +460,70 @@ export async function POST(request: NextRequest) {
         });
       }
     }
-
+    // ---------------------------------------------------------------------------
+    // Customer group changes — processed outside the main $transaction
+    // ---------------------------------------------------------------------------
+    const rawGroupCreated: WDBCustomerGroupRecord[] =
+      body?.changes?.customer_groups?.created ?? [];
+    const rawGroupUpdated: WDBCustomerGroupRecord[] =
+      body?.changes?.customer_groups?.updated ?? [];
+    const rawGroupDeleted: string[] =
+      body?.changes?.customer_groups?.deleted ?? [];
+    // Process created groups — idempotent upsert via id
+    for (const g of rawGroupCreated) {
+      const existing = await prisma.customerGroup.findUnique({
+        where: { id: g.id },
+      });
+      if (!existing) {
+        await prisma.customerGroup.create({
+          data: {
+            id: g.id,
+            tenantId, // always from JWT, not from record body
+            code: g.code,
+            name: g.name,
+            discount: Number(g.discount) || 0,
+            priceLevel: Number(g.price_level) || 1,
+          },
+        });
+      }
+    }
+    // Process updated groups — only if tenantId matches
+    for (const g of rawGroupUpdated) {
+      await prisma.customerGroup.updateMany({
+        where: { id: g.id, tenantId, deletedAt: null },
+        data: {
+          code: g.code,
+          name: g.name,
+          discount: Number(g.discount) || 0,
+          priceLevel: Number(g.price_level) || 1,
+        },
+      });
+    }
+    // Process deleted groups — soft delete only if no active customers reference it
+    for (const groupId of rawGroupDeleted) {
+      let activeCustomerCount = 0;
+      try {
+        // Customer model may not have deletedAt in the current schema (placeholder table).
+        // Attempt a full count — if the model lacks deletedAt, any reference blocks deletion.
+        activeCustomerCount = await prisma.customer.count({
+          where: { customerGroupId: groupId },
+        });
+      } catch {
+        // If Customer table does not exist yet, treat as 0 references
+        activeCustomerCount = 0;
+      }
+      if (activeCustomerCount === 0) {
+        await prisma.customerGroup.updateMany({
+          where: { id: groupId, tenantId, deletedAt: null },
+          data: { deletedAt: new Date() },
+        });
+      } else {
+        console.warn(
+          `[POST /api/sync] customer_groups ${groupId}: skipped delete, ` +
+            `${activeCustomerCount} active customer(s) still reference it`
+        );
+      }
+    }
     return NextResponse.json({ processedCount, anomalies });
   } catch (error) {
     console.error('[POST /api/sync]', error);

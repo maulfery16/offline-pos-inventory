@@ -26,9 +26,12 @@ model Tenant {
   devices          Device[]
   products         Product[]
   units            Unit[]
+  categories       Category[]
+  brands           Brand[]
   inventoryBatches InventoryBatch[]
   transactions     Transaction[]
   shiftReports     ShiftReport[]
+  customerGroups   CustomerGroup[]
   @@map("tenants")
 }
 
@@ -113,6 +116,60 @@ model Unit {
   @@map("units")
 }
 
+model Category {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String    @db.Uuid
+  name      String    @db.VarChar(100)
+  note      String?   @db.VarChar(255)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products  Product[]
+  @@unique([tenantId, name])
+  @@index([tenantId, deletedAt])
+  @@map("categories")
+}
+
+model Brand {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String    @db.Uuid
+  name      String    @db.VarChar(100)
+  note      String?   @db.VarChar(255)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products  Product[]
+  @@unique([tenantId, name])
+  @@index([tenantId, deletedAt])
+  @@map("brands")
+}
+
+model CustomerGroup {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String    @db.Uuid
+  code       String    @db.VarChar(20)
+  name       String    @db.VarChar(100)
+  discount   Decimal   @default(0) @db.Decimal(5, 2)
+  priceLevel Int
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customers  Customer[]
+  @@unique([tenantId, code])
+  @@index([tenantId, deletedAt])
+  @@map("customer_groups")
+}
+
+model Customer {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerGroupId String         @db.Uuid
+  customerGroup   CustomerGroup  @relation(fields: [customerGroupId], references: [id], onDelete: Restrict)
+  @@map("customers")
+}
+
 model Product {
   id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId         String   @db.Uuid
@@ -121,6 +178,10 @@ model Product {
   barcode          String?  @db.VarChar(255)
   unitId           String?  @db.Uuid
   unitRef          Unit?    @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  categoryId       String?  @db.Uuid
+  brandId          String?  @db.Uuid
+  categoryRef      Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  brandRef         Brand?    @relation(fields: [brandId], references: [id], onDelete: SetNull)
   reorderPoint     Int      @default(0)
   defaultPrice     Decimal  @db.Decimal(12, 2)
   createdAt        DateTime @default(now())
