@@ -20,10 +20,111 @@
  *   npx prisma db seed
  */
 
+import { existsSync, readFileSync } from 'fs';
+import path from 'path';
+import { parse } from 'csv-parse/sync';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
+
+// ── CSV types (wilayah) ───────────────────────────────────────────────────────
+interface ProvinceRow { id: string; name: string }
+interface RegencyRow  { id: string; province_id: string; name: string }
+interface DistrictRow { id: string; regency_id: string;  name: string }
+interface VillageRow  { id: string; district_id: string; name: string }
+
+// ── CSV parser (prisma/wilayah) ──────────────────────────────────────────────
+function parseCsv<T>(filename: string): T[] {
+  const filePath = path.join(process.cwd(), 'prisma', 'wilayah', filename);
+  if (!existsSync(filePath)) {
+    throw new Error(`File CSV wilayah tidak ditemukan: ${filePath}`);
+  }
+  const content = readFileSync(filePath, 'utf-8');
+  return parse(content, {
+    columns: true,
+    skip_empty_lines: true,
+    cast: (value, context) => {
+      // Keep id / parent-id fields as strings (avoid numeric coercion)
+      if (context.column === 'id' || (typeof context.column === 'string' && context.column.endsWith('_id'))) return value as string;
+      return value;
+    },
+  }) as T[];
+}
+
+// ── seedWilayah (wilayah) ─────────────────────────────────────────────────────
+async function seedWilayah(prisma: PrismaClient): Promise<void> {
+  // Idempotency guard
+  const count = await prisma.provinsi.count();
+  if (count > 0) {
+    console.log('  –  Wilayah sudah ada, dilewati');
+    return;
+  }
+
+  // Provinces
+  const provinces = parseCsv<ProvinceRow>('provinces.csv');
+  await prisma.provinsi.createMany({
+    data: provinces.map((p) => ({ id: p.id, name: p.name })),
+    skipDuplicates: true,
+  });
+
+  // Guard: regencies need provinces
+  if ((await prisma.provinsi.count()) === 0) {
+    throw new Error('Tabel provinsis kosong, jalankan seed provinces dulu');
+  }
+
+  // Regencies
+  const regencies = parseCsv<RegencyRow>('regencies.csv');
+  await prisma.kabupaten.createMany({
+    data: regencies.map((r) => ({ id: r.id, provinsiId: r.province_id, name: r.name })),
+    skipDuplicates: true,
+  });
+
+  // Guard: districts need regencies
+  if ((await prisma.kabupaten.count()) === 0) {
+    throw new Error('Tabel kabupatens kosong, jalankan seed regencies dulu');
+  }
+
+  // Districts
+  const districts = parseCsv<DistrictRow>('districts.csv');
+  await prisma.kecamatan.createMany({
+    data: districts.map((d) => ({ id: d.id, kabupatenId: d.regency_id, name: d.name })),
+    skipDuplicates: true,
+  });
+
+  // Guard: villages need districts
+  if ((await prisma.kecamatan.count()) === 0) {
+    throw new Error('Tabel kecamatans kosong, jalankan seed districts dulu');
+  }
+
+  // Villages (batched)
+  const villages = parseCsv<VillageRow>('villages.csv');
+  const BATCH_SIZE = 500;
+  const LOG_INTERVAL = 5_000;
+  let sent = 0;
+
+  for (let i = 0; i < villages.length; i += BATCH_SIZE) {
+    const chunk = villages.slice(i, i + BATCH_SIZE);
+    await prisma.kelurahan.createMany({
+      data: chunk.map((v) => ({
+        id: v.id,
+        kecamatanId: v.district_id,
+        name: v.name,
+      })),
+      skipDuplicates: true,
+    });
+    sent += chunk.length;
+    if (sent % LOG_INTERVAL < BATCH_SIZE || sent >= villages.length) {
+      console.log(`  ⏳  Villages: ${sent.toLocaleString()} / ${villages.length.toLocaleString()} dikirim`);
+    }
+  }
+
+  console.log(`  ✔  Wilayah selesai:`);
+  console.log(`       Provinsi : ${provinces.length}`);
+  console.log(`       Kabupaten: ${regencies.length}`);
+  console.log(`       Kecamatan: ${districts.length}`);
+  console.log(`       Kelurahan: ${villages.length}`);
+}
 
 // ── Units ─────────────────────────────────────────────────────────────────────
 const SEED_UNITS = [
@@ -267,6 +368,10 @@ const PRODUCTS = [
 // ── Main ──────────────────────────────────────────────────────────────────────
 async function main() {
   console.log('🌱  Seeding database…\n');
+
+  // ── Wilayah (static reference data) ────────────────────────────────────────
+  console.log('  Seeding wilayah…');
+  await seedWilayah(prisma);
 
   // ── Tenant ─────────────────────────────────────────────────────────────────
   let tenant = await prisma.tenant.findUnique({ where: { code: 'RBBL' } });

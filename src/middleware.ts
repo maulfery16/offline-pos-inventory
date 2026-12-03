@@ -15,6 +15,11 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Wilayah endpoints serve global public reference data (no auth required — Requirement 3.6)
+  if (pathname.startsWith('/api/wilayah/')) {
+    return NextResponse.next();
+  }
+
   // Verify JWT for all other /api/* routes
   const authHeader = request.headers.get('authorization');
   if (!authHeader?.startsWith('Bearer ')) {
