@@ -482,57 +482,189 @@ export default function SatuanPage() {
             <TambahButton />
           </div>
         ) : (
-          /* Table */
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="text-[12px]">Satuan</TableHead>
-                  <TableHead className="text-[12px]">Keterangan</TableHead>
-                  <TableHead className="text-[12px]" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {units.map(unit => {
-                  if (state.editingId === unit.id) {
+          <>
+            {/* Desktop table */}
+            <div className="hidden sm:block overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="text-[12px]">Satuan</TableHead>
+                    <TableHead className="text-[12px]">Keterangan</TableHead>
+                    <TableHead className="text-[12px]" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {units.map(unit => {
+                    if (state.editingId === unit.id) {
+                      return (
+                        <InlineEditRow
+                          key={unit.id}
+                          initialCode={unit.code}
+                          initialName={unit.name ?? ''}
+                          codeError={state.codeError}
+                          onCodeChange={handleCodeDraftChange}
+                          onSave={(code, name) => void handleSaveEdit(unit, code, name)}
+                          onCancel={handleCancelEdit}
+                          saving={saving}
+                          maxCode={20}
+                        />
+                      );
+                    }
                     return (
-                      <InlineEditRow
+                      <InlineReadRow
                         key={unit.id}
-                        initialCode={unit.code}
-                        initialName={unit.name ?? ''}
-                        codeError={state.codeError}
-                        onCodeChange={handleCodeDraftChange}
-                        onSave={(code, name) => void handleSaveEdit(unit, code, name)}
-                        onCancel={handleCancelEdit}
-                        saving={saving}
-                        maxCode={20}
+                        unit={unit}
+                        isAnyActive={isAnyActive}
+                        onEdit={handleStartEdit}
+                        onDelete={u => setDeleteTarget(u)}
                       />
                     );
-                  }
-                  return (
-                    <InlineReadRow
-                      key={unit.id}
-                      unit={unit}
-                      isAnyActive={isAnyActive}
-                      onEdit={handleStartEdit}
-                      onDelete={u => setDeleteTarget(u)}
-                    />
-                  );
-                })}
+                  })}
 
-                {/* New row appended at bottom */}
-                {state.isAddingNew && (
-                  <InlineNewRow
-                    codeError={state.codeError}
-                    onCodeChange={handleCodeDraftChange}
-                    onSave={(code, name) => void handleSaveNew(code, name)}
-                    onCancel={handleCancelAdd}
-                    saving={saving}
-                  />
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                  {/* New row appended at bottom */}
+                  {state.isAddingNew && (
+                    <InlineNewRow
+                      codeError={state.codeError}
+                      onCodeChange={handleCodeDraftChange}
+                      onSave={(code, name) => void handleSaveNew(code, name)}
+                      onCancel={handleCancelAdd}
+                      saving={saving}
+                    />
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+
+            {/* Mobile card list */}
+            <ul className="sm:hidden -mx-5 divide-y divide-[#e2e6ec] list-none m-0 p-0 border-t border-[#e2e6ec]">
+              {units.map(unit => {
+                const isEditing = state.editingId === unit.id;
+                return (
+                  <li key={unit.id} className="px-5 py-4 grid gap-3">
+                    {isEditing ? (
+                      /* Edit mode mobile */
+                      <div className="grid gap-3">
+                        <div className="grid gap-1">
+                          <input
+                            type="text"
+                            value={state.draftCode}
+                            maxLength={20}
+                            onChange={e => handleCodeDraftChange(e.target.value.toUpperCase())}
+                            className={cn(
+                              'h-9 w-full rounded-[8px] border px-3 text-[13px] text-[#182230] placeholder:text-[#8a94a3] uppercase',
+                              'focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
+                              state.codeError ? 'border-[#a52b22]' : 'border-[#e2e6ec]',
+                            )}
+                            placeholder="Kode satuan"
+                            autoFocus
+                          />
+                          {state.codeError && <p className="text-[11px] text-[#a52b22]">{state.codeError}</p>}
+                        </div>
+                        <input
+                          type="text"
+                          value={state.draftName}
+                          maxLength={100}
+                          onChange={e => setState(prev => ({ ...prev, draftName: e.target.value }))}
+                          className="h-9 w-full rounded-[8px] border border-[#e2e6ec] px-3 text-[13px] text-[#182230] placeholder:text-[#8a94a3] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors"
+                          placeholder="Keterangan (opsional)"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => void handleSaveEdit(unit, state.draftCode, state.draftName)}
+                            disabled={saving}
+                            className="flex-1 flex items-center justify-center gap-1.5 rounded-[8px] bg-[#0f6d5f] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 transition-opacity disabled:opacity-60"
+                          >
+                            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                            Simpan
+                          </button>
+                          <button
+                            onClick={handleCancelEdit}
+                            disabled={saving}
+                            className="rounded-[8px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-50"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      /* Read mode mobile */
+                      <>
+                        <div className="grid gap-1">
+                          <p className="m-0 text-[14px] font-semibold text-[#182230] uppercase">{unit.code}</p>
+                          <p className="m-0 text-[13px] text-[#5a6675]">{unit.name ?? '—'}</p>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => handleStartEdit(unit)}
+                            disabled={isAnyActive}
+                            className="flex items-center gap-1.5 rounded-[7px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => setDeleteTarget(unit)}
+                            disabled={isAnyActive}
+                            className="rounded-[7px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#a52b22] hover:border-[#a52b22] hover:bg-[#fff5f5] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+
+              {state.isAddingNew && (
+                <li className="px-5 py-4 bg-[#f8fafb]">
+                  <div className="grid gap-3">
+                    <div className="grid gap-1">
+                      <input
+                        type="text"
+                        value={state.draftCode}
+                        maxLength={50}
+                        onChange={e => handleCodeDraftChange(e.target.value.toUpperCase())}
+                        className={cn(
+                          'h-9 w-full rounded-[8px] border px-3 text-[13px] text-[#182230] placeholder:text-[#8a94a3] uppercase',
+                          'focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
+                          state.codeError ? 'border-[#a52b22]' : 'border-[#e2e6ec]',
+                        )}
+                        placeholder="Kode satuan"
+                        autoFocus
+                      />
+                      {state.codeError && <p className="text-[11px] text-[#a52b22]">{state.codeError}</p>}
+                    </div>
+                    <input
+                      type="text"
+                      value={state.draftName}
+                      maxLength={200}
+                      onChange={e => setState(prev => ({ ...prev, draftName: e.target.value }))}
+                      className="h-9 w-full rounded-[8px] border border-[#e2e6ec] px-3 text-[13px] text-[#182230] placeholder:text-[#8a94a3] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors"
+                      placeholder="Keterangan (opsional)"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => void handleSaveNew(state.draftCode, state.draftName)}
+                        disabled={saving}
+                        className="flex-1 flex items-center justify-center gap-1.5 rounded-[8px] bg-[#0f6d5f] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 transition-opacity disabled:opacity-60"
+                      >
+                        {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        Simpan
+                      </button>
+                      <button
+                        onClick={handleCancelAdd}
+                        disabled={saving}
+                        className="rounded-[8px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-50"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              )}
+            </ul>
+          </>
         )}
       </div>
 

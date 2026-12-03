@@ -1,16 +1,13 @@
 'use client';
-
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-
 import { apiFetch } from '@/core/auth/client';
 import { useDatabase } from '@/core/db/hooks';
 import Category from '@/core/db/models/Category';
 import { useCategories } from '@/features/categories/hooks/useCategories';
 import { editCategorySchema, newCategorySchema } from '@/features/categories/schemas';
 import { cn } from '@/shared/utils/index';
-
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,11 +26,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/shared/components/ui/table';
-
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-
 interface InlineRowState {
   editingId: string | null;
   isAddingNew: boolean;
@@ -41,7 +36,6 @@ interface InlineRowState {
   draftNote: string;
   nameError: string | null;
 }
-
 const IDLE: InlineRowState = {
   editingId: null,
   isAddingNew: false,
@@ -49,11 +43,9 @@ const IDLE: InlineRowState = {
   draftNote: '',
   nameError: null,
 };
-
 // ---------------------------------------------------------------------------
 // InlineReadRow
 // ---------------------------------------------------------------------------
-
 function InlineReadRow({
   category,
   isAnyActive,
@@ -67,7 +59,7 @@ function InlineReadRow({
 }) {
   return (
     <TableRow>
-      <TableCell className="text-[13px] font-medium text-[#182230]">
+      <TableCell className="text-[13px] font-medium text-[#182230] uppercase">
         {category.name}
       </TableCell>
       <TableCell className="text-[13px] text-[#5a6675]">
@@ -106,11 +98,9 @@ function InlineReadRow({
     </TableRow>
   );
 }
-
 // ---------------------------------------------------------------------------
 // InlineEditRow
 // ---------------------------------------------------------------------------
-
 function InlineEditRow({
   initialName,
   initialNote,
@@ -131,16 +121,13 @@ function InlineEditRow({
   const [name, setName] = useState(initialName);
   const [note, setNote] = useState(initialNote);
   const nameRef = useRef<HTMLInputElement>(null);
-
   useEffect(() => {
     nameRef.current?.focus();
   }, []);
-
   const handleNameChange = (val: string) => {
     setName(val);
     onNameChange(val);
   };
-
   return (
     <TableRow className="bg-[#f8fafb]">
       <TableCell className="py-2">
@@ -150,9 +137,9 @@ function InlineEditRow({
             type="text"
             value={name}
             maxLength={100}
-            onChange={e => handleNameChange(e.target.value)}
+            onChange={e => handleNameChange(e.target.value.toUpperCase())}
             className={cn(
-              'h-8 w-full rounded-[8px] border px-2.5 text-[13px] text-[#182230] placeholder:text-[#8a94a3]',
+              'h-8 w-full rounded-[8px] border px-2.5 text-[13px] text-[#182230] placeholder:text-[#8a94a3] uppercase',
               'focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
               nameError ? 'border-[#a52b22]' : 'border-[#e2e6ec]',
             )}
@@ -201,11 +188,9 @@ function InlineEditRow({
     </TableRow>
   );
 }
-
 // ---------------------------------------------------------------------------
 // InlineNewRow
 // ---------------------------------------------------------------------------
-
 function InlineNewRow({
   nameError,
   onNameChange,
@@ -231,51 +216,41 @@ function InlineNewRow({
     />
   );
 }
-
 // ---------------------------------------------------------------------------
 // JenisPage
 // ---------------------------------------------------------------------------
-
 export default function JenisPage() {
   const db = useDatabase();
   const { categories, isLoading } = useCategories();
-
   const [state, setState] = useState<InlineRowState>(IDLE);
   const [saving, setSaving] = useState(false);
-
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
   const [deleting, setDeleting] = useState(false);
-
   const isAnyActive = state.isAddingNew || state.editingId !== null;
-
   // -------------------------------------------------------------------------
   // Handlers — Tambah Jenis
   // -------------------------------------------------------------------------
-
   const handleStartAdd = () => {
     setState({ ...IDLE, isAddingNew: true });
   };
-
   const handleCancelAdd = () => {
     setState(IDLE);
   };
-
   const handleSaveNew = async (name: string, note: string) => {
-    const result = newCategorySchema.safeParse({ name: name.trim(), note: note.trim() || undefined });
+    const upperName = name.trim().toUpperCase();
+    const result = newCategorySchema.safeParse({ name: upperName, note: note.trim() || undefined });
     if (!result.success) {
       const msg = result.error.issues[0]?.message ?? 'Input tidak valid';
       setState(prev => ({ ...prev, nameError: msg }));
       return;
     }
-
     setSaving(true);
     try {
       const res = await apiFetch('/api/categories', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), note: note.trim() || undefined }),
+        body: JSON.stringify({ name: upperName, note: note.trim() || undefined }),
       });
-
       if (!res.ok) {
         const err = await res.json().catch(() => ({})) as { error?: string };
         if (res.status === 409) {
@@ -284,9 +259,7 @@ export default function JenisPage() {
         }
         throw new Error(err.error ?? 'Gagal menyimpan jenis');
       }
-
       const created = await res.json() as { id: string; name: string; note: string | null };
-
       if (db) {
         try {
           await db.write(async () => {
@@ -301,7 +274,6 @@ export default function JenisPage() {
           // non-blocking
         }
       }
-
       setState(IDLE);
       toast.success(`Jenis "${created.name}" berhasil ditambahkan`);
     } catch (err) {
@@ -310,11 +282,9 @@ export default function JenisPage() {
       setSaving(false);
     }
   };
-
   // -------------------------------------------------------------------------
   // Handlers — Edit
   // -------------------------------------------------------------------------
-
   const handleStartEdit = (category: Category) => {
     setState({
       editingId: category.id,
@@ -324,27 +294,24 @@ export default function JenisPage() {
       nameError: null,
     });
   };
-
   const handleCancelEdit = () => {
     setState(IDLE);
   };
-
   const handleSaveEdit = async (category: Category, name: string, note: string) => {
-    const result = editCategorySchema.safeParse({ name: name.trim(), note: note.trim() || undefined });
+    const upperName = name.trim().toUpperCase();
+    const result = editCategorySchema.safeParse({ name: upperName, note: note.trim() || undefined });
     if (!result.success) {
       const msg = result.error.issues[0]?.message ?? 'Input tidak valid';
       setState(prev => ({ ...prev, nameError: msg }));
       return;
     }
-
     setSaving(true);
     try {
       const res = await apiFetch(`/api/categories/${category.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), note: note.trim() || undefined }),
+        body: JSON.stringify({ name: upperName, note: note.trim() || undefined }),
       });
-
       if (!res.ok) {
         const err = await res.json().catch(() => ({})) as { error?: string };
         if (res.status === 409) {
@@ -353,9 +320,7 @@ export default function JenisPage() {
         }
         throw new Error(err.error ?? 'Gagal menyimpan perubahan');
       }
-
       const updated = await res.json() as { name: string; note: string | null };
-
       if (db) {
         try {
           await db.write(async () => {
@@ -368,7 +333,6 @@ export default function JenisPage() {
           // non-blocking
         }
       }
-
       setState(IDLE);
       toast.success(`Jenis "${updated.name}" berhasil diperbarui`);
     } catch (err) {
@@ -377,23 +341,19 @@ export default function JenisPage() {
       setSaving(false);
     }
   };
-
   // -------------------------------------------------------------------------
   // Handlers — Delete
   // -------------------------------------------------------------------------
-
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
       const res = await apiFetch(`/api/categories/${deleteTarget.id}`, { method: 'DELETE' });
-
       if (!res.ok) {
         const err = await res.json().catch(() => ({})) as { error?: string };
         toast.error(err.error ?? 'Gagal menghapus jenis');
         return;
       }
-
       if (db) {
         try {
           await db.write(async () => {
@@ -403,7 +363,6 @@ export default function JenisPage() {
           // non-blocking
         }
       }
-
       setDeleteTarget(null);
       toast.success(`Jenis "${deleteTarget.name}" berhasil dihapus`);
     } catch (err) {
@@ -412,11 +371,9 @@ export default function JenisPage() {
       setDeleting(false);
     }
   };
-
   // -------------------------------------------------------------------------
   // Error clear on typing
   // -------------------------------------------------------------------------
-
   const handleNameDraftChange = (val: string) => {
     if (state.nameError) {
       setState(prev => ({ ...prev, nameError: null, draftName: val }));
@@ -424,11 +381,9 @@ export default function JenisPage() {
       setState(prev => ({ ...prev, draftName: val }));
     }
   };
-
   // -------------------------------------------------------------------------
   // Tambah Jenis button
   // -------------------------------------------------------------------------
-
   const TambahButton = ({ className }: { className?: string }) => (
     <button
       onClick={handleStartAdd}
@@ -443,11 +398,9 @@ export default function JenisPage() {
       Tambah Jenis
     </button>
   );
-
   // -------------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------------
-
   return (
     <div className="grid gap-6">
       <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-5">
@@ -461,7 +414,6 @@ export default function JenisPage() {
           </div>
           <TambahButton />
         </div>
-
         {/* Loading */}
         {isLoading ? (
           <div className="flex items-center justify-center py-12 text-[#5a6675]">
@@ -477,58 +429,188 @@ export default function JenisPage() {
             <TambahButton />
           </div>
         ) : (
-          /* Table */
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="text-[12px]">Jenis</TableHead>
-                  <TableHead className="text-[12px]">Keterangan</TableHead>
-                  <TableHead className="text-[12px]" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {categories.map(category => {
-                  if (state.editingId === category.id) {
+          <>
+            {/* Desktop table */}
+            <div className="hidden sm:block overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="text-[12px]">Jenis</TableHead>
+                    <TableHead className="text-[12px]">Keterangan</TableHead>
+                    <TableHead className="text-[12px]" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {categories.map(category => {
+                    if (state.editingId === category.id) {
+                      return (
+                        <InlineEditRow
+                          key={category.id}
+                          initialName={category.name}
+                          initialNote={category.note ?? ''}
+                          nameError={state.nameError}
+                          onNameChange={handleNameDraftChange}
+                          onSave={(name, note) => void handleSaveEdit(category, name, note)}
+                          onCancel={handleCancelEdit}
+                          saving={saving}
+                        />
+                      );
+                    }
                     return (
-                      <InlineEditRow
+                      <InlineReadRow
                         key={category.id}
-                        initialName={category.name}
-                        initialNote={category.note ?? ''}
-                        nameError={state.nameError}
-                        onNameChange={handleNameDraftChange}
-                        onSave={(name, note) => void handleSaveEdit(category, name, note)}
-                        onCancel={handleCancelEdit}
-                        saving={saving}
+                        category={category}
+                        isAnyActive={isAnyActive}
+                        onEdit={handleStartEdit}
+                        onDelete={c => setDeleteTarget(c)}
                       />
                     );
-                  }
-                  return (
-                    <InlineReadRow
-                      key={category.id}
-                      category={category}
-                      isAnyActive={isAnyActive}
-                      onEdit={handleStartEdit}
-                      onDelete={c => setDeleteTarget(c)}
+                  })}
+                  {state.isAddingNew && (
+                    <InlineNewRow
+                      nameError={state.nameError}
+                      onNameChange={handleNameDraftChange}
+                      onSave={(name, note) => void handleSaveNew(name, note)}
+                      onCancel={handleCancelAdd}
+                      saving={saving}
                     />
-                  );
-                })}
+                  )}
+                </TableBody>
+              </Table>
+            </div>
 
-                {state.isAddingNew && (
-                  <InlineNewRow
-                    nameError={state.nameError}
-                    onNameChange={handleNameDraftChange}
-                    onSave={(name, note) => void handleSaveNew(name, note)}
-                    onCancel={handleCancelAdd}
-                    saving={saving}
-                  />
-                )}
-              </TableBody>
-            </Table>
-          </div>
+            {/* Mobile card list */}
+            <ul className="sm:hidden -mx-5 divide-y divide-[#e2e6ec] list-none m-0 p-0 border-t border-[#e2e6ec]">
+              {categories.map(category => {
+                const isEditing = state.editingId === category.id;
+                return (
+                  <li key={category.id} className="px-5 py-4 grid gap-3">
+                    {isEditing ? (
+                      /* Edit mode mobile */
+                      <div className="grid gap-3">
+                        <div className="grid gap-1">
+                          <input
+                            type="text"
+                            value={state.draftName}
+                            maxLength={100}
+                            onChange={e => handleNameDraftChange(e.target.value.toUpperCase())}
+                            className={cn(
+                              'h-9 w-full rounded-[8px] border px-3 text-[13px] text-[#182230] placeholder:text-[#8a94a3] uppercase',
+                              'focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
+                              state.nameError ? 'border-[#a52b22]' : 'border-[#e2e6ec]',
+                            )}
+                            placeholder="Nama jenis"
+                            autoFocus
+                          />
+                          {state.nameError && <p className="text-[11px] text-[#a52b22]">{state.nameError}</p>}
+                        </div>
+                        <input
+                          type="text"
+                          value={state.draftNote}
+                          maxLength={200}
+                          onChange={e => setState(prev => ({ ...prev, draftNote: e.target.value }))}
+                          className="h-9 w-full rounded-[8px] border border-[#e2e6ec] px-3 text-[13px] text-[#182230] placeholder:text-[#8a94a3] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors"
+                          placeholder="Keterangan (opsional)"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => void handleSaveEdit(category, state.draftName, state.draftNote)}
+                            disabled={saving}
+                            className="flex-1 flex items-center justify-center gap-1.5 rounded-[8px] bg-[#0f6d5f] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 transition-opacity disabled:opacity-60"
+                          >
+                            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                            Simpan
+                          </button>
+                          <button
+                            onClick={handleCancelEdit}
+                            disabled={saving}
+                            className="rounded-[8px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-50"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      /* Read mode mobile */
+                      <>
+                        <div className="grid gap-1">
+                          <p className="m-0 text-[14px] font-semibold text-[#182230] uppercase">{category.name}</p>
+                          <p className="m-0 text-[13px] text-[#5a6675]">{category.note ?? '—'}</p>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => handleStartEdit(category)}
+                            disabled={isAnyActive}
+                            className="flex items-center gap-1.5 rounded-[7px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => setDeleteTarget(category)}
+                            disabled={isAnyActive}
+                            className="rounded-[7px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#a52b22] hover:border-[#a52b22] hover:bg-[#fff5f5] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+
+              {state.isAddingNew && (
+                <li className="px-5 py-4 bg-[#f8fafb]">
+                  <div className="grid gap-3">
+                    <div className="grid gap-1">
+                      <input
+                        type="text"
+                        value={state.draftName}
+                        maxLength={100}
+                        onChange={e => handleNameDraftChange(e.target.value.toUpperCase())}
+                        className={cn(
+                          'h-9 w-full rounded-[8px] border px-3 text-[13px] text-[#182230] placeholder:text-[#8a94a3] uppercase',
+                          'focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
+                          state.nameError ? 'border-[#a52b22]' : 'border-[#e2e6ec]',
+                        )}
+                        placeholder="Nama jenis"
+                        autoFocus
+                      />
+                      {state.nameError && <p className="text-[11px] text-[#a52b22]">{state.nameError}</p>}
+                    </div>
+                    <input
+                      type="text"
+                      value={state.draftNote}
+                      maxLength={200}
+                      onChange={e => setState(prev => ({ ...prev, draftNote: e.target.value }))}
+                      className="h-9 w-full rounded-[8px] border border-[#e2e6ec] px-3 text-[13px] text-[#182230] placeholder:text-[#8a94a3] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors"
+                      placeholder="Keterangan (opsional)"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => void handleSaveNew(state.draftName, state.draftNote)}
+                        disabled={saving}
+                        className="flex-1 flex items-center justify-center gap-1.5 rounded-[8px] bg-[#0f6d5f] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 transition-opacity disabled:opacity-60"
+                      >
+                        {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        Simpan
+                      </button>
+                      <button
+                        onClick={handleCancelAdd}
+                        disabled={saving}
+                        className="rounded-[8px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-50"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              )}
+            </ul>
+          </>
         )}
       </div>
-
       {/* Delete confirmation dialog */}
       <AlertDialog
         open={deleteTarget !== null}

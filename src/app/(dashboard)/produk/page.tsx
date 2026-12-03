@@ -48,7 +48,9 @@ interface Product {
   sku: string;
   barcode: string | null;
   unit?: string | null;
-  unitRef?: { code: string; name: string | null } | null;
+  unitRef?:     { code: string; name: string | null } | null;
+  categoryRef?: { id: string; name: string } | null;
+  brandRef?:    { id: string; name: string } | null;
   defaultPrice: number;
   deletedAt: string | null;
 }
@@ -373,6 +375,8 @@ export default function ProdukPage() {
                       SKU <SortIcon field="sku" />
                     </TableHead>
                     <TableHead className="text-[12px]">Satuan</TableHead>
+                    <TableHead className="text-[12px]">Jenis</TableHead>
+                    <TableHead className="text-[12px]">Merek</TableHead>
                     <TableHead className="cursor-pointer select-none text-[12px] hover:text-[#0f6d5f] transition-colors" onClick={() => handleSort('defaultPrice')}>
                       Harga Jual <SortIcon field="defaultPrice" />
                     </TableHead>
@@ -388,6 +392,16 @@ export default function ProdukPage() {
                         <TableCell className="text-[13px] font-medium text-[#182230]">{product.name}</TableCell>
                         <TableCell className="font-mono text-[12px] text-[#5a6675]">{product.sku}</TableCell>
                         <TableCell className="text-[13px] text-[#5a6675] uppercase">{product.unitRef?.code ?? '—'}</TableCell>
+                        <TableCell className="text-[13px] text-[#5a6675]">
+                          {product.categoryRef
+                            ? <span className="inline-flex items-center rounded-full bg-[#eef4fb] px-2 py-0.5 text-[11px] font-medium text-[#12507f] uppercase">{product.categoryRef.name}</span>
+                            : <span className="text-[#c0c8d4]">—</span>}
+                        </TableCell>
+                        <TableCell className="text-[13px] text-[#5a6675]">
+                          {product.brandRef
+                            ? <span className="inline-flex items-center rounded-full bg-[#f4f0fb] px-2 py-0.5 text-[11px] font-medium text-[#6b3fa0] uppercase">{product.brandRef.name}</span>
+                            : <span className="text-[#c0c8d4]">—</span>}
+                        </TableCell>
                         <TableCell className="text-[13px] tabular-nums text-[#182230]">{formatIDR(product.defaultPrice)}</TableCell>
                         <TableCell>
                           <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium', active ? 'bg-[#e6f4f0] text-[#0f6d5f]' : 'bg-[#f0f2f5] text-[#8a94a3]')}>
@@ -422,6 +436,16 @@ export default function ProdukPage() {
                       <div className="min-w-0">
                         <p className="m-0 text-[14px] font-semibold text-[#182230] truncate">{product.name}</p>
                         <p className="m-0 mt-0.5 font-mono text-[12px] text-[#5a6675]">{product.sku}{product.unitRef?.code ? ' · ' + product.unitRef.code.toUpperCase() : ''}</p>
+                        {(product.categoryRef || product.brandRef) && (
+                          <p className="m-0 mt-1 flex flex-wrap gap-1">
+                            {product.categoryRef && (
+                              <span className="inline-flex items-center rounded-full bg-[#eef4fb] px-2 py-0.5 text-[11px] font-medium text-[#12507f] uppercase">{product.categoryRef.name}</span>
+                            )}
+                            {product.brandRef && (
+                              <span className="inline-flex items-center rounded-full bg-[#f4f0fb] px-2 py-0.5 text-[11px] font-medium text-[#6b3fa0] uppercase">{product.brandRef.name}</span>
+                            )}
+                          </p>
+                        )}
                       </div>
                       <div className="flex-none flex flex-col items-end gap-1">
                         <span className="text-[14px] font-semibold tabular-nums text-[#182230]">{formatIDR(product.defaultPrice)}</span>
