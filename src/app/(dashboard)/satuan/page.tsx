@@ -67,7 +67,7 @@ function InlineReadRow({
 }) {
   return (
     <TableRow>
-      <TableCell className="text-[13px] font-medium text-[#182230]">
+      <TableCell className="text-[13px] font-medium text-[#182230] uppercase">
         {unit.code}
       </TableCell>
       <TableCell className="text-[13px] text-[#5a6675]">
@@ -153,9 +153,8 @@ function InlineEditRow({
             value={code}
             maxLength={maxCode}
             onChange={e => handleCodeChange(e.target.value)}
-            placeholder="Kode satuan"
             className={cn(
-              'h-8 w-full rounded-[8px] border px-2.5 text-[13px] text-[#182230] placeholder:text-[#8a94a3]',
+              'h-8 w-full rounded-[8px] border px-2.5 text-[13px] text-[#182230] placeholder:text-[#8a94a3] uppercase',
               'focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
               codeError ? 'border-[#a52b22]' : 'border-[#e2e6ec]',
             )}
@@ -171,7 +170,6 @@ function InlineEditRow({
           value={name}
           maxLength={maxCode === 50 ? 200 : 100}
           onChange={e => setName(e.target.value)}
-          placeholder="Keterangan (opsional)"
           className={cn(
             'h-8 w-full rounded-[8px] border border-[#e2e6ec] px-2.5 text-[13px] text-[#182230] placeholder:text-[#8a94a3]',
             'focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
