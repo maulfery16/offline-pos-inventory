@@ -12,6 +12,8 @@ import {
   ChartLine,
   Tag,
   Ruler,
+  Layers,
+  Bookmark,
   Settings,
   Menu,
   X,
@@ -48,6 +50,8 @@ const navigationItems: NavigationItem[] = [
   { label: 'Kedaluwarsa & FEFO', href: '/kedaluwarsa',         icon: <CalendarClock className="w-[18px] h-[18px]" />, group: 'Operasional',  roles: ['admin'] },
   { label: 'Produk',             href: '/produk',   icon: <Tag           className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
   { label: 'Satuan',             href: '/satuan',       icon: <Ruler         className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
+  { label: 'Jenis',              href: '/jenis',        icon: <Layers        className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
+  { label: 'Merek',              href: '/merek',        icon: <Bookmark      className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
   { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik',    roles: ['admin', 'owner'] },
   {
     label: 'Pengaturan',
