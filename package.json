@@ -33,6 +33,7 @@
     "bcryptjs": "^2.4.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "csv-parse": "^7.0.3",
     "date-fns": "3.6.0",
     "jose": "5.2.4",
     "jsonwebtoken": "9.0.2",

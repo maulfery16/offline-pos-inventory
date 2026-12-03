@@ -12,14 +12,14 @@ datasource db {
 // -----------------------------------------------------------------------------
 
 model Tenant {
-  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name             String   @db.VarChar(255)
-  code             String   @unique @db.VarChar(50)
-  address          String?  @db.Text
-  phone            String?  @db.VarChar(50)
-  email            String?  @db.VarChar(255)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name             String           @db.VarChar(255)
+  code             String           @unique @db.VarChar(50)
+  address          String?          @db.Text
+  phone            String?          @db.VarChar(50)
+  email            String?          @db.VarChar(255)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
   deletedAt        DateTime?
   branches         Branch[]
   users            User[]
@@ -32,23 +32,25 @@ model Tenant {
   transactions     Transaction[]
   shiftReports     ShiftReport[]
   customerGroups   CustomerGroup[]
+
   @@map("tenants")
 }
 
 model Branch {
-  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId         String   @db.Uuid
-  name             String   @db.VarChar(255)
-  code             String   @db.VarChar(50)
-  address          String?  @db.Text
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String           @db.Uuid
+  name             String           @db.VarChar(255)
+  code             String           @db.VarChar(50)
+  address          String?          @db.Text
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
   deletedAt        DateTime?
   tenant           Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   inventoryBatches InventoryBatch[]
   transactions     Transaction[]
   devices          Device[]
   shiftReports     ShiftReport[]
+
   @@unique([tenantId, code])
   @@map("branches")
 }
@@ -61,15 +63,16 @@ model User {
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId     String    @db.Uuid
   name         String    @db.VarChar(255)
-  email        String?   @db.VarChar(255)   // for admin/owner email login
+  email        String?   @db.VarChar(255) // for admin/owner email login
   pinHash      String    @db.VarChar(255)
-  passwordHash String?   @db.VarChar(255)   // for admin/owner password login
+  passwordHash String?   @db.VarChar(255) // for admin/owner password login
   role         String    @db.VarChar(50)
   isActive     Boolean   @default(true)
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
   deletedAt    DateTime?
   tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
   @@unique([tenantId, email])
   @@map("users")
 }
@@ -80,6 +83,7 @@ model TenantAdmin {
   passwordHash String   @db.VarChar(255)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
   @@map("tenant_admins")
 }
 
@@ -94,7 +98,52 @@ model Device {
   updatedAt  DateTime  @updatedAt
   tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch     Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
   @@map("devices")
+}
+
+// -----------------------------------------------------------------------------
+// 2.5. WILAYAH (INDONESIA ADMINISTRATIVE REGIONS)
+// -----------------------------------------------------------------------------
+
+model Provinsi {
+  id         String      @id @db.VarChar(2)
+  name       String      @db.VarChar(100)
+  kabupatens Kabupaten[]
+
+  @@map("provinsis")
+}
+
+model Kabupaten {
+  id         String      @id @db.VarChar(4)
+  provinsiId String      @db.VarChar(2)
+  name       String      @db.VarChar(100)
+  provinsi   Provinsi    @relation(fields: [provinsiId], references: [id], onDelete: Restrict)
+  kecamatans Kecamatan[]
+
+  @@index([provinsiId])
+  @@map("kabupatens")
+}
+
+model Kecamatan {
+  id          String      @id @db.VarChar(6)
+  kabupatenId String      @db.VarChar(4)
+  name        String      @db.VarChar(100)
+  kabupaten   Kabupaten   @relation(fields: [kabupatenId], references: [id], onDelete: Restrict)
+  kelurahans  Kelurahan[]
+
+  @@index([kabupatenId])
+  @@map("kecamatans")
+}
+
+model Kelurahan {
+  id          String    @id @db.VarChar(10)
+  kecamatanId String    @db.VarChar(6)
+  name        String    @db.VarChar(100)
+  kecamatan   Kecamatan @relation(fields: [kecamatanId], references: [id], onDelete: Restrict)
+
+  @@index([kecamatanId])
+  @@map("kelurahans")
 }
 
 // -----------------------------------------------------------------------------
@@ -111,6 +160,7 @@ model Unit {
   deletedAt DateTime?
   tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   products  Product[]
+
   @@unique([tenantId, code])
   @@index([tenantId, deletedAt])
   @@map("units")
@@ -126,6 +176,7 @@ model Category {
   deletedAt DateTime?
   tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   products  Product[]
+
   @@unique([tenantId, name])
   @@index([tenantId, deletedAt])
   @@map("categories")
@@ -141,55 +192,59 @@ model Brand {
   deletedAt DateTime?
   tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   products  Product[]
+
   @@unique([tenantId, name])
   @@index([tenantId, deletedAt])
   @@map("brands")
 }
 
 model CustomerGroup {
-  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId   String    @db.Uuid
-  code       String    @db.VarChar(20)
-  name       String    @db.VarChar(100)
-  discount   Decimal   @default(0) @db.Decimal(5, 2)
+  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String     @db.Uuid
+  code       String     @db.VarChar(20)
+  name       String     @db.VarChar(100)
+  discount   Decimal    @default(0) @db.Decimal(5, 2)
   priceLevel Int
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
   deletedAt  DateTime?
-  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customers  Customer[]
+
   @@unique([tenantId, code])
   @@index([tenantId, deletedAt])
   @@map("customer_groups")
 }
 
 model Customer {
-  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  customerGroupId String         @db.Uuid
-  customerGroup   CustomerGroup  @relation(fields: [customerGroupId], references: [id], onDelete: Restrict)
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerGroupId String        @db.Uuid
+  customerGroup   CustomerGroup @relation(fields: [customerGroupId], references: [id], onDelete: Restrict)
+
   @@map("customers")
 }
 
 model Product {
-  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId         String   @db.Uuid
-  sku              String   @db.VarChar(100)
-  name             String   @db.VarChar(255)
-  barcode          String?  @db.VarChar(255)
-  unitId           String?  @db.Uuid
-  unitRef          Unit?    @relation(fields: [unitId], references: [id], onDelete: SetNull)
-  categoryId       String?  @db.Uuid
-  brandId          String?  @db.Uuid
-  categoryRef      Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  brandRef         Brand?    @relation(fields: [brandId], references: [id], onDelete: SetNull)
-  reorderPoint     Int      @default(0)
-  defaultPrice     Decimal  @db.Decimal(12, 2)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String            @db.Uuid
+  sku              String            @db.VarChar(100)
+  name             String            @db.VarChar(255)
+  barcode          String?           @db.VarChar(255)
+  unitId           String?           @db.Uuid
+  unitRef          Unit?             @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  categoryId       String?           @db.Uuid
+  brandId          String?           @db.Uuid
+  categoryRef      Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  brandRef         Brand?            @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  reorderPoint     Int               @default(0)
+  defaultPrice     Decimal           @db.Decimal(12, 2)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
   deletedAt        DateTime?
-  tenant           Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   inventoryBatches InventoryBatch[]
   transactionItems TransactionItem[]
+
   @@unique([tenantId, sku])
   @@map("products")
 }
@@ -199,25 +254,26 @@ model Product {
 // -----------------------------------------------------------------------------
 
 model InventoryBatch {
-  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId         String    @db.Uuid
-  branchId         String    @db.Uuid
-  productId        String    @db.Uuid
-  batchNumber      String?   @db.VarChar(100)
-  receivedDate     DateTime
-  expiryDate       DateTime?
-  unitCost         Decimal   @db.Decimal(12, 2)
-  initialQty       Int
-  currentQty       Int
-  isBlocked        Boolean   @default(false)
-  hasAnomalyFlag   Boolean   @default(false)
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
-  deletedAt        DateTime?
-  tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch           Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  product          Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  id                     String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId               String                 @db.Uuid
+  branchId               String                 @db.Uuid
+  productId              String                 @db.Uuid
+  batchNumber            String?                @db.VarChar(100)
+  receivedDate           DateTime
+  expiryDate             DateTime?
+  unitCost               Decimal                @db.Decimal(12, 2)
+  initialQty             Int
+  currentQty             Int
+  isBlocked              Boolean                @default(false)
+  hasAnomalyFlag         Boolean                @default(false)
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+  deletedAt              DateTime?
+  tenant                 Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch                 Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  product                Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
   transactionItemBatches TransactionItemBatch[]
+
   @@index([tenantId, branchId, productId, expiryDate(sort: Asc), receivedDate(sort: Asc)])
   @@map("inventory_batches")
 }
@@ -227,46 +283,49 @@ model InventoryBatch {
 // -----------------------------------------------------------------------------
 
 model Transaction {
-  id               String   @id @db.Uuid
-  tenantId         String   @db.Uuid
-  branchId         String   @db.Uuid
-  receiptNumber    String   @db.VarChar(100)
-  totalAmount      Decimal  @db.Decimal(12, 2)
-  paymentMethod    String   @db.VarChar(50)
-  cashierPinUsed   String?  @db.VarChar(10)
-  transactionDate  DateTime @default(now())
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch           Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  items            TransactionItem[]
+  id              String            @id @db.Uuid
+  tenantId        String            @db.Uuid
+  branchId        String            @db.Uuid
+  receiptNumber   String            @db.VarChar(100)
+  totalAmount     Decimal           @db.Decimal(12, 2)
+  paymentMethod   String            @db.VarChar(50)
+  cashierPinUsed  String?           @db.VarChar(10)
+  transactionDate DateTime          @default(now())
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch          Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  items           TransactionItem[]
+
   @@map("transactions")
 }
 
 model TransactionItem {
-  id               String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  transactionId    String  @db.Uuid
-  productId        String  @db.Uuid
-  quantity         Int
-  sellingPrice     Decimal @db.Decimal(12, 2)
-  discountAmount   Decimal @default(0) @db.Decimal(12, 2)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  transaction      Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
-  product          Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
-  batchesApplied   TransactionItemBatch[]
+  id             String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transactionId  String                 @db.Uuid
+  productId      String                 @db.Uuid
+  quantity       Int
+  sellingPrice   Decimal                @db.Decimal(12, 2)
+  discountAmount Decimal                @default(0) @db.Decimal(12, 2)
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  transaction    Transaction            @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  product        Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  batchesApplied TransactionItemBatch[]
+
   @@map("transaction_items")
 }
 
 model TransactionItemBatch {
-  id                  String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  transactionItemId   String  @db.Uuid
-  inventoryBatchId    String  @db.Uuid
-  qtyDeducted         Int
-  costApplied         Decimal @db.Decimal(12, 2)
-  createdAt           DateTime @default(now())
-  transactionItem     TransactionItem @relation(fields: [transactionItemId], references: [id], onDelete: Cascade)
-  inventoryBatch      InventoryBatch  @relation(fields: [inventoryBatchId], references: [id], onDelete: Restrict)
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transactionItemId String          @db.Uuid
+  inventoryBatchId  String          @db.Uuid
+  qtyDeducted       Int
+  costApplied       Decimal         @db.Decimal(12, 2)
+  createdAt         DateTime        @default(now())
+  transactionItem   TransactionItem @relation(fields: [transactionItemId], references: [id], onDelete: Cascade)
+  inventoryBatch    InventoryBatch  @relation(fields: [inventoryBatchId], references: [id], onDelete: Restrict)
+
   @@map("transaction_item_batches")
 }
 
@@ -282,7 +341,7 @@ model ShiftReport {
   expectedCash     Decimal  @db.Decimal(12, 2)
   physicalCash     Decimal  @db.Decimal(12, 2)
   variance         Decimal  @db.Decimal(12, 2)
-  status           String   @db.VarChar(20)  // 'ok' or 'review'
+  status           String   @db.VarChar(20) // 'ok' or 'review'
   note             String?  @db.Text
   closedByDeviceId String   @db.Uuid
   transactionCount Int      @default(0)
@@ -291,5 +350,6 @@ model ShiftReport {
   updatedAt        DateTime @updatedAt
   tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch           Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
   @@map("shift_reports")
 }
