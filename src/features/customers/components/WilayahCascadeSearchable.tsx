@@ -419,7 +419,7 @@ export function WilayahCascadeSearchable({
   // Render
   // ---------------------------------------------------------------------------
   return (
-    <div className="flex flex-col gap-4">
+    <div className="grid min-[900px]:grid-cols-2 grid-cols-1 gap-5">
       {/* ── Provinsi ────────────────────────────────────────────────── */}
       <div className="flex flex-col gap-1.5">
         <label htmlFor="wilayah-provinsi" className="text-sm font-medium text-[#182230]">

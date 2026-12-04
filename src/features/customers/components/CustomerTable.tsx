@@ -220,7 +220,6 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
                   </TableHead>
                   <TableHead className="text-[12px] whitespace-nowrap">No. HP</TableHead>
                   <TableHead className="text-[12px]">Email</TableHead>
-                  <TableHead className="text-[12px]">Wilayah</TableHead>
                   <TableHead className="text-[12px]">Grup</TableHead>
                   <TableHead className="text-[12px] whitespace-nowrap">Tipe Potongan</TableHead>
                   <TableHead className="text-[12px]" />
@@ -240,9 +239,6 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
                     </TableCell>
                     <TableCell className="text-[13px] text-[#5a6675]">
                       {customer.email || '-'}
-                    </TableCell>
-                    <TableCell className="text-[12px] text-[#5a6675] max-w-[160px] truncate">
-                      {formatWilayah(customer)}
                     </TableCell>
                     <TableCell className="text-[13px] text-[#5a6675]">
                       {customer.customerGroupName || '-'}
@@ -306,9 +302,6 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
                     {formatDiscountType(customer.discountType)}
                   </span>
                 </div>
-                {formatWilayah(customer) !== '-' && (
-                  <p className="text-[11px] text-[#8a94a3]">{formatWilayah(customer)}</p>
-                )}
                 <div className="flex gap-2 pt-1">
                   <button
                     onClick={() => onEdit(customer)}

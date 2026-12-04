@@ -225,24 +225,24 @@ enum DiscountType {
 
 // Feature: master-pelanggan, Task 1.1
 model Customer {
-  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId        String        @map("tenant_id") @db.Uuid
-  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  code            String        @db.VarChar(20)
-  name            String        @db.VarChar(255)
-  address         String?       @db.Text
-  phone           String        @db.VarChar(13)
-  email           String?       @db.VarChar(255)
-  provinsiId      String?       @map("provinsi_id") @db.VarChar(2)
-  kabupatenId     String?       @map("kabupaten_id") @db.VarChar(4)
-  kecamatanId     String?       @map("kecamatan_id") @db.VarChar(6)
-  kelurahanId     String?       @map("kelurahan_id") @db.VarChar(10)
-  customerGroupId String        @map("customer_group_id") @db.Uuid
-  customerGroup   CustomerGroup @relation(fields: [customerGroupId], references: [id], onDelete: Restrict)
-  discountType    DiscountType  @map("discount_type")
-  createdAt       DateTime      @default(now()) @map("created_at")
-  updatedAt       DateTime      @updatedAt @map("updated_at")
-  deletedAt       DateTime?     @map("deleted_at")
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String         @map("tenant_id") @db.Uuid
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code            String         @db.VarChar(20)
+  name            String         @db.VarChar(255)
+  address         String?        @db.Text
+  phone           String         @db.VarChar(13)
+  email           String?        @db.VarChar(255)
+  provinsiId      String?        @map("provinsi_id") @db.VarChar(2)
+  kabupatenId     String?        @map("kabupaten_id") @db.VarChar(4)
+  kecamatanId     String?        @map("kecamatan_id") @db.VarChar(6)
+  kelurahanId     String?        @map("kelurahan_id") @db.VarChar(10)
+  customerGroupId String         @map("customer_group_id") @db.Uuid
+  customerGroup   CustomerGroup  @relation(fields: [customerGroupId], references: [id], onDelete: Restrict)
+  discountType    DiscountType?  @map("discount_type")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+  deletedAt       DateTime?      @map("deleted_at")
 
   @@unique([tenantId, code])
   @@index([tenantId, deletedAt])

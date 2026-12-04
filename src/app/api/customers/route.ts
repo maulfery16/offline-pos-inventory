@@ -158,6 +158,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // If group has a discount, discountType must be specified
+    const groupDiscount = Number(group.discount);
+    if (groupDiscount > 0 && !validatedInput.discountType) {
+      return NextResponse.json(
+        {
+          error: 'Validasi gagal',
+          fields: [{ field: 'discountType', message: 'Tipe potongan wajib untuk grup dengan potongan' }],
+        },
+        { status: 400 },
+      );
+    }
+
     const customer = await createCustomer(tenantId, validatedInput);
 
     return NextResponse.json(customer, { status: 201 });

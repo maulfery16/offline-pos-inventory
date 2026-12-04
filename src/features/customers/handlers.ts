@@ -117,18 +117,18 @@ export async function createCustomer(
     try {
       return await prisma.customer.create({
         data: {
-          ...input,
           tenantId,
           code,
+          name: input.name,
           address: input.address ?? null,
-          email: input.email ?? null,
+          phone: input.phone,
+          email: input.email ? input.email : null,
           provinsiId: input.provinsiId ?? null,
           kabupatenId: input.kabupatenId ?? null,
           kecamatanId: input.kecamatanId ?? null,
           kelurahanId: input.kelurahanId ?? null,
-          // customerGroupId and discountType validated by route before this call
           customerGroupId: input.customerGroupId as string,
-          discountType: input.discountType as 'PER_ITEM' | 'PER_FAKTUR',
+          discountType: input.discountType ?? null,
         },
       });
     } catch (e) {
@@ -174,13 +174,10 @@ export async function updateCustomer(
       kabupatenId: data.kabupatenId ?? null,
       kecamatanId: data.kecamatanId ?? null,
       kelurahanId: data.kelurahanId ?? null,
-      // Only update if explicitly provided; skip undefined/null to keep existing values
       ...(data.customerGroupId != null && data.customerGroupId !== ''
         ? { customerGroupId: data.customerGroupId }
         : {}),
-      ...(data.discountType != null
-        ? { discountType: data.discountType }
-        : {}),
+      discountType: data.discountType ?? null,
     },
   });
 }
