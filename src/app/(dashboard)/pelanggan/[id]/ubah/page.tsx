@@ -1,0 +1,566 @@
+/** Feature: master-pelanggan */
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useRouter, useParams } from 'next/navigation';
+import { useForm, Controller } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { PatternFormat } from 'react-number-format';
+import Link from 'next/link';
+import { toast } from 'sonner';
+import { ArrowLeft, Loader2 } from 'lucide-react';
+
+import { customerSchema, type CustomerInput } from '@/features/customers/schemas';
+import type { CustomerRow } from '@/features/customers/types';
+import { apiFetch, decodeSessionRole } from '@/core/auth/client';
+import { useDatabase } from '@/core/db/hooks';
+import { syncDatabase } from '@/core/sync/index';
+import { WilayahCascadeSearchable } from '@/features/customers/components/WilayahCascadeSearchable';
+import { useCustomerGroups } from '@/features/customer-groups/hooks/useCustomerGroups';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/shared/components/ui/select';
+import { FieldError } from '@/shared/components/forms/FieldError';
+import { Button } from '@/shared/components/ui/button';
+
+type ApiFieldError = { field: string; message: string };
+
+/** Strip all non-digit characters for phone storage. */
+function stripNonDigits(value: string): string {
+  if (value.startsWith('+')) {
+    return '+' + value.slice(1).replace(/\D/g, '');
+  }
+  return value.replace(/\D/g, '');
+}
+
+export default function UbahPelangganPage() {
+  const router = useRouter();
+  const params = useParams();
+  const id = typeof params.id === 'string' ? params.id : (params.id?.[0] ?? '');
+  const db = useDatabase();
+  const { groups, isLoading: groupsLoading } = useCustomerGroups();
+
+  // --- Role guard -----------------------------------------------------------
+  const [roleChecked, setRoleChecked] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    const role = decodeSessionRole();
+    if (role !== 'admin') {
+      router.replace('/');
+    } else {
+      setIsAdmin(true);
+    }
+    setRoleChecked(true);
+  }, [router]);
+
+  // --- Record state ---------------------------------------------------------
+  const [record, setRecord] = useState<CustomerRow | null>(null);
+  const [recordLoading, setRecordLoading] = useState(true);
+  const [recordNotFound, setRecordNotFound] = useState(false);
+
+  // --- Global submit error --------------------------------------------------
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // --- Submitting flag ------------------------------------------------------
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // --- Abort ref -----------------------------------------------------------
+  const abortRef = useRef<AbortController | null>(null);
+
+  // --- RHF setup -----------------------------------------------------------
+  const {
+    register,
+    handleSubmit,
+    control,
+    setValue,
+    watch,
+    reset,
+    setError,
+    formState: { errors },
+  } = useForm<CustomerInput>({
+    resolver: zodResolver(customerSchema),
+    defaultValues: {
+      name: '',
+      address: '',
+      phone: '',
+      email: '',
+      provinsiId: null,
+      kabupatenId: null,
+      kecamatanId: null,
+      kelurahanId: null,
+      customerGroupId: '',
+      discountType: undefined,
+    },
+  });
+
+  // --- Wilayah values -------------------------------------------------------
+  const provinsiId = watch('provinsiId') ?? null;
+  const kabupatenId = watch('kabupatenId') ?? null;
+  const kecamatanId = watch('kecamatanId') ?? null;
+  const kelurahanId = watch('kelurahanId') ?? null;
+
+  // --- Conditional discount type -------------------------------------------
+  const selectedGroupId = watch('customerGroupId');
+  const selectedGroup = groups.find(g => g.id === selectedGroupId);
+  const groupHasDiscount = (selectedGroup?.discount ?? 0) > 0;
+
+  // Reset discountType when group changes to one without discount
+  useEffect(() => {
+    if (!groupHasDiscount) {
+      setValue('discountType', undefined, { shouldValidate: false });
+    }
+  }, [groupHasDiscount, setValue]);
+
+  // --- Fetch record on mount -----------------------------------------------
+  useEffect(() => {
+    if (!id) return;
+
+    abortRef.current?.abort();
+    abortRef.current = new AbortController();
+    const signal = abortRef.current.signal;
+
+    setRecordLoading(true);
+    setRecordNotFound(false);
+
+    (async () => {
+      try {
+        const res = await apiFetch(`/api/customers/${id}`, { signal });
+        if (signal.aborted) return;
+
+        if (res.status === 404) {
+          setRecordNotFound(true);
+          setRecordLoading(false);
+          return;
+        }
+
+        if (!res.ok) {
+          setRecordNotFound(true);
+          setRecordLoading(false);
+          return;
+        }
+
+        const data = await res.json() as CustomerRow;
+        setRecord(data);
+
+        // Hydrate form
+        reset({
+          name: data.name,
+          address: data.address ?? '',
+          phone: data.phone,
+          email: data.email ?? '',
+          provinsiId: data.provinsiId ?? null,
+          kabupatenId: data.kabupatenId ?? null,
+          kecamatanId: data.kecamatanId ?? null,
+          kelurahanId: data.kelurahanId ?? null,
+          customerGroupId: data.customerGroupId ?? '',
+          discountType: data.discountType ?? undefined,
+        });
+      } catch {
+        if (!signal.aborted) {
+          setRecordNotFound(true);
+        }
+      } finally {
+        if (!signal.aborted) setRecordLoading(false);
+      }
+    })();
+
+    return () => { abortRef.current?.abort(); };
+  }, [id, reset]);
+
+  // --- Submit ---------------------------------------------------------------
+  async function onSubmit(data: CustomerInput) {
+    if (recordNotFound) {
+      setSubmitError('Record tidak lagi tersedia');
+      return;
+    }
+
+    // Conditional validation: discountType required if group has discount > 0
+    if (groupHasDiscount && !data.discountType) {
+      setError('discountType', {
+        message: 'Tipe potongan wajib dipilih untuk grup dengan potongan',
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSubmitError(null);
+
+    try {
+      // If group has no discount, omit discountType from payload
+      const payload: CustomerInput = groupHasDiscount
+        ? data
+        : { ...data, discountType: undefined };
+
+      const res = await apiFetch(`/api/customers/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (res.status === 404) {
+        setRecordNotFound(true);
+        setSubmitError('Record tidak lagi tersedia');
+        return;
+      }
+
+      if (res.status === 400) {
+        const json = await res.json().catch(() => ({})) as {
+          error?: string;
+          fields?: ApiFieldError[];
+        };
+        if (json.fields?.length) {
+          for (const { field, message } of json.fields) {
+            setError(field as keyof CustomerInput, { message });
+          }
+        } else {
+          setSubmitError(json.error ?? 'Data tidak valid');
+        }
+        return;
+      }
+
+      if (!res.ok) {
+        setSubmitError('Terjadi kesalahan. Coba lagi.');
+        return;
+      }
+
+      const saved = await res.json() as CustomerRow;
+      toast.success(`Pelanggan "${saved.name}" berhasil diperbarui`);
+
+      // Non-blocking sync
+      if (db) void syncDatabase(db).catch(() => {});
+
+      router.push('/pelanggan');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  // --- Shared field class --------------------------------------------------
+  const inputCls =
+    'mt-2 flex h-11 w-full rounded-[10px] border border-[#cbd2dc] bg-white px-3 py-2 text-[15px] text-[#182230] placeholder:text-[#9aa3ad] focus:outline-none focus:border-[#0f6d5f] focus:ring-[3px] focus:ring-[#e2f2ee] disabled:opacity-50 disabled:cursor-not-allowed transition-colors';
+  const errorInputCls = 'border-[#f5c3b8] focus:border-[#a52b22] focus:ring-[#fde8e4]';
+
+  // --- Guard ----------------------------------------------------------------
+  if (!roleChecked || !isAdmin) return null;
+
+  // --- Loading state --------------------------------------------------------
+  if (recordLoading) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-6">
+        <div className="flex items-center justify-center py-20 text-[#5a6675]">
+          <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+          Memuat data pelanggan…
+        </div>
+      </div>
+    );
+  }
+
+  // --- Not found state ------------------------------------------------------
+  if (recordNotFound) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-6">
+        <div className="mb-5 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => router.push('/pelanggan')}
+            className="flex items-center gap-1.5 text-[13px] text-[#5a6675] hover:text-[#182230] transition-colors"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Pelanggan
+          </button>
+        </div>
+        <div className="rounded-[14px] border border-[#f5c3b8] bg-[#fff6f5] p-6 text-center">
+          <p className="text-[15px] font-medium text-[#a52b22]">
+            Pelanggan tidak ditemukan
+          </p>
+          <p className="mt-1 text-[13px] text-[#5a6675]">
+            Data ini mungkin sudah dihapus atau tidak tersedia.
+          </p>
+          <button
+            onClick={() => router.push('/pelanggan')}
+            className="mt-4 rounded-[10px] bg-[#0f6d5f] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 transition-opacity"
+          >
+            Kembali ke Daftar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-4">
+      {/* Breadcrumb / back */}
+      <div className="mb-5 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => router.push('/pelanggan')}
+          className="flex items-center gap-1.5 text-[13px] text-[#5a6675] hover:text-[#182230] transition-colors"
+          aria-label="Kembali ke daftar pelanggan"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Pelanggan
+        </button>
+        <span className="text-[13px] text-[#9aa3ad]">/</span>
+        <span className="text-[13px] text-[#5a6675] truncate max-w-[140px]">
+          {record?.name ?? id}
+        </span>
+        <span className="text-[13px] text-[#9aa3ad]">/</span>
+        <span className="text-[13px] font-medium text-[#182230]">Ubah</span>
+      </div>
+
+      {/* Card */}
+      <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-5 sm:p-6">
+        <h1 className="mb-5 text-[17px] font-semibold text-[#182230]">
+          Ubah Pelanggan
+        </h1>
+
+        <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-5">
+          {/* ── Kode ──────────────────────────────────────────────────────── */}
+          <div className="grid grid-cols-3 gap-5">
+            <div className="flex flex-col gap-1.5 col-span-1">
+              <label className="text-sm font-medium text-[#182230]">
+                Kode Pelanggan
+              </label>
+              <input
+                type="text"
+                readOnly
+                disabled
+                value={record?.code ?? ''}
+                className={`${inputCls} bg-[#f7f8fa] text-[#5a6675] cursor-default`}
+                aria-label="Kode pelanggan (otomatis)"
+              />
+            </div>
+          </div>
+
+          <div className="grid min-[900px]:grid-cols-3 grid-cols-1 gap-5">
+            {/* ── Nama ──────────────────────────────────────────────────────── */}
+            <div>
+              <label htmlFor="up-name" className="text-sm font-medium text-[#182230]">
+                Nama <span className="text-[#a52b22]">*</span>
+              </label>
+              <input
+                id="up-name"
+                type="text"
+                placeholder="Nama lengkap pelanggan"
+                {...register('name')}
+                className={`${inputCls} ${errors.name ? errorInputCls : ''}`}
+                autoComplete="off"
+              />
+              <FieldError>{errors.name?.message}</FieldError>
+            </div>
+
+            {/* ── No. Handphone ─────────────────────────────────────────────── */}
+            <div>
+              <label htmlFor="up-phone" className="text-sm font-medium text-[#182230]">
+                No. Handphone <span className="text-[#a52b22]">*</span>
+              </label>
+              <Controller
+                name="phone"
+                control={control}
+                render={({ field }) => (
+                  <PatternFormat
+                    id="up-phone"
+                    format="#### #### #####"
+                    allowEmptyFormatting={false}
+                    mask="_"
+                    inputMode="numeric"
+                    placeholder="08xx xxxx xxxxx"
+                    value={field.value ?? ''}
+                    onValueChange={values => {
+                      setValue('phone', stripNonDigits(values.value), {
+                        shouldValidate: false,
+                      });
+                    }}
+                    onBlur={field.onBlur}
+                    className={`${inputCls} ${errors.phone ? errorInputCls : ''}`}
+                    autoComplete="tel"
+                  />
+                )}
+              />
+              <FieldError>{errors.phone?.message}</FieldError>
+            </div>
+
+            {/* ── Email ─────────────────────────────────────────────────────── */}
+            <div>
+              <label htmlFor="up-email" className="text-sm font-medium text-[#182230]">
+                Email
+              </label>
+              <input
+                id="up-email"
+                type="email"
+                placeholder="email@contoh.com (opsional)"
+                {...register('email')}
+                className={`${inputCls} ${errors.email ? errorInputCls : ''}`}
+                autoComplete="email"
+              />
+              <FieldError>{errors.email?.message}</FieldError>
+            </div>
+          </div>
+
+          {/* ── Alamat ────────────────────────────────────────────────────── */}
+          <div className="grid grid-cols-3 gap-5">
+            <div className="min-[900px]:col-span-2 col-span-3">
+              <label htmlFor="up-address" className="text-sm font-medium text-[#182230]">
+                Alamat
+              </label>
+              <textarea
+                id="up-address"
+                rows={3}
+                placeholder="Alamat lengkap (opsional)"
+                {...register('address')}
+                className={`${inputCls} h-auto resize-none ${errors.address ? errorInputCls : ''}`}
+              />
+              <FieldError>{errors.address?.message}</FieldError>
+            </div>
+          </div>
+
+          {/* ── Wilayah ───────────────────────────────────────────────────── */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-[#182230]">Wilayah</span>
+            <WilayahCascadeSearchable
+              value={{ provinsiId, kabupatenId, kecamatanId, kelurahanId }}
+              onChange={val => {
+                setValue('provinsiId', val.provinsiId, { shouldValidate: false });
+                setValue('kabupatenId', val.kabupatenId, { shouldValidate: false });
+                setValue('kecamatanId', val.kecamatanId, { shouldValidate: false });
+                setValue('kelurahanId', val.kelurahanId, { shouldValidate: false });
+              }}
+              disabled={isSubmitting}
+            />
+            <FieldError>{errors.kabupatenId?.message}</FieldError>
+            <FieldError>{errors.kecamatanId?.message}</FieldError>
+            <FieldError>{errors.kelurahanId?.message}</FieldError>
+          </div>
+
+          {/* ── Grup Pelanggan ────────────────────────────────────────────── */}
+          <div className="grid grid-cols-2 gap-5">
+            <div>
+              <div className="space-y-2">
+                <label htmlFor="up-group" className="text-sm font-medium text-[#182230]">
+                  Grup Pelanggan
+                </label>
+                {!groupsLoading && groups.length === 0 ? (
+                  <div className="rounded-[10px] border border-[#e2e6ec] bg-[#f7f8fa] px-4 py-3 text-sm text-[#5a6675]">
+                    Belum ada grup pelanggan.{' '}
+                    <Link
+                      href="/grup-pelanggan"
+                      className="text-[#0f6d5f] underline hover:text-[#0a5248]"
+                    >
+                      Tambah grup pelanggan
+                    </Link>
+                  </div>
+                ) : (
+                  <Controller
+                    name="customerGroupId"
+                    control={control}
+                    render={({ field }) => (
+                      <Select
+                        value={field.value || undefined}
+                        onValueChange={field.onChange}
+                        disabled={isSubmitting || groupsLoading}
+                      >
+                        <SelectTrigger
+                          id="up-group"
+                          aria-label="Grup Pelanggan"
+                          className={errors.customerGroupId ? 'border-[#f5c3b8]' : ''}
+                        >
+                          <SelectValue
+                            placeholder={
+                              groupsLoading ? 'Memuat grup…' : 'Pilih grup pelanggan (opsional)'
+                            }
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {groups.map(g => (
+                            <SelectItem key={g.id} value={g.id}>
+                              {g.code} — {g.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
+                )}
+              </div>
+              <FieldError>{errors.customerGroupId?.message}</FieldError>
+            </div>
+
+            {/* ── Tipe Potongan (hanya tampil jika grup punya diskon) ────────── */}
+            {groupHasDiscount && (
+              <div>
+                <div className="space-y-2">
+                  <label htmlFor="up-discount" className="text-sm font-medium text-[#182230]">
+                    Tipe Potongan <span className="text-[#a52b22]">*</span>
+                  </label>
+                  <Controller
+                    name="discountType"
+                    control={control}
+                    render={({ field }) => (
+                      <Select
+                        value={field.value || undefined}
+                        onValueChange={field.onChange}
+                        disabled={isSubmitting}
+                      >
+                        <SelectTrigger
+                          id="up-discount"
+                          aria-label="Tipe Potongan"
+                          className={errors.discountType ? 'border-[#f5c3b8]' : ''}
+                        >
+                          <SelectValue placeholder="Pilih tipe potongan" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="PER_ITEM">Pot. Grup Per Item</SelectItem>
+                          <SelectItem value="PER_FAKTUR">Pot. Grup Per Faktur</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
+                </div>
+                <FieldError>{errors.discountType?.message}</FieldError>
+              </div>
+            )}
+          </div>
+
+          {/* ── Global error ──────────────────────────────────────────────── */}
+          {submitError && (
+            <div
+              role="alert"
+              className="rounded-[10px] border border-[#f5c3b8] bg-[#fff6f5] px-4 py-3 text-sm text-[#a52b22]"
+            >
+              {submitError}
+            </div>
+          )}
+
+          {/* ── Actions ───────────────────────────────────────────────────── */}
+          <div className="flex flex-col-reverse gap-3 pt-1 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              onClick={() => router.push('/pelanggan')}
+              disabled={isSubmitting}
+              className="w-full sm:w-auto"
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              isLoading={isSubmitting}
+              disabled={isSubmitting || recordNotFound}
+              className="w-full sm:w-auto"
+            >
+              Simpan Perubahan
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

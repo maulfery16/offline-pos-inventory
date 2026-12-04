@@ -6,6 +6,7 @@ export { default as Unit } from './Unit';
 export { default as Category } from './Category';
 export { default as Brand } from './Brand';
 export { default as CustomerGroup } from './CustomerGroup';
+export { default as Customer } from './Customer';
 
 import Product from './Product';
 import InventoryBatch from './InventoryBatch';
@@ -15,5 +16,7 @@ import Unit from './Unit';
 import Category from './Category';
 import Brand from './Brand';
 import CustomerGroup from './CustomerGroup';
+import Customer from './Customer';
 
-export const modelClasses = [Product, InventoryBatch, Transaction, TransactionItem, Unit, Category, Brand, CustomerGroup];
+/** Feature: master-pelanggan, Task 2.2 */
+export const modelClasses = [Product, InventoryBatch, Transaction, TransactionItem, Unit, Category, Brand, CustomerGroup, Customer];
