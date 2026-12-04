@@ -202,6 +202,48 @@ export async function GET(request: NextRequest) {
       updated_at: g.updatedAt.getTime(),
       deleted_at: g.deletedAt ? g.deletedAt.getTime() : null,
     });
+
+    /** Feature: master-pelanggan, Task 6.1 */
+    // Pull customers for this tenant (Feature: master-pelanggan, Task 6.1)
+    const customers = await prisma.customer.findMany({
+      where: {
+        tenantId,
+        OR: [
+          { createdAt: { gt: lastPulledAt } },
+          { updatedAt: { gt: lastPulledAt } },
+          { deletedAt: { gt: lastPulledAt } },
+        ],
+      },
+    });
+    const createdCustomers = customers.filter(
+      (c) => !c.deletedAt && c.createdAt > lastPulledAt
+    );
+    const updatedCustomers = customers.filter(
+      (c) => !c.deletedAt && c.updatedAt > lastPulledAt && c.createdAt <= lastPulledAt
+    );
+    const deletedCustomerIds = customers
+      .filter((c) => c.deletedAt !== null && c.deletedAt > lastPulledAt)
+      .map((c) => c.id);
+
+    const mapCustomer = (c: typeof customers[number]) => ({
+      id: c.id,
+      tenant_id: c.tenantId,
+      code: c.code,
+      name: c.name,
+      address: c.address ?? null,
+      phone: c.phone,
+      email: c.email ?? null,
+      provinsi_id: c.provinsiId ?? null,
+      kabupaten_id: c.kabupatenId ?? null,
+      kecamatan_id: c.kecamatanId ?? null,
+      kelurahan_id: c.kelurahanId ?? null,
+      customer_group_id: c.customerGroupId,
+      discount_type: c.discountType,
+      created_at: c.createdAt.getTime(),
+      updated_at: c.updatedAt.getTime(),
+      deleted_at: c.deletedAt?.getTime() ?? null,
+    });
+
     return NextResponse.json({
       changes: {
         products: {
@@ -233,6 +275,11 @@ export async function GET(request: NextRequest) {
           created: createdCustomerGroups.map(mapCustomerGroup),
           updated: updatedCustomerGroups.map(mapCustomerGroup),
           deleted: deletedCustomerGroupIds,
+        },
+        customers: {
+          created: createdCustomers.map(mapCustomer),
+          updated: updatedCustomers.map(mapCustomer),
+          deleted: deletedCustomerIds,
         },
       },
       timestamp: now,

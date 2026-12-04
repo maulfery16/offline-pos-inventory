@@ -15,6 +15,7 @@ import {
   Layers,
   Bookmark,
   Users,
+  BookUser,
   Settings,
   Menu,
   X,
@@ -54,6 +55,7 @@ const navigationItems: NavigationItem[] = [
   { label: 'Jenis',              href: '/jenis',        icon: <Layers        className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
   { label: 'Merek',              href: '/merek',        icon: <Bookmark      className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
   { label: 'Grup Pelanggan',    href: '/grup-pelanggan', icon: <Users       className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
+  { label: 'Pelanggan',         href: '/pelanggan',      icon: <BookUser    className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
   { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik',    roles: ['admin', 'owner'] },
   {
     label: 'Pengaturan',

@@ -37,14 +37,14 @@ export default function MasukPage() {
 
   const [kasirList, setKasirList] = useState<{ value: string; label: string }[]>([]);
   const [deviceToken, setDeviceTokenState] = useState<string | null>(null);
-  const [storedTenantInfo, setStoredTenantInfo] = useState(() => getTenantInfo());
+  const [storedTenantInfo, setStoredTenantInfo] = useState<ReturnType<typeof getTenantInfo>>(null);
   // Re-read tenant info after hydration (localStorage unavailable during SSR)
   useEffect(() => { setStoredTenantInfo(getTenantInfo()); }, []);
   const [cabangOptions, setCabangOptions] = useState<{ value: string; label: string }[]>([
     { value: 'semua', label: 'Semua cabang (konsolidasi)' }, // default fallback
   ]);
   const [cabangLoading, setCabangLoading] = useState(false);
-  const [lastSyncDisplay, setLastSyncDisplay] = useState('Online — tersinkron');
+  const [lastSyncDisplay, setLastSyncDisplay] = useState<string | null>(null);
 
   // Device registration state
   const [showRegister, setShowRegister] = useState(false);
@@ -355,7 +355,7 @@ export default function MasukPage() {
               <span className="font-medium tabular-nums">
                 {isOffline
                   ? `Offline — ${pendingSyncCount} transaksi menunggu sinkron`
-                  : lastSyncDisplay}
+                  : (lastSyncDisplay ?? 'Online — tersinkron')}
               </span>
               {isOffline && (
                 <span className="text-xs">Kamu tetap bisa masuk, transaksi akan tersinkron otomatis.</span>

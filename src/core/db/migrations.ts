@@ -69,6 +69,33 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+
+    // Migration version 4 → 5: tambah tabel customers
+    {
+      toVersion: 5,
+      steps: [
+        createTable({
+          name: 'customers',
+          columns: [
+            { name: 'tenant_id',         type: 'string' },
+            { name: 'code',              type: 'string' },
+            { name: 'name',              type: 'string' },
+            { name: 'address',           type: 'string', isOptional: true },
+            { name: 'phone',             type: 'string' },
+            { name: 'email',             type: 'string', isOptional: true },
+            { name: 'provinsi_id',       type: 'string', isOptional: true },
+            { name: 'kabupaten_id',      type: 'string', isOptional: true },
+            { name: 'kecamatan_id',      type: 'string', isOptional: true },
+            { name: 'kelurahan_id',      type: 'string', isOptional: true },
+            { name: 'customer_group_id', type: 'string' },
+            { name: 'discount_type',     type: 'string' },
+            { name: 'created_at',        type: 'number' },
+            { name: 'updated_at',        type: 'number' },
+            { name: 'deleted_at',        type: 'number', isOptional: true },
+          ],
+        }),
+      ],
+    },
   ],
 })
 

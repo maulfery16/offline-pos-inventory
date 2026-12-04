@@ -9,8 +9,17 @@ import { prisma } from '@/core/db/prisma';
 export async function GET(request: NextRequest) {
   try {
     const tenantId = request.headers.get('x-tenant-id');
+    const deviceId = request.headers.get('x-device-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    // Validate device is still registered (guards against stale tokens after DB reset)
+    if (deviceId) {
+      const device = await prisma.device.findUnique({ where: { id: deviceId } });
+      if (!device || device.tenantId !== tenantId) {
+        return NextResponse.json({ error: 'Device not registered' }, { status: 401 });
+      }
     }
 
     const role = request.nextUrl.searchParams.get('role') ?? undefined;
