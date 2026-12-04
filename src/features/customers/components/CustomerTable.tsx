@@ -25,7 +25,8 @@ interface CustomerTableProps {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-function formatDiscountType(type: 'PER_ITEM' | 'PER_FAKTUR'): string {
+function formatDiscountType(type: 'PER_ITEM' | 'PER_FAKTUR' | null | undefined): string {
+  if (!type) return '-'
   return type === 'PER_ITEM' ? 'Per Item' : 'Per Faktur'
 }
 

@@ -15,9 +15,9 @@ export interface CustomerRow {
   kabupatenId: string | null;
   kecamatanId: string | null;
   kelurahanId: string | null;
-  customerGroupId: string;
+  customerGroupId: string | null;
   customerGroupName?: string | null;
-  discountType: 'PER_ITEM' | 'PER_FAKTUR';
+  discountType: 'PER_ITEM' | 'PER_FAKTUR' | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

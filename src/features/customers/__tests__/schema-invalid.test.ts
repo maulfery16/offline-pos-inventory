@@ -5,8 +5,6 @@ import { customerSchema } from '../schemas';
 const valid = {
   name: 'Budi Santoso',
   phone: '081234567890',
-  customerGroupId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
-  discountType: 'PER_ITEM' as const,
 };
 
 describe('customerSchema — invalid inputs (Requirements 3.2, 3.4, 3.5, 3.7, 3.9, 3.11, 4.9)', () => {
@@ -145,20 +143,40 @@ describe('customerSchema — invalid inputs (Requirements 3.2, 3.4, 3.5, 3.7, 3.
 
   // ── discountType ──────────────────────────────────────────────────────────
 
-  it('rejects missing discountType', () => {
-    const { discountType: _, ...withoutDiscount } = valid;
-    const result = customerSchema.safeParse(withoutDiscount);
+  it('accepts missing discountType (opsional)', () => {
+    const result = customerSchema.safeParse({ ...valid });
+    // discountType is now optional — schema should not reject its absence
+    if (!result.success) {
+      const issue = result.error.issues.find(
+        (i) => i.path[0] === 'discountType',
+      );
+      expect(issue).toBeUndefined();
+    }
+  });
+
+  it('rejects invalid discountType value', () => {
+    const result = customerSchema.safeParse({ ...valid, discountType: 'INVALID' });
     expect(result.success).toBe(false);
     if (!result.success) {
       const issue = result.error.issues.find(
         (i) => i.path[0] === 'discountType',
       );
       expect(issue).toBeDefined();
-      expect(issue!.message).toContain('wajib dipilih');
     }
   });
 
   // ── customerGroupId ───────────────────────────────────────────────────────
+
+  it('accepts missing customerGroupId (opsional)', () => {
+    const result = customerSchema.safeParse({ ...valid });
+    // customerGroupId is now optional — schema should not reject its absence
+    if (!result.success) {
+      const issue = result.error.issues.find(
+        (i) => i.path[0] === 'customerGroupId',
+      );
+      expect(issue).toBeUndefined();
+    }
+  });
 
   it('rejects customerGroupId that is not a UUID', () => {
     const result = customerSchema.safeParse({

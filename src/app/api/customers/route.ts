@@ -135,6 +135,14 @@ export async function POST(request: NextRequest) {
 
     const validatedInput = parsed.data;
 
+    // customerGroupId is required at DB level; return a clear 400 if missing
+    if (!validatedInput.customerGroupId) {
+      return NextResponse.json(
+        { error: 'Validasi gagal', fields: [{ field: 'customerGroupId', message: 'Grup pelanggan wajib dipilih' }] },
+        { status: 400 },
+      );
+    }
+
     // Validate customerGroupId belongs to tenant and is not soft-deleted
     const group = await prisma.customerGroup.findFirst({
       where: {

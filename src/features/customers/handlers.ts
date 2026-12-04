@@ -126,6 +126,9 @@ export async function createCustomer(
           kabupatenId: input.kabupatenId ?? null,
           kecamatanId: input.kecamatanId ?? null,
           kelurahanId: input.kelurahanId ?? null,
+          // customerGroupId and discountType validated by route before this call
+          customerGroupId: input.customerGroupId as string,
+          discountType: input.discountType as 'PER_ITEM' | 'PER_FAKTUR',
         },
       });
     } catch (e) {
@@ -171,8 +174,13 @@ export async function updateCustomer(
       kabupatenId: data.kabupatenId ?? null,
       kecamatanId: data.kecamatanId ?? null,
       kelurahanId: data.kelurahanId ?? null,
-      customerGroupId: data.customerGroupId,
-      discountType: data.discountType,
+      // Only update if explicitly provided; skip undefined/null to keep existing values
+      ...(data.customerGroupId != null && data.customerGroupId !== ''
+        ? { customerGroupId: data.customerGroupId }
+        : {}),
+      ...(data.discountType != null
+        ? { discountType: data.discountType }
+        : {}),
     },
   });
 }

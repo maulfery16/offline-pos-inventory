@@ -7,7 +7,6 @@ import { BookUser, PlusCircle } from 'lucide-react';
 
 import { decodeSessionRole } from '@/core/auth/client';
 import { CustomerTable } from '@/features/customers/components/CustomerTable';
-import { CustomerFormDialog } from '@/features/customers/components/CustomerFormDialog';
 import { CustomerDeleteDialog } from '@/features/customers/components/CustomerDeleteDialog';
 import type { CustomerRow } from '@/features/customers/types';
 
@@ -28,13 +27,6 @@ export default function PelangganPage() {
     setRoleChecked(true);
   }, [router]);
 
-  // --- Form dialog state ----------------------------------------------------
-  const [formDialog, setFormDialog] = useState<{
-    mode: 'tambah' | 'edit';
-    record: CustomerRow | null;
-    open: boolean;
-  }>({ mode: 'tambah', record: null, open: false });
-
   // --- Delete dialog state --------------------------------------------------
   const [deleteTarget, setDeleteTarget] = useState<CustomerRow | null>(null);
 
@@ -42,20 +34,12 @@ export default function PelangganPage() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   // --- Handlers -------------------------------------------------------------
-  const handleTambah = () => {
-    setFormDialog({ mode: 'tambah', record: null, open: true });
-  };
-
   const handleEdit = (customer: CustomerRow) => {
-    setFormDialog({ mode: 'edit', record: customer, open: true });
+    router.push(`/pelanggan/${customer.id}/ubah`);
   };
 
   const handleDelete = (customer: CustomerRow) => {
     setDeleteTarget(customer);
-  };
-
-  const handleFormSuccess = () => {
-    setRefreshKey(k => k + 1);
   };
 
   const handleDeleteSuccess = () => {
@@ -85,7 +69,7 @@ export default function PelangganPage() {
             </div>
           </div>
           <button
-            onClick={handleTambah}
+            onClick={() => router.push('/pelanggan/tambah')}
             className="flex items-center gap-1.5 rounded-[10px] bg-[#0f6d5f] px-3 py-2 text-[13px] font-medium text-white transition-opacity hover:opacity-90 active:opacity-80"
           >
             <PlusCircle className="h-4 w-4" />
@@ -100,15 +84,6 @@ export default function PelangganPage() {
           onDelete={handleDelete}
         />
       </div>
-
-      {/* Form dialog (tambah + edit) */}
-      <CustomerFormDialog
-        mode={formDialog.mode}
-        open={formDialog.open}
-        onOpenChange={open => setFormDialog(prev => ({ ...prev, open }))}
-        record={formDialog.record}
-        onSuccess={handleFormSuccess}
-      />
 
       {/* Delete dialog */}
       <CustomerDeleteDialog

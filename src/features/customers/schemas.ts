@@ -67,11 +67,18 @@ export const customerSchema = z
     kabupatenId: z.string().optional().nullable(),
     kecamatanId: z.string().optional().nullable(),
     kelurahanId: z.string().optional().nullable(),
-    customerGroupId: z.string().uuid('Grup pelanggan wajib dipilih'),
-    discountType: z.enum(['PER_ITEM', 'PER_FAKTUR'], {
-      required_error: 'Tipe potongan wajib dipilih',
-      invalid_type_error: 'Tipe potongan wajib dipilih',
-    }),
+    customerGroupId: z
+      .string()
+      .uuid('Format ID grup pelanggan tidak valid')
+      .optional()
+      .or(z.literal(''))
+      .nullable(),
+    discountType: z
+      .enum(['PER_ITEM', 'PER_FAKTUR'], {
+        invalid_type_error: 'Tipe potongan tidak valid',
+      })
+      .optional()
+      .nullable(),
   })
   .superRefine(wilayahPrefixRule);
 
@@ -106,11 +113,18 @@ export const customerUpdateSchema = z
     kabupatenId: z.string().optional().nullable(),
     kecamatanId: z.string().optional().nullable(),
     kelurahanId: z.string().optional().nullable(),
-    customerGroupId: z.string().uuid('Grup pelanggan wajib dipilih'),
-    discountType: z.enum(['PER_ITEM', 'PER_FAKTUR'], {
-      required_error: 'Tipe potongan wajib dipilih',
-      invalid_type_error: 'Tipe potongan wajib dipilih',
-    }),
+    customerGroupId: z
+      .string()
+      .uuid('Format ID grup pelanggan tidak valid')
+      .optional()
+      .or(z.literal(''))
+      .nullable(),
+    discountType: z
+      .enum(['PER_ITEM', 'PER_FAKTUR'], {
+        invalid_type_error: 'Tipe potongan tidak valid',
+      })
+      .optional()
+      .nullable(),
   })
   .partial()
   .superRefine(wilayahPrefixRule);
