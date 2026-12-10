@@ -36,6 +36,7 @@ export async function middleware(request: NextRequest) {
     requestHeaders.set('x-tenant-id', payload.tenantId);
     requestHeaders.set('x-branch-id', payload.branchId);
     requestHeaders.set('x-device-id', payload.deviceId);
+    requestHeaders.set('x-user-role', payload.role);
 
     return NextResponse.next({
       request: { headers: requestHeaders },

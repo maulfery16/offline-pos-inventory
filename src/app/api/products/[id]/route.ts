@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
+import { requireRole } from '@/core/auth/requireRole';
 
 
 interface RouteContext {
@@ -54,6 +55,8 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 // PUT /api/products/[id]
 export async function PUT(request: NextRequest, { params }: RouteContext) {
   try {
+    const denied = requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -91,6 +94,8 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
 // DELETE /api/products/[id] — soft delete
 export async function DELETE(request: NextRequest, { params }: RouteContext) {
   try {
+    const denied = requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -115,6 +120,8 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
 // PATCH /api/products/[id] — full replace: conversions + priceTiers atomic
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
   try {
+    const denied = requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });

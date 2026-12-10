@@ -119,6 +119,13 @@
   border-width: 0;
 }
 
+/* A11y: consistent keyboard focus for controls that rely on the browser default */
+main button:focus-visible,
+main a:focus-visible {
+  outline: 2px solid #0f6d5f;
+  outline-offset: 2px;
+}
+
 /* A11y: respect prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
   .scan-shake { animation: none; }
@@ -127,5 +134,10 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  /* Loading indicators are the one cue that must keep moving to read as "working". */
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
   }
 }

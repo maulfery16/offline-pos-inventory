@@ -3,12 +3,15 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
+import { requireRole } from '@/core/auth/requireRole';
 
 type RouteContext = { params: { id: string } };
 
 // POST /api/products/[id]/reactivate — pulihkan produk nonaktif
 export async function POST(request: NextRequest, { params }: RouteContext) {
   try {
+    const denied = requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });

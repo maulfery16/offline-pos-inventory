@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import * as XLSX from 'xlsx';
 import { prisma } from '@/core/db/prisma';
+import { requireRole } from '@/core/auth/requireRole';
 
 const MAX_PRODUCTS = 1000;
 
@@ -15,6 +16,8 @@ interface ImportError {
 
 export async function POST(request: NextRequest) {
   try {
+    const denied = requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });

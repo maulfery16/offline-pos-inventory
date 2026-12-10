@@ -173,7 +173,7 @@ const basePayload = {
 function jsonRequest(url: string, method: string, body?: unknown) {
   return new NextRequest(url, {
     method,
-    headers: { 'x-tenant-id': TENANT, 'content-type': 'application/json' },
+    headers: { 'x-tenant-id': TENANT, 'x-user-role': 'admin', 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
@@ -404,7 +404,7 @@ describe('POST /api/products/import', () => {
     form.append('file', new File([new Uint8Array(buffer)], 'produk.xlsx'));
     return new NextRequest('http://localhost/api/products/import', {
       method: 'POST',
-      headers: { 'x-tenant-id': TENANT },
+      headers: { 'x-tenant-id': TENANT, 'x-user-role': 'admin' },
       body: form,
     });
   }
@@ -426,7 +426,7 @@ describe('POST /api/products/import', () => {
     const res = await importProducts(
       new NextRequest('http://localhost/api/products/import', {
         method: 'POST',
-        headers: { 'x-tenant-id': TENANT },
+        headers: { 'x-tenant-id': TENANT, 'x-user-role': 'admin' },
         body: form,
       }),
     );
