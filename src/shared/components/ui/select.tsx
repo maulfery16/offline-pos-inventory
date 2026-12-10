@@ -145,6 +145,116 @@ const SelectSeparator = React.forwardRef<
 ));
 SelectSeparator.displayName = SelectPrimitive.Separator.displayName;
 
+/** Case-insensitive label match used by SearchableSelect. */
+export function filterSelectOptions<T extends { label: string }>(
+  options: readonly T[],
+  query: string
+): T[] {
+  const q = query.trim().toLowerCase();
+  return q ? options.filter((o) => o.label.toLowerCase().includes(q)) : [...options];
+}
+
+export interface SearchableSelectOption {
+  value: string;
+  label: string;
+}
+
+interface SearchableSelectProps {
+  id?: string;
+  value: string;
+  onValueChange: (next: string) => void;
+  options: readonly SearchableSelectOption[];
+  placeholder?: string;
+  searchPlaceholder?: string;
+  emptyMessage?: string;
+  disabled?: boolean;
+  className?: string;
+  ariaLabel?: string;
+}
+
+function SelectSearchInput({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  placeholder: string;
+}) {
+  const ref = React.useRef<HTMLInputElement>(null);
+
+  // The content only mounts while open, so focus on mount.
+  React.useEffect(() => {
+    const id = setTimeout(() => ref.current?.focus(), 50);
+    return () => clearTimeout(id);
+  }, []);
+
+  return (
+    <div className="sticky top-0 z-10 bg-white px-2 pb-1 pt-2">
+      <input
+        ref={ref}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        // Keep keystrokes away from Radix typeahead so typing searches instead.
+        onKeyDown={(e) => e.stopPropagation()}
+        placeholder={placeholder}
+        autoComplete="off"
+        className="flex h-9 w-full rounded-md border border-[#cbd2dc] bg-white px-3 text-[13px] text-[#182230] placeholder:text-[#9aa3ad] focus:outline-none focus:border-[#0f6d5f] focus:ring-[2px] focus:ring-[#e2f2ee]"
+      />
+    </div>
+  );
+}
+
+function SearchableSelect({
+  id,
+  value,
+  onValueChange,
+  options,
+  placeholder = 'Pilih…',
+  searchPlaceholder = 'Cari…',
+  emptyMessage = 'Tidak ada hasil.',
+  disabled,
+  className,
+  ariaLabel,
+}: SearchableSelectProps) {
+  const [query, setQuery] = React.useState('');
+  const filtered = filterSelectOptions(options, query);
+
+  return (
+    <Select
+      value={value}
+      onValueChange={(next) => {
+        onValueChange(next);
+        setQuery('');
+      }}
+      onOpenChange={(open) => {
+        if (!open) setQuery('');
+      }}
+      disabled={disabled}
+    >
+      <SelectTrigger id={id} className={className} aria-label={ariaLabel}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectSearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder={searchPlaceholder}
+        />
+        {filtered.length === 0 ? (
+          <p className="px-2 py-3 text-center text-[13px] text-[#8a94a3]">{emptyMessage}</p>
+        ) : (
+          filtered.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))
+        )}
+      </SelectContent>
+    </Select>
+  );
+}
+
 export {
   Select,
   SelectGroup,
@@ -156,4 +266,5 @@ export {
   SelectSeparator,
   SelectScrollUpButton,
   SelectScrollDownButton,
+  SearchableSelect,
 };

@@ -16,8 +16,12 @@ import { Q } from '@nozbe/watermelondb';
 import { checkProductExpiry } from '@/features/inventory/expiryGuard';
 import { toast } from 'sonner';
 import { usePrinter } from '@/features/pos/hooks/usePrinter';
+import { SearchableSelect } from '@/shared/components/ui/select';
 
 type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
+
+// Radix Select forbids empty-string item values; maps back to "no customer".
+const WALK_IN_CUSTOMER = '__walk_in__';
 
 interface Product {
   id: string;    // WatermelonDB UUID — used as productId for FEFO deduction
@@ -723,17 +727,17 @@ export default function KasirPage() {
           </div>
           <div className="px-4 lg:px-5 py-3 border-b border-[#e2e6ec] grid gap-1">
             <label htmlFor="pos-customer" className="text-xs font-medium text-[#5a6675]">Pelanggan</label>
-            <select
+            <SearchableSelect
               id="pos-customer"
-              value={customerId}
-              onChange={(e) => changeCustomer(e.target.value)}
-              className="min-h-[38px] px-2.5 text-sm border border-[#cbd2dc] rounded-[8px] bg-white focus:outline-none focus:border-[#0f6d5f]"
-            >
-              <option value="">Umum (tanpa pelanggan)</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
+              value={customerId || WALK_IN_CUSTOMER}
+              onValueChange={(value) => changeCustomer(value === WALK_IN_CUSTOMER ? '' : value)}
+              searchPlaceholder="Cari nama pelanggan…"
+              emptyMessage="Pelanggan tidak ditemukan."
+              options={[
+                { value: WALK_IN_CUSTOMER, label: 'Umum (tanpa pelanggan)' },
+                ...customers.map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
             {selectedGroup && (
               <p className="m-0 text-[11px] text-[#5a6675]">
                 Level harga {selectedGroup.priceLevel} · {selectedGroup.name}

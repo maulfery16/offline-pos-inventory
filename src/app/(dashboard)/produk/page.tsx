@@ -17,7 +17,7 @@ import { apiFetch } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { useAuthPayload } from '@/core/auth/useAuthPayload';
 import { cn } from '@/shared/utils/index';
-import { ITEM_TYPE_LABELS, type ItemType } from '@/shared/constants/itemType';
+import { ITEM_TYPE_LABELS, ITEM_TYPE_OPTIONS, type ItemType } from '@/shared/constants/itemType';
 import { PRICE_SCHEME_LABELS, type PriceScheme } from '@/shared/constants/priceScheme';
 import {
   Table,
@@ -33,6 +33,7 @@ import {
   SelectValue,
   SelectContent,
   SelectItem,
+  SearchableSelect,
 } from '@/shared/components/ui/select';
 interface Product {
   id: string;
@@ -48,12 +49,18 @@ interface Product {
   priceScheme?: string;
   deletedAt: string | null;
 }
-interface FetchParams {
-  page: number;
-  search: string;
-  status: 'active' | 'inactive' | 'all';
-  sortField: 'name' | 'sku' | 'defaultPrice';
-  sortDir: 'asc' | 'desc';
+const ALL = '__all__';
+
+/** Filter dropdown options; empty list on failure so the page still renders. */
+async function loadOptions<T>(url: string): Promise<T[]> {
+  try {
+    const res = await apiFetch(url);
+    if (!res.ok) return [];
+    const json = (await res.json()) as { data?: T[] };
+    return json.data ?? [];
+  } catch {
+    return [];
+  }
 }
 export default function ProdukPage() {
   const auth = useAuthPayload();
@@ -63,15 +70,24 @@ export default function ProdukPage() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active');
+  const [itemType, setItemType] = useState('');
+  const [unitId, setUnitId] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [brandId, setBrandId] = useState('');
+  const [filterOptions, setFilterOptions] = useState<{
+    units: { id: string; code: string; name: string | null }[];
+    categories: { id: string; name: string }[];
+    brands: { id: string; name: string }[];
+  }>({ units: [], categories: [], brands: [] });
   const [sortField, setSortField] = useState<'name' | 'sku' | 'defaultPrice'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<10 | 25 | 50>(25);
   const [pagination, setPagination] = useState<{
     total: number;
     totalPages: number;
     limit: number;
-  }>({ total: 0, totalPages: 1, limit: 20 });
-  const PAGE_SIZE = 20;
+  }>({ total: 0, totalPages: 1, limit: 25 });
   const [csvImporting, setCsvImporting] = useState(false);
   const csvInputRef = useRef<HTMLInputElement>(null);
   const [importErrors, setImportErrors] = useState<
@@ -86,28 +102,47 @@ export default function ProdukPage() {
   }, [search]);
   useEffect(() => {
     setPage(1);
-  }, [sortField, sortDir, statusFilter]);
-  const fetchProducts = useCallback(async (params: FetchParams) => {
+  }, [sortField, sortDir, statusFilter, itemType, unitId, categoryId, brandId]);
+  // Filter dropdown choices — loaded once; failures leave the filters empty.
+  useEffect(() => {
+    void Promise.all([
+      loadOptions<{ id: string; code: string; name: string | null }>('/api/units'),
+      loadOptions<{ id: string; name: string }>('/api/categories'),
+      loadOptions<{ id: string; name: string }>('/api/brands'),
+    ]).then(([units, categories, brands]) => setFilterOptions({ units, categories, brands }));
+  }, []);
+  const fetchProducts = useCallback(async (pageToFetch: number = page) => {
     setLoading(true);
     try {
-      const url = `/api/products?page=${params.page}&limit=${PAGE_SIZE}&status=${params.status}&search=${encodeURIComponent(params.search)}&sort=${params.sortField}&order=${params.sortDir}`;
-      const res = await apiFetch(url);
+      const qs = new URLSearchParams({
+        page: String(pageToFetch),
+        limit: String(pageSize),
+        status: statusFilter,
+        search: debouncedSearch,
+        sort: sortField,
+        order: sortDir,
+      });
+      if (itemType) qs.set('itemType', itemType);
+      if (unitId) qs.set('unitId', unitId);
+      if (categoryId) qs.set('categoryId', categoryId);
+      if (brandId) qs.set('brandId', brandId);
+      const res = await apiFetch(`/api/products?${qs.toString()}`);
       if (!res.ok) throw new Error('Gagal memuat produk');
       const json = (await res.json()) as {
         data: Product[];
         pagination: { total: number; totalPages: number; limit: number };
       };
       setProducts(json.data ?? []);
-      setPagination(json.pagination ?? { total: 0, totalPages: 1, limit: PAGE_SIZE });
+      setPagination(json.pagination ?? { total: 0, totalPages: 1, limit: pageSize });
     } catch {
       toast.error('Gagal memuat daftar produk');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, pageSize, debouncedSearch, statusFilter, sortField, sortDir, itemType, unitId, categoryId, brandId]);
   useEffect(() => {
-    void fetchProducts({ page, search: debouncedSearch, status: statusFilter, sortField, sortDir });
-  }, [fetchProducts, page, debouncedSearch, statusFilter, sortField, sortDir]);
+    void fetchProducts();
+  }, [fetchProducts]);
   const handleSort = (field: 'name' | 'sku' | 'defaultPrice') => {
     if (field === sortField) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
@@ -131,9 +166,6 @@ export default function ProdukPage() {
   const openEdit = (product: Product) => {
     router.push(`/produk/${product.id}/edit`);
   };
-  const refresh = useCallback(() => {
-    void fetchProducts({ page, search: debouncedSearch, status: statusFilter, sortField, sortDir });
-  }, [fetchProducts, page, debouncedSearch, statusFilter, sortField, sortDir]);
 
   const handleDeactivate = async (product: Product) => {
     try {
@@ -143,7 +175,7 @@ export default function ProdukPage() {
         throw new Error((err as { error?: string }).error ?? 'Gagal menonaktifkan produk');
       }
       toast.success(`Produk "${product.name}" dinonaktifkan`);
-      refresh();
+      void fetchProducts();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Terjadi kesalahan');
     }
@@ -156,7 +188,7 @@ export default function ProdukPage() {
         throw new Error((err as { error?: string }).error ?? 'Gagal mengaktifkan produk');
       }
       toast.success(`Produk "${product.name}" diaktifkan kembali`);
-      refresh();
+      void fetchProducts();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Terjadi kesalahan');
     }
@@ -184,13 +216,7 @@ export default function ProdukPage() {
         `Import selesai: ${json.created ?? 0} produk baru, ${json.updated ?? 0} diperbarui, ${json.skipped ?? 0} dilewati`,
       );
       setImportErrors(json.errors ?? []);
-      void fetchProducts({
-        page: 1,
-        search: debouncedSearch,
-        status: statusFilter,
-        sortField,
-        sortDir,
-      });
+      void fetchProducts(1);
       setPage(1);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Import gagal');
@@ -200,6 +226,8 @@ export default function ProdukPage() {
     }
   }
   const isActive = (p: Product) => p.deletedAt === null;
+  const startRow = pagination.total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const endRow = Math.min(page * pageSize, pagination.total);
   if (!auth) return null;
   return (
     <div className="grid gap-6">
@@ -309,6 +337,77 @@ export default function ProdukPage() {
               <SelectItem value="all">Semua</SelectItem>
             </SelectContent>
           </Select>
+          <span className="text-[12px] text-[#5a6675]">Tampilkan</span>
+          <Select
+            value={String(pageSize)}
+            onValueChange={(value) => {
+              setPageSize(Number(value) as 10 | 25 | 50);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger
+              className="h-9 min-h-0 w-20 text-[13px]"
+              aria-label="Jumlah baris per halaman"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[10, 25, 50].map((n) => (
+                <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="text-[12px] text-[#5a6675]">baris</span>
+        </div>
+        {/* Facet filters */}
+        <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <SearchableSelect
+            value={itemType || ALL}
+            onValueChange={(value) => setItemType(value === ALL ? '' : value)}
+            ariaLabel="Filter tipe item"
+            searchPlaceholder="Cari tipe…"
+            options={[
+              { value: ALL, label: 'Semua tipe' },
+              ...ITEM_TYPE_OPTIONS.map((opt) => ({ value: opt.value as string, label: opt.label })),
+            ]}
+            className="h-9 min-h-0 text-[13px]"
+          />
+          <SearchableSelect
+            value={unitId || ALL}
+            onValueChange={(value) => setUnitId(value === ALL ? '' : value)}
+            ariaLabel="Filter satuan"
+            searchPlaceholder="Cari satuan…"
+            options={[
+              { value: ALL, label: 'Semua satuan' },
+              ...filterOptions.units.map((u) => ({
+                value: u.id,
+                label: u.name ? `${u.code} · ${u.name}` : u.code,
+              })),
+            ]}
+            className="h-9 min-h-0 text-[13px]"
+          />
+          <SearchableSelect
+            value={categoryId || ALL}
+            onValueChange={(value) => setCategoryId(value === ALL ? '' : value)}
+            ariaLabel="Filter jenis"
+            searchPlaceholder="Cari jenis…"
+            options={[
+              { value: ALL, label: 'Semua jenis' },
+              ...filterOptions.categories.map((c) => ({ value: c.id, label: c.name })),
+            ]}
+            className="h-9 min-h-0 text-[13px]"
+          />
+          <SearchableSelect
+            value={brandId || ALL}
+            onValueChange={(value) => setBrandId(value === ALL ? '' : value)}
+            ariaLabel="Filter merek"
+            searchPlaceholder="Cari merek…"
+            options={[
+              { value: ALL, label: 'Semua merek' },
+              ...filterOptions.brands.map((b) => ({ value: b.id, label: b.name })),
+            ]}
+            className="h-9 min-h-0 text-[13px]"
+          />
         </div>
         {/* Table */}
         {loading ? (
@@ -318,8 +417,8 @@ export default function ProdukPage() {
           </div>
         ) : products.length === 0 ? (
           <p className="py-12 text-center text-[13px] text-[#8a94a3]">
-            {debouncedSearch
-              ? `Tidak ada produk untuk "${debouncedSearch}".`
+            {debouncedSearch || itemType || unitId || categoryId || brandId
+              ? `Tidak ada produk yang cocok dengan filter${debouncedSearch ? ` "${debouncedSearch}"` : ''}.`
               : statusFilter === 'inactive'
                 ? 'Tidak ada produk nonaktif.'
                 : 'Belum ada produk. Klik \u201cTambah Produk\u201d untuk mulai.'}
@@ -541,32 +640,31 @@ export default function ProdukPage() {
               })}
             </ul>
             {/* Pagination */}
-            {pagination.totalPages > 1 && (
-              <div className="mt-4 flex items-center justify-between gap-4 border-t border-[#e2e6ec] pt-4">
-                <span className="text-[12px] text-[#8a94a3] tabular-nums">
-                  {pagination.total} produk
-                </span>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#e2e6ec] pt-4">
+              <p className="text-[12px] text-[#8a94a3]">
+                Menampilkan <span className="tabular-nums">{startRow}–{endRow}</span> dari{' '}
+                <span className="tabular-nums">{pagination.total}</span> data
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page <= 1}
+                  className="rounded-[7px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  ← Sebelumnya
+                </button>
                 <span className="text-[12px] text-[#5a6675] tabular-nums">
-                  Halaman {page} dari {pagination.totalPages}
+                  {page} / {pagination.totalPages}
                 </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    disabled={page <= 1}
-                    className="flex items-center gap-1 rounded-[8px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    ← Sebelumnya
-                  </button>
-                  <button
-                    onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
-                    disabled={page >= pagination.totalPages}
-                    className="flex items-center gap-1 rounded-[8px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    Berikutnya →
-                  </button>
-                </div>
+                <button
+                  onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+                  disabled={page >= pagination.totalPages}
+                  className="rounded-[7px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Berikutnya →
+                </button>
               </div>
-            )}
+            </div>
           </>
         )}
       </div>

@@ -11,6 +11,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/shared/components/ui/table'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/shared/components/ui/select'
 import { useCustomers } from '@/features/customers/hooks/useCustomers'
 import type { CustomerRow, SortField } from '@/features/customers/types'
 
@@ -145,18 +152,25 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
         />
         <div className="flex items-center gap-2 text-[12px] text-[#5a6675]">
           <span>Tampilkan</span>
-          <select
-            value={pageSize}
-            onChange={e => {
-              setPageSize(Number(e.target.value) as 10 | 25 | 50)
+          <Select
+            value={String(pageSize)}
+            onValueChange={v => {
+              setPageSize(Number(v) as 10 | 25 | 50)
               setPage(1)
             }}
-            className="h-8 rounded-[7px] border border-[#e2e6ec] px-2 text-[12px] text-[#182230] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f]"
           >
-            <option value={10}>10</option>
-            <option value={25}>25</option>
-            <option value={50}>50</option>
-          </select>
+            <SelectTrigger
+              aria-label="Jumlah baris per halaman"
+              className="h-8 min-h-0 w-auto rounded-[7px] px-2 text-[12px]"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[10, 25, 50].map(n => (
+                <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <span>baris</span>
         </div>
       </div>

@@ -2,11 +2,7 @@
 import { Controller, Control, FieldErrors } from 'react-hook-form';
 import { Input } from '@/shared/components/ui/input';
 import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
+  SearchableSelect,
 } from '@/shared/components/ui/select';
 import { cn } from '@/shared/utils';
 import { ITEM_TYPE_OPTIONS } from '@/shared/constants/itemType';
@@ -113,48 +109,44 @@ export function TabDataUmum({ control, errors, categories, brands }: TabDataUmum
       {/* Jenis & Merek — 2 kolom */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="grid gap-1.5">
-          <label className="text-[12px] font-medium text-[#5a6675]">Jenis</label>
+          <label htmlFor="produk-jenis" className="text-[12px] font-medium text-[#5a6675]">Jenis</label>
           <Controller
             control={control}
             name="categoryId"
             render={({ field: f }) => (
-              <Select
-                value={f.value ?? undefined}
+              <SearchableSelect
+                id="produk-jenis"
+                value={f.value ?? NONE}
                 onValueChange={v => f.onChange(v === NONE ? null : v)}
-              >
-                <SelectTrigger aria-label="Jenis">
-                  <SelectValue placeholder="-- Pilih Jenis --" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE}>-- Pilih Jenis --</SelectItem>
-                  {categories.map(c => (
-                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                placeholder="-- Pilih Jenis --"
+                searchPlaceholder="Cari jenis…"
+                emptyMessage="Jenis tidak ditemukan."
+                options={[
+                  { value: NONE, label: '-- Pilih Jenis --' },
+                  ...categories.map(c => ({ value: c.id, label: c.name })),
+                ]}
+              />
             )}
           />
         </div>
         <div className="grid gap-1.5">
-          <label className="text-[12px] font-medium text-[#5a6675]">Merek</label>
+          <label htmlFor="produk-merek" className="text-[12px] font-medium text-[#5a6675]">Merek</label>
           <Controller
             control={control}
             name="brandId"
             render={({ field: f }) => (
-              <Select
-                value={f.value ?? undefined}
+              <SearchableSelect
+                id="produk-merek"
+                value={f.value ?? NONE}
                 onValueChange={v => f.onChange(v === NONE ? null : v)}
-              >
-                <SelectTrigger aria-label="Merek">
-                  <SelectValue placeholder="-- Pilih Merek --" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE}>-- Pilih Merek --</SelectItem>
-                  {brands.map(b => (
-                    <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                placeholder="-- Pilih Merek --"
+                searchPlaceholder="Cari merek…"
+                emptyMessage="Merek tidak ditemukan."
+                options={[
+                  { value: NONE, label: '-- Pilih Merek --' },
+                  ...brands.map(b => ({ value: b.id, label: b.name })),
+                ]}
+              />
             )}
           />
         </div>

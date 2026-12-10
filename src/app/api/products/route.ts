@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { productFormSchema } from '@/features/produk/schemas';
+import { ITEM_TYPE } from '@/shared/constants/itemType';
 // GET /api/products?search=&page=&limit=&sort=&order=
 export async function GET(request: NextRequest) {
   try {
@@ -32,9 +33,25 @@ export async function GET(request: NextRequest) {
         : statusParam === 'all'
           ? {}
           : { deletedAt: null };
+    // Facet filters — ignore malformed ids instead of failing the query
+    const uuid = (value: string | null) =>
+      value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+        ? value
+        : null;
+    const itemTypeFilter = searchParams.get('itemType');
+    const itemType = (Object.values(ITEM_TYPE) as string[]).includes(itemTypeFilter ?? '')
+      ? itemTypeFilter!
+      : null;
+    const unitId = uuid(searchParams.get('unitId'));
+    const categoryId = uuid(searchParams.get('categoryId'));
+    const brandId = uuid(searchParams.get('brandId'));
     const where = {
       tenantId,
       ...deletedFilter,
+      ...(itemType ? { itemType } : {}),
+      ...(unitId ? { unitId } : {}),
+      ...(categoryId ? { categoryId } : {}),
+      ...(brandId ? { brandId } : {}),
       ...(search
         ? {
             OR: [
