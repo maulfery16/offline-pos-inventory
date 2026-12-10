@@ -3,7 +3,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb/Schema'
 
 const schema = appSchema({
-  version: 5,
+  version: 7,
   tables: [
     tableSchema({
       name: 'products',
@@ -14,6 +14,14 @@ const schema = appSchema({
         { name: 'selling_price', type: 'number' },
         { name: 'reorder_point', type: 'number' },
         { name: 'deleted_at', type: 'number', isOptional: true },
+        // v6 — master-data-produk-revamp
+        { name: 'item_type', type: 'string' },
+        { name: 'note', type: 'string', isOptional: true },
+        { name: 'price_scheme', type: 'string' },
+        { name: 'base_price', type: 'number' },
+        { name: 'base_unit_id', type: 'string', isOptional: true },
+        // v7 — barcode satuan dasar untuk pemindaian di kasir
+        { name: 'base_barcode', type: 'string', isOptional: true },
       ],
     }),
     tableSchema({
@@ -53,6 +61,9 @@ const schema = appSchema({
         { name: 'product_name', type: 'string' },
         { name: 'quantity', type: 'number' },
         { name: 'selling_price', type: 'number' },
+        // v7 — satuan jual (opsional agar migrasi aman untuk baris lama)
+        { name: 'unit_id', type: 'string', isOptional: true },
+        { name: 'unit_factor', type: 'number', isOptional: true },
       ],
     }),
     tableSchema({
@@ -119,6 +130,30 @@ const schema = appSchema({
         { name: 'created_at',        type: 'number' },
         { name: 'updated_at',        type: 'number' },
         { name: 'deleted_at',        type: 'number', isOptional: true },
+      ],
+    }),
+    // v7 — konversi satuan & harga tier untuk kasir offline
+    tableSchema({
+      name: 'unit_conversions',
+      columns: [
+        { name: 'tenant_id',         type: 'string' },
+        { name: 'product_id',        type: 'string' },
+        { name: 'unit_id',           type: 'string' },
+        { name: 'conversion_factor', type: 'number' },
+        { name: 'barcode',           type: 'string', isOptional: true },
+        { name: 'unit_cost',         type: 'number' },
+      ],
+    }),
+    tableSchema({
+      name: 'price_tiers',
+      columns: [
+        { name: 'product_id',        type: 'string' },
+        { name: 'unit_id',           type: 'string' },
+        { name: 'price_scheme',      type: 'string' },
+        { name: 'qty_from',          type: 'number', isOptional: true },
+        { name: 'qty_to',            type: 'number', isOptional: true },
+        { name: 'customer_group_id', type: 'string', isOptional: true },
+        { name: 'price',             type: 'number' },
       ],
     }),
   ],

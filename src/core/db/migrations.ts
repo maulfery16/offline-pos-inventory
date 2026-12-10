@@ -96,6 +96,64 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+
+    // Migration version 5 → 6: kolom baru pada products (master-data-produk-revamp)
+    {
+      toVersion: 6,
+      steps: [
+        addColumns({
+          table: 'products',
+          columns: [
+            { name: 'item_type', type: 'string' },
+            { name: 'note', type: 'string', isOptional: true },
+            { name: 'price_scheme', type: 'string' },
+            { name: 'base_price', type: 'number' },
+            { name: 'base_unit_id', type: 'string', isOptional: true },
+          ],
+        }),
+      ],
+    },
+
+    // Migration version 6 → 7: satuan konversi + harga tier untuk kasir offline
+    {
+      toVersion: 7,
+      steps: [
+        createTable({
+          name: 'unit_conversions',
+          columns: [
+            { name: 'tenant_id',         type: 'string' },
+            { name: 'product_id',        type: 'string' },
+            { name: 'unit_id',           type: 'string' },
+            { name: 'conversion_factor', type: 'number' },
+            { name: 'barcode',           type: 'string', isOptional: true },
+            { name: 'unit_cost',         type: 'number' },
+          ],
+        }),
+        createTable({
+          name: 'price_tiers',
+          columns: [
+            { name: 'product_id',        type: 'string' },
+            { name: 'unit_id',           type: 'string' },
+            { name: 'price_scheme',      type: 'string' },
+            { name: 'qty_from',          type: 'number', isOptional: true },
+            { name: 'qty_to',            type: 'number', isOptional: true },
+            { name: 'customer_group_id', type: 'string', isOptional: true },
+            { name: 'price',             type: 'number' },
+          ],
+        }),
+        addColumns({
+          table: 'transaction_items',
+          columns: [
+            { name: 'unit_id', type: 'string', isOptional: true },
+            { name: 'unit_factor', type: 'number', isOptional: true },
+          ],
+        }),
+        addColumns({
+          table: 'products',
+          columns: [{ name: 'base_barcode', type: 'string', isOptional: true }],
+        }),
+      ],
+    },
   ],
 })
 

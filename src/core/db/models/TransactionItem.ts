@@ -17,6 +17,11 @@ export default class TransactionItem extends Model {
   @field('quantity') quantity!: number
   // @ts-ignore
   @field('selling_price') sellingPrice!: number
+  // v7 — satuan jual
+  // @ts-ignore
+  @field('unit_id') unitId!: string | null
+  // @ts-ignore
+  @field('unit_factor') unitFactor!: number | null
   // @ts-ignore
   @relation('transactions', 'transaction_id') transaction!: any
 }

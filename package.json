@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
+    "predev": "prisma generate",
     "build": "prisma generate && prisma migrate deploy && next build",
     "start": "next start",
     "lint": "next lint",
@@ -48,6 +49,7 @@
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.0",
     "uuid": "10.0.0",
+    "xlsx": "^0.18.5",
     "zod": "^3.23.0",
     "zustand": "4.5.4"
   },

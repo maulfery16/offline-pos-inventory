@@ -19,6 +19,19 @@ export default class Product extends Model {
   @field('reorder_point') reorderPoint!: number
   // @ts-ignore
   @date('deleted_at') deletedAt!: Date | null
+  // v6 — master-data-produk-revamp
+  // @ts-ignore
+  @field('item_type') itemType!: string
+  // @ts-ignore
+  @field('note') note!: string | null
+  // @ts-ignore
+  @field('price_scheme') priceScheme!: string
+  // @ts-ignore
+  @field('base_price') basePrice!: number
+  // @ts-ignore
+  @field('base_unit_id') baseUnitId!: string | null
+  // @ts-ignore
+  @field('base_barcode') baseBarcode!: string | null
   // @ts-ignore
   @children('inventory_batches') batches!: any
 }

@@ -5,6 +5,11 @@ import { Database, Q } from '@nozbe/watermelondb'
 import Product from './models/Product'
 import InventoryBatch from './models/InventoryBatch'
 import Transaction from './models/Transaction'
+import Unit from './models/Unit'
+import UnitConversion from './models/UnitConversion'
+import PriceTier from './models/PriceTier'
+import Customer from './models/Customer'
+import CustomerGroup from './models/CustomerGroup'
 import { DatabaseContext } from './DatabaseProvider'
 
 // ---------------------------------------------------------------------------
@@ -85,6 +90,52 @@ export function useInventoryBatches(productId?: string): {
   }, [db, productId])
 
   return { batches, isLoading }
+}
+
+// ---------------------------------------------------------------------------
+// usePosMasterData — units, konversi, harga tier, pelanggan (untuk kasir offline)
+// ---------------------------------------------------------------------------
+export function usePosMasterData(): {
+  units: Unit[]
+  unitConversions: UnitConversion[]
+  priceTiers: PriceTier[]
+  customers: Customer[]
+  customerGroups: CustomerGroup[]
+} {
+  const db = useDatabase()
+  const [units, setUnits] = useState<Unit[]>([])
+  const [unitConversions, setUnitConversions] = useState<UnitConversion[]>([])
+  const [priceTiers, setPriceTiers] = useState<PriceTier[]>([])
+  const [customers, setCustomers] = useState<Customer[]>([])
+  const [customerGroups, setCustomerGroups] = useState<CustomerGroup[]>([])
+
+  useEffect(() => {
+    if (!db) return
+
+    const subscriptions = [
+      db.collections
+        .get<Unit>('units')
+        .query(Q.where('deleted_at', Q.eq(null)))
+        .observe()
+        .subscribe(setUnits),
+      db.collections.get<UnitConversion>('unit_conversions').query().observe().subscribe(setUnitConversions),
+      db.collections.get<PriceTier>('price_tiers').query().observe().subscribe(setPriceTiers),
+      db.collections
+        .get<Customer>('customers')
+        .query(Q.where('deleted_at', Q.eq(null)))
+        .observe()
+        .subscribe(setCustomers),
+      db.collections
+        .get<CustomerGroup>('customer_groups')
+        .query(Q.where('deleted_at', Q.eq(null)))
+        .observe()
+        .subscribe(setCustomerGroups),
+    ]
+
+    return () => subscriptions.forEach((s) => s.unsubscribe())
+  }, [db])
+
+  return { units, unitConversions, priceTiers, customers, customerGroups }
 }
 
 // ---------------------------------------------------------------------------

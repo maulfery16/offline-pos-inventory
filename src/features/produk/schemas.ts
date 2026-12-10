@@ -1,0 +1,158 @@
+import { z } from 'zod';
+
+// Tab 1 — Data Umum
+export const productDataUmumSchema = z.object({
+  itemType: z.enum(['INV', 'ASM', 'NON-INV', 'SRV'], {
+    required_error: 'Tipe item wajib dipilih',
+    invalid_type_error: 'Tipe item tidak valid',
+  }),
+  sku: z.string().min(1, 'Kode item wajib diisi').max(50, 'Kode item maksimal 50 karakter'),
+  name: z.string().min(1, 'Nama item wajib diisi').max(200, 'Nama item maksimal 200 karakter'),
+  categoryId: z.string().uuid().optional().nullable(),
+  brandId: z.string().uuid().optional().nullable(),
+  rack: z.string().max(100, 'Nomor rak maksimal 100 karakter').optional().nullable(),
+  note: z.string().max(1000, 'Keterangan maksimal 1000 karakter').optional().nullable(),
+});
+
+// Tab 2 — Satuan: conversion row
+export const unitConversionRowSchema = z.object({
+  id: z.string().uuid().optional(), // existing record id for edit
+  unitId: z.string().uuid({ message: 'Satuan wajib dipilih' }),
+  conversionFactor: z.coerce
+    .number()
+    .int('Konversi harus bilangan bulat')
+    .min(2, 'Konversi minimal 2')
+    .max(10000, 'Konversi maksimal 10.000'),
+  barcode: z.string().max(64, 'Barcode maksimal 64 karakter').optional().nullable(),
+  unitCost: z.coerce
+    .number()
+    .min(0, 'Harga pokok tidak boleh negatif')
+    .max(999_999_999.99, 'Harga pokok terlalu besar'),
+});
+
+export type UnitConversionRow = z.infer<typeof unitConversionRowSchema>;
+
+// Tab 2 — Satuan
+export const productSatuanSchema = z.object({
+  baseUnitId: z.string().uuid({ message: 'Satuan dasar wajib dipilih' }),
+  baseCost: z.coerce
+    .number()
+    .min(0, 'Harga pokok tidak boleh negatif')
+    .max(999_999_999.99, 'Harga pokok terlalu besar'),
+  baseBarcode: z.string().max(64, 'Barcode maksimal 64 karakter').optional().nullable(),
+  conversions: z.array(unitConversionRowSchema).max(20, 'Maksimal 20 satuan konversi'),
+});
+
+// Tab 3 — Harga Jual: price tier row
+export const priceTierRowSchema = z.object({
+  id: z.string().uuid().optional(), // existing record id for edit
+  unitId: z.string().uuid({ message: 'Satuan wajib dipilih' }),
+  qtyFrom: z.coerce.number().int().min(1).optional().nullable(),
+  qtyTo: z.coerce.number().int().min(1).optional().nullable(),
+  customerGroupId: z.string().uuid().optional().nullable(),
+  price: z.coerce
+    .number()
+    .min(0.01, 'Harga jual minimal Rp 1')
+    .max(999_999_999.99, 'Harga jual terlalu besar'),
+});
+
+export type PriceTierRow = z.infer<typeof priceTierRowSchema>;
+
+// Tab 3 — Harga Jual
+export const productHargaJualSchema = z.object({
+  priceScheme: z.enum(['SINGLE', 'BY_QTY', 'BY_LEVEL', 'BY_UNIT'], {
+    required_error: 'Skema harga wajib dipilih',
+  }),
+  basePrice: z.coerce
+    .number()
+    .min(0.01, 'Harga jual minimal Rp 1')
+    .max(999_999_999.99, 'Harga jual terlalu besar'),
+  priceTiers: z.array(priceTierRowSchema),
+});
+
+// Merged form schema (all three tabs)
+export const productFormSchema = productDataUmumSchema
+  .merge(productSatuanSchema)
+  .merge(productHargaJualSchema)
+  .superRefine((data, ctx) => {
+    const issue = (path: (string | number)[], message: string) =>
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
+
+    // Satuan konversi tidak boleh sama dengan satuan dasar — blok submit
+    data.conversions.forEach((c, i) => {
+      if (c.unitId === data.baseUnitId) {
+        issue(['conversions', i, 'unitId'], 'Satuan tidak boleh sama dengan satuan dasar');
+      }
+    });
+
+    // Harga hanya berlaku untuk satuan yang benar-benar bisa dijual produk ini
+    const productUnitIds = new Set([data.baseUnitId, ...data.conversions.map((c) => c.unitId)]);
+    data.priceTiers.forEach((tier, i) => {
+      if (!productUnitIds.has(tier.unitId)) {
+        issue(['priceTiers', i, 'unitId'], 'Satuan harus satuan dasar atau satuan konversi produk');
+      }
+    });
+
+    if (data.priceScheme === 'BY_QTY') {
+      data.priceTiers.forEach((tier, i) => {
+        if (tier.qtyFrom == null) {
+          issue(['priceTiers', i, 'qtyFrom'], 'Jumlah dari wajib diisi');
+        } else if (tier.qtyTo != null && tier.qtyTo <= tier.qtyFrom) {
+          issue(['priceTiers', i, 'qtyTo'], 'Jumlah sampai harus lebih besar dari jumlah dari');
+        }
+      });
+
+      // Rentang per satuan tidak boleh tumpang tindih
+      const rangesByUnit = new Map<string, { index: number; from: number; to: number }[]>();
+      data.priceTiers.forEach((tier, index) => {
+        if (tier.qtyFrom == null) return;
+        const list = rangesByUnit.get(tier.unitId) ?? [];
+        list.push({ index, from: tier.qtyFrom, to: tier.qtyTo ?? Number.POSITIVE_INFINITY });
+        rangesByUnit.set(tier.unitId, list);
+      });
+      rangesByUnit.forEach((list) => {
+        const sorted = [...list].sort((a, b) => a.from - b.from);
+        for (let i = 1; i < sorted.length; i++) {
+          if (sorted[i].from <= sorted[i - 1].to) {
+            issue(
+              ['priceTiers', sorted[i].index, 'qtyFrom'],
+              'Rentang jumlah tumpang tindih dengan baris lain',
+            );
+          }
+        }
+      });
+    }
+
+    if (data.priceScheme === 'BY_LEVEL') {
+      const seen = new Set<string>();
+      data.priceTiers.forEach((tier, i) => {
+        if (!tier.customerGroupId) {
+          issue(['priceTiers', i, 'customerGroupId'], 'Level harga wajib dipilih');
+          return;
+        }
+        const key = `${tier.unitId}|${tier.customerGroupId}`;
+        if (seen.has(key)) {
+          issue(
+            ['priceTiers', i, 'customerGroupId'],
+            'Level ini sudah dipakai untuk satuan yang sama',
+          );
+        }
+        seen.add(key);
+      });
+    }
+
+    if (data.priceScheme === 'BY_UNIT') {
+      const seen = new Set<string>();
+      data.priceTiers.forEach((tier, i) => {
+        if (seen.has(tier.unitId)) {
+          issue(['priceTiers', i, 'unitId'], 'Satuan ini sudah punya harga');
+        }
+        seen.add(tier.unitId);
+      });
+    }
+  });
+
+export type ProductFormValues = z.infer<typeof productFormSchema>;
+
+// API request payload type (identical shape, exported for API routes)
+export type ProductUpsertPayload = ProductFormValues;

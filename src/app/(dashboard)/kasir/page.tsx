@@ -1,14 +1,15 @@
 'use client';
 
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { ScanBarcode, Sparkles, Wifi, WifiOff, Pause, Trash2, Check, Banknote, QrCode, CreditCard, Printer, AlertCircle, X, RefreshCw } from 'lucide-react';
 import { NumericFormat } from 'react-number-format';
 import { cn } from '@/shared/utils';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { decodeSessionToken, getSessionToken, getAuthHeaders, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
-import { useDatabase, useProducts, useInventoryBatches } from '@/core/db/hooks';
-import { useCartStore } from '@/features/pos/store';
+import { useDatabase, useProducts, useInventoryBatches, usePosMasterData } from '@/core/db/hooks';
+import { useCartStore, cartKey, type CartItem } from '@/features/pos/store';
+import { resolveSellingPrice } from '@/features/pos/priceResolver';
 import { useSyncContext } from '@/core/sync/SyncContext';
 import { v4 as uuidv4 } from 'uuid';
 import { Q } from '@nozbe/watermelondb';
@@ -23,10 +24,20 @@ interface Product {
   sku: string;
   name: string;
   price: number;
+  basePrice: number;
+  priceScheme: string;
+  baseUnitId: string | null;
+  baseBarcode: string | null;
   batch: string;
   days: number;
   stock: number;
   blocked?: boolean;
+}
+
+interface SellUnit {
+  unitId: string;
+  unitCode: string;
+  unitFactor: number;
 }
 
 // CartSnapshot is used only for the receipt dialog display
@@ -34,6 +45,7 @@ interface CartSnapshot {
   sku: string;
   name: string;
   price: number;
+  unitCode: string;
   batch: string;
   days: number;
   stock: number;
@@ -63,7 +75,7 @@ export default function KasirPage() {
   const [isOnline, setIsOnline] = useState(true);
   // heldTransactions now from Zustand store (see storeHeldTransactions above)
   const [showVoidDialog, setShowVoidDialog] = useState(false);
-  const [voidTargetSku, setVoidTargetSku] = useState<string | null>(null);
+  const [voidTargetKey, setVoidTargetKey] = useState<string | null>(null);
   const [voidPin, setVoidPin] = useState('');
   const [voidError, setVoidError] = useState(false);
   const [isVoidVerifying, setIsVoidVerifying] = useState(false);
@@ -80,10 +92,72 @@ export default function KasirPage() {
 
   // WatermelonDB hooks (5.1)
   const db = useDatabase();
-  const { products: rawProducts } = useProducts(scanInput.length >= 2 ? scanInput : undefined);
+  const { products: rawProducts } = useProducts();
   const { batches: allBatches } = useInventoryBatches();
   const { isSyncing, triggerSync } = useSyncContext();
   const { isConnected: printerConnected, isSupported: printerSupported, connect: connectPrinter, print: printReceipt } = usePrinter();
+
+  // Master data satuan/harga/pelanggan untuk resolusi harga offline
+  const { units, unitConversions, priceTiers, customers, customerGroups } = usePosMasterData();
+  const [customerId, setCustomerId] = useState('');
+  const unitsById = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
+  const conversionsByProduct = useMemo(() => {
+    const map = new Map<string, typeof unitConversions>();
+    for (const c of unitConversions) {
+      const list = map.get(c.productId) ?? [];
+      list.push(c);
+      map.set(c.productId, list);
+    }
+    return map;
+  }, [unitConversions]);
+  const tiersByProduct = useMemo(() => {
+    const map = new Map<string, typeof priceTiers>();
+    for (const t of priceTiers) {
+      const list = map.get(t.productId) ?? [];
+      list.push(t);
+      map.set(t.productId, list);
+    }
+    return map;
+  }, [priceTiers]);
+  const selectedCustomer = customers.find((c) => c.id === customerId) ?? null;
+  const customerGroupId = selectedCustomer?.customerGroupId || null;
+  const selectedGroup = customerGroups.find((g) => g.id === customerGroupId) ?? null;
+
+  const unitOptionsFor = useCallback(
+    (productId: string, baseUnitId: string | null): SellUnit[] => {
+      if (!baseUnitId) return [{ unitId: '', unitCode: '', unitFactor: 1 }];
+      const base = unitsById.get(baseUnitId);
+      const options: SellUnit[] = [
+        { unitId: baseUnitId, unitCode: base?.code ?? '', unitFactor: 1 },
+      ];
+      for (const c of conversionsByProduct.get(productId) ?? []) {
+        const unit = unitsById.get(c.unitId);
+        if (unit) {
+          options.push({ unitId: c.unitId, unitCode: unit.code, unitFactor: c.conversionFactor });
+        }
+      }
+      return options;
+    },
+    [unitsById, conversionsByProduct],
+  );
+
+  const priceFor = useCallback(
+    (
+      product: Pick<Product, 'id' | 'priceScheme' | 'basePrice'>,
+      unitId: string,
+      qty: number,
+      groupId: string | null = customerGroupId,
+    ) =>
+      resolveSellingPrice({
+        scheme: product.priceScheme,
+        basePrice: product.basePrice,
+        unitId,
+        quantity: qty,
+        customerGroupId: groupId,
+        tiers: tiersByProduct.get(product.id) ?? [],
+      }),
+    [tiersByProduct, customerGroupId],
+  );
 
   // Count today's transactions from WatermelonDB
   useEffect(() => {
@@ -112,11 +186,19 @@ export default function KasirPage() {
       const expT = b.expiryDate instanceof Date ? b.expiryDate.getTime() : Number(b.expiryDate);
       return expT < now;
     });
+    const basePrice = Number(p.basePrice ?? p.sellingPrice);
+    const priceScheme = p.priceScheme ?? 'SINGLE';
+    const baseUnitId = p.baseUnitId ?? null;
+    const displayUnitId = unitOptionsFor(p.id, baseUnitId)[0].unitId;
     return {
       id: p.id,
       sku: p.sku,
       name: p.name,
-      price: p.sellingPrice,
+      price: priceFor({ id: p.id, priceScheme, basePrice }, displayUnitId, 1),
+      basePrice,
+      priceScheme,
+      baseUnitId,
+      baseBarcode: p.baseBarcode ?? null,
       batch: nearestBatch?.batchNumber || '—',
       days: daysToExpiry,
       stock: Math.max(0, totalStock),
@@ -128,6 +210,8 @@ export default function KasirPage() {
   const cartItems = useCartStore(state => state.items);
   const storeAddItem = useCartStore(state => state.addItem);
   const storeUpdateQty = useCartStore(state => state.updateQty);
+  const storeUpdatePrice = useCartStore(state => state.updatePrice);
+  const storeSetUnit = useCartStore(state => state.setUnit);
   const storeRemoveItem = useCartStore(state => state.removeItem);
   const storeHoldTransaction = useCartStore(state => state.holdTransaction);
   const storeRestoreTransaction = useCartStore(state => state.restoreTransaction);
@@ -144,30 +228,50 @@ export default function KasirPage() {
   const total = storeSubtotal();
   const change = Math.max(0, cashReceived - total);
 
-  const addToCart = useCallback((product: Product) => {
+  const addToCart = useCallback((product: Product, unitId?: string) => {
     if (product.blocked) return;
     setScanError('');
+    const options = unitOptionsFor(product.id, product.baseUnitId);
+    const unit = options.find((u) => u.unitId === unitId) ?? options[0];
+    const key = cartKey(product.id, unit.unitId);
+    const existing = cartItems.find((i) => cartKey(i.productId, i.unitId) === key);
+    const nextQty = (existing?.quantity ?? 0) + 1;
     storeAddItem({
       productId: product.id,   // UUID for backend FEFO deduction
       name: product.name,
       sku: product.sku,
-      sellingPrice: product.price,
+      unitId: unit.unitId,
+      unitCode: unit.unitCode,
+      unitFactor: unit.unitFactor,
+      // Harga mengikuti skema untuk qty baris setelah penambahan (BY_QTY)
+      sellingPrice: priceFor(product, unit.unitId, nextQty),
       expiryStatus: product.days <= 0 ? 'blocked' : product.days <= 7 ? 'warning' : 'ok',
     });
     setTimeout(() => scanInputRef.current?.focus(), 0);
-  }, [storeAddItem]);
+  }, [cartItems, storeAddItem, unitOptionsFor, priceFor]);
 
-  const suggestions = scanInput.length >= 2
+  const scanCode = scanInput.trim();
+  const visibleProducts = scanInput.length >= 2
     ? products.filter((p) =>
         p.name.toLowerCase().includes(scanInput.toLowerCase()) ||
-        p.sku.includes(scanInput)
-      ).slice(0, 5)
-    : [];
+        p.sku.toLowerCase().includes(scanCode.toLowerCase()) ||
+        (p.baseBarcode ?? '') === scanCode
+      )
+    : products;
+  const suggestions = scanInput.length >= 2 ? visibleProducts.slice(0, 5) : [];
 
   const handleScanKeyDown = async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const exactMatch = products.find((p) => p.sku === scanInput.trim());
+      const bySku = products.find((p) => p.sku === scanCode);
+      const byBarcode = bySku ? undefined : products.find((p) => p.baseBarcode === scanCode);
+      // Barcode satuan konversi (mis. DUS) → tambah dengan satuan tersebut
+      const conversion = bySku || byBarcode
+        ? undefined
+        : unitConversions.find((c) => c.barcode === scanCode);
+      const exactMatch = bySku ?? byBarcode ?? (
+        conversion ? products.find((p) => p.id === conversion.productId) : undefined
+      );
       if (exactMatch) {
         // Req 6.1–6.5: check expiry before adding to cart (WatermelonDB only, no network)
         if (db) {
@@ -181,7 +285,7 @@ export default function KasirPage() {
             toast.warning(result.message);
           }
         }
-        addToCart(exactMatch);
+        addToCart(exactMatch, conversion?.unitId);
         setScanInput('');
         setScanError('');
       } else if (scanInput.trim().length > 0) {
@@ -194,26 +298,58 @@ export default function KasirPage() {
     }
   };
 
-  const updateQty = useCallback((sku: string, delta: number) => {
-    const existing = cartItems.find(i => i.sku === sku);
-    if (existing) {
-      const newQty = existing.quantity + delta;
-      storeUpdateQty(existing.productId, Math.max(0, newQty));
+  const setLineQty = useCallback((key: string, qty: number) => {
+    const item = cartItems.find((i) => cartKey(i.productId, i.unitId) === key);
+    if (!item) return;
+    storeUpdateQty(key, qty);
+    if (qty <= 0) return;
+    const product = products.find((p) => p.id === item.productId);
+    if (product) storeUpdatePrice(key, priceFor(product, item.unitId, qty));
+  }, [cartItems, products, storeUpdateQty, storeUpdatePrice, priceFor]);
+
+  const updateQty = useCallback((key: string, delta: number) => {
+    const item = cartItems.find((i) => cartKey(i.productId, i.unitId) === key);
+    if (item) setLineQty(key, Math.max(0, item.quantity + delta));
+  }, [cartItems, setLineQty]);
+
+  const changeLineUnit = useCallback((item: CartItem, unitId: string) => {
+    if (item.unitId === unitId) return;
+    const product = products.find((p) => p.id === item.productId);
+    const unit = product
+      ? unitOptionsFor(item.productId, product.baseUnitId).find((u) => u.unitId === unitId)
+      : undefined;
+    if (!product || !unit) return;
+    const oldKey = cartKey(item.productId, item.unitId);
+    const targetKey = cartKey(item.productId, unit.unitId);
+    const existingTarget = cartItems.find((i) => cartKey(i.productId, i.unitId) === targetKey);
+    const mergedQty = existingTarget ? existingTarget.quantity + item.quantity : item.quantity;
+    storeSetUnit(oldKey, unit);
+    storeUpdatePrice(targetKey, priceFor(product, unit.unitId, mergedQty));
+  }, [products, cartItems, unitOptionsFor, storeSetUnit, storeUpdatePrice, priceFor]);
+
+  const changeCustomer = useCallback((id: string) => {
+    setCustomerId(id);
+    const groupId = customers.find((c) => c.id === id)?.customerGroupId || null;
+    for (const item of cartItems) {
+      const product = products.find((p) => p.id === item.productId);
+      if (!product) continue;
+      storeUpdatePrice(
+        cartKey(item.productId, item.unitId),
+        priceFor(product, item.unitId, item.quantity, groupId),
+      );
     }
-  }, [cartItems, storeUpdateQty]);
+  }, [customers, cartItems, products, storeUpdatePrice, priceFor]);
 
-
-
-  const removeFromCart = useCallback((sku: string) => {
-    storeRemoveItem(sku);
+  const removeFromCart = useCallback((key: string) => {
+    storeRemoveItem(key);
     setShowVoidDialog(false);
-    setVoidTargetSku(null);
+    setVoidTargetKey(null);
     setVoidPin('');
     setVoidError(false);
   }, [storeRemoveItem]);
 
-  const handleVoidRequest = (sku: string) => {
-    setVoidTargetSku(sku);
+  const handleVoidRequest = (key: string) => {
+    setVoidTargetKey(key);
     setShowVoidDialog(true);
   };
 
@@ -236,7 +372,7 @@ export default function KasirPage() {
         body: JSON.stringify({ userId: session.userId, pin: voidPin }),
       });
       if (res.ok) {
-        removeFromCart(voidTargetSku!);
+        removeFromCart(voidTargetKey!);
         setVoidPin('');
       } else {
         setVoidError(true);
@@ -300,6 +436,8 @@ export default function KasirPage() {
               ti.productName = item.name;
               ti.quantity = item.quantity;
               ti.sellingPrice = item.sellingPrice;
+              ti.unitId = item.unitId || null;
+              ti.unitFactor = item.unitFactor;
             });
           }
         });
@@ -321,6 +459,7 @@ export default function KasirPage() {
       items: cartItems.map(i => ({
         name: i.name,
         quantity: i.quantity,
+        unitCode: i.unitCode,
         sellingPrice: i.sellingPrice,
       })),
       subtotal: total,
@@ -334,12 +473,13 @@ export default function KasirPage() {
 
     // P1-D: snapshot cart before clearing
     setCartSnapshot([...cartItems.map(i => ({
-      sku: i.sku, name: i.name, price: i.sellingPrice, batch: '—', days: 0, stock: 0, qty: i.quantity
+      sku: i.sku, name: i.name, price: i.sellingPrice, unitCode: i.unitCode, batch: '—', days: 0, stock: 0, qty: i.quantity
     }))]);
     // P2-A: record sync state
     setLastTransaction({ total, method: paymentMethod, cash: actualCash, change: paymentMethod === 'Tunai' ? change : 0, syncedOnline: isOnline, ref: txRef, receiptNumber });
     setShowReceiptDialog(true);
     storeClearCart();
+    setCustomerId('');
     setCashReceived(0);
   }, [cartItems, paymentMethod, cashReceived, total, change, isOnline, db, triggerSync, storeClearCart]);
 
@@ -533,7 +673,7 @@ export default function KasirPage() {
           <div>
             <h3 className="m-0 mb-3 text-xs uppercase tracking-wider text-[#5a6675]">Produk cepat</h3>
             <ul className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 list-none m-0 p-0">
-              {products.map((product) => (
+              {visibleProducts.map((product) => (
                 <li key={product.sku}>
                   <button
                     type="button"
@@ -577,9 +717,28 @@ export default function KasirPage() {
           <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
             <h2 className="m-0 text-[15px] font-semibold">
               {/* D-B: tabular-nums on cart item count */}
-              Keranjang · <span className="tabular-nums">{cart.reduce((sum, item) => sum + item.quantity, 0)}</span> item
+              Keranjang · <span className="tabular-nums">{cart.length}</span> baris
             </h2>
             <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">FEFO otomatis</span>
+          </div>
+          <div className="px-4 lg:px-5 py-3 border-b border-[#e2e6ec] grid gap-1">
+            <label htmlFor="pos-customer" className="text-xs font-medium text-[#5a6675]">Pelanggan</label>
+            <select
+              id="pos-customer"
+              value={customerId}
+              onChange={(e) => changeCustomer(e.target.value)}
+              className="min-h-[38px] px-2.5 text-sm border border-[#cbd2dc] rounded-[8px] bg-white focus:outline-none focus:border-[#0f6d5f]"
+            >
+              <option value="">Umum (tanpa pelanggan)</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            {selectedGroup && (
+              <p className="m-0 text-[11px] text-[#5a6675]">
+                Level harga {selectedGroup.priceLevel} · {selectedGroup.name}
+              </p>
+            )}
           </div>
           <div className="p-4 lg:p-5 pb-3">
             {cart.length === 0 ? (
@@ -588,19 +747,27 @@ export default function KasirPage() {
               </p>
             ) : (
               <ul className="grid gap-2 list-none m-0 p-0 max-h-[300px] overflow-y-auto">
-                {cart.map((item) => (
-                  <li key={item.sku} className="grid grid-cols-[1fr_auto] gap-2 p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
+                {cart.map((item) => {
+                  const key = cartKey(item.productId, item.unitId);
+                  const product = products.find((p) => p.id === item.productId);
+                  const unitOptions = product
+                    ? unitOptionsFor(item.productId, product.baseUnitId)
+                    : [];
+                  return (
+                  <li key={key} className="grid grid-cols-[1fr_auto] gap-2 p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
                     <div>
                       {/* D-C: text-sm for cart item name */}
                       <p className="m-0 text-sm font-semibold">{item.name}</p>
-                      <p className="m-0 mt-0.5 text-xs text-[#5a6675]">FEFO</p>
+                      <p className="m-0 mt-0.5 text-xs text-[#5a6675]">
+                        FEFO{item.unitCode ? ` · ${item.unitCode}` : ''} · @ {formatIDR(item.sellingPrice)}
+                      </p>
                     </div>
                     <p className="m-0 text-sm tabular-nums whitespace-nowrap">{formatIDR(item.sellingPrice * item.quantity)}</p>
                     <div className="col-span-2 flex items-center flex-wrap gap-2">
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => updateQty(item.sku, -1)}
+                          onClick={() => updateQty(key, -1)}
                           aria-label={`Kurangi jumlah ${item.name}`}
                           className="w-8 h-8 grid place-items-center border border-[#cbd2dc] rounded-[6px] bg-white cursor-pointer hover:border-[#0f6d5f] transition-colors"
                         >
@@ -617,14 +784,14 @@ export default function KasirPage() {
                           onFocus={(e) => e.target.select()}
                           onBlur={(e) => {
                             const v = parseInt(e.target.value, 10);
-                            storeUpdateQty(item.productId, v > 0 ? v : 1);
+                            setLineQty(key, v > 0 ? v : 1);
                             setTimeout(() => scanInputRef.current?.focus(), 0);
                           }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               e.preventDefault();
                               const v = parseInt((e.target as HTMLInputElement).value, 10);
-                              storeUpdateQty(item.productId, v > 0 ? v : 1);
+                              setLineQty(key, v > 0 ? v : 1);
                               setTimeout(() => scanInputRef.current?.focus(), 0);
                             }
                             if (e.key === 'Escape') {
@@ -638,23 +805,38 @@ export default function KasirPage() {
 
                         <button
                           type="button"
-                          onClick={() => updateQty(item.sku, 1)}
+                          onClick={() => updateQty(key, 1)}
                           aria-label={`Tambah jumlah ${item.name}`}
                           className="w-8 h-8 grid place-items-center border border-[#cbd2dc] rounded-[6px] bg-white cursor-pointer hover:border-[#0f6d5f] transition-colors"
                         >
                           +
                         </button>
                       </div>
+                      {unitOptions.length > 1 && (
+                        <select
+                          value={item.unitId}
+                          onChange={(e) => changeLineUnit(item, e.target.value)}
+                          aria-label={`Satuan ${item.name}`}
+                          className="h-8 px-2 text-xs border border-[#cbd2dc] rounded-[6px] bg-white focus:outline-none focus:border-[#0f6d5f]"
+                        >
+                          {unitOptions.map((u) => (
+                            <option key={u.unitId || 'base'} value={u.unitId}>
+                              {u.unitCode || 'Satuan'}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       <button
                         type="button"
-                        onClick={() => handleVoidRequest(item.sku)}
+                        onClick={() => handleVoidRequest(key)}
                         className="ml-auto px-2 py-1 text-xs font-medium text-[#a52b22] hover:bg-[#fbe8e5] rounded-[6px] cursor-pointer"
                       >
                         Hapus
                       </button>
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -911,9 +1093,9 @@ export default function KasirPage() {
               {/* P1-D: itemized cart snapshot */}
               {cartSnapshot.length > 0 && (
                 <ul className="max-h-[180px] overflow-y-auto border border-[#e2e6ec] rounded-[10px] divide-y divide-[#e2e6ec] list-none m-0 p-0">
-                  {cartSnapshot.map(item => (
-                    <li key={item.sku} className="flex justify-between gap-3 px-3 py-2 text-sm">
-                      <span>{item.name} ×{item.qty}</span>
+                  {cartSnapshot.map((item, index) => (
+                    <li key={`${item.sku}-${index}`} className="flex justify-between gap-3 px-3 py-2 text-sm">
+                      <span>{item.name} ×{item.qty}{item.unitCode ? ` ${item.unitCode}` : ''}</span>
                       <span className="tabular-nums whitespace-nowrap" aria-label={`Harga: ${formatIDR(item.price * item.qty)}`}>
                         {formatIDR(item.price * item.qty)}
                       </span>

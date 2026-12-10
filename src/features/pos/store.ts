@@ -6,10 +6,17 @@ export interface CartItem {
   productId: string
   name: string
   sku: string
+  /** Satuan jual baris ini ('' jika produk belum punya satuan dasar) */
+  unitId: string
+  unitCode: string
+  /** Jumlah satuan dasar per satuan jual */
+  unitFactor: number
   quantity: number
   sellingPrice: number
   expiryStatus: string // 'ok' | 'warning' | 'blocked'
 }
+
+export const cartKey = (productId: string, unitId: string) => `${productId}|${unitId}`
 
 export interface HeldTransaction {
   id: string
@@ -29,9 +36,11 @@ interface CartState {
   change: () => number
   // actions
   addItem: (product: Omit<CartItem, 'quantity'>) => void
-  updateQty: (productId: string, qty: number) => void
-  removeItem: (productId: string) => void
-  voidItem: (productId: string) => void
+  updateQty: (key: string, qty: number) => void
+  updatePrice: (key: string, price: number) => void
+  setUnit: (key: string, unit: { unitId: string; unitCode: string; unitFactor: number }) => void
+  removeItem: (key: string) => void
+  voidItem: (key: string) => void
   holdTransaction: () => void
   restoreTransaction: (id: string) => void
   clearCart: () => void
@@ -39,6 +48,8 @@ interface CartState {
   setCashReceived: (amount: number) => void
 }
 /* eslint-enable no-unused-vars */
+
+const keyOf = (item: CartItem) => cartKey(item.productId, item.unitId)
 
 export const useCartStore = create<CartState>()((set, get) => ({
   items: [],
@@ -53,35 +64,61 @@ export const useCartStore = create<CartState>()((set, get) => ({
 
   addItem: (product) =>
     set((state) => {
-      const existing = state.items.find((i) => i.sku === product.sku)
+      const key = cartKey(product.productId, product.unitId)
+      const existing = state.items.find((i) => keyOf(i) === key)
       if (existing) {
         return {
           items: state.items.map((i) =>
-            i.sku === product.sku ? { ...i, quantity: i.quantity + 1 } : i
+            keyOf(i) === key
+              ? { ...i, quantity: i.quantity + 1, sellingPrice: product.sellingPrice }
+              : i
           ),
         }
       }
       return { items: [...state.items, { ...product, quantity: 1 }] }
     }),
 
-  updateQty: (productId, qty) =>
+  updateQty: (key, qty) =>
     set((state) => ({
       items:
         qty <= 0
-          ? state.items.filter((i) => i.productId !== productId)
-          : state.items.map((i) =>
-              i.productId === productId ? { ...i, quantity: qty } : i
+          ? state.items.filter((i) => keyOf(i) !== key)
+          : state.items.map((i) => (keyOf(i) === key ? { ...i, quantity: qty } : i)),
+    })),
+
+  updatePrice: (key, price) =>
+    set((state) => ({
+      items: state.items.map((i) => (keyOf(i) === key ? { ...i, sellingPrice: price } : i)),
+    })),
+
+  setUnit: (key, unit) =>
+    set((state) => {
+      const source = state.items.find((i) => keyOf(i) === key)
+      if (!source || source.unitId === unit.unitId) return state
+      const targetKey = cartKey(source.productId, unit.unitId)
+      const target = state.items.find((i) => keyOf(i) === targetKey)
+      if (target) {
+        return {
+          items: state.items
+            .filter((i) => keyOf(i) !== key)
+            .map((i) =>
+              keyOf(i) === targetKey ? { ...i, quantity: i.quantity + source.quantity } : i
             ),
+        }
+      }
+      return {
+        items: state.items.map((i) => (keyOf(i) === key ? { ...i, ...unit } : i)),
+      }
+    }),
+
+  removeItem: (key) =>
+    set((state) => ({
+      items: state.items.filter((i) => keyOf(i) !== key),
     })),
 
-  removeItem: (productId) =>
+  voidItem: (key) =>
     set((state) => ({
-      items: state.items.filter((i) => i.productId !== productId),
-    })),
-
-  voidItem: (productId) =>
-    set((state) => ({
-      items: state.items.filter((i) => i.productId !== productId),
+      items: state.items.filter((i) => keyOf(i) !== key),
     })),
 
   holdTransaction: () =>

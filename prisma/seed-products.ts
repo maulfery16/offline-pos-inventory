@@ -268,6 +268,10 @@ async function main() {
         defaultPrice: p.defaultPrice,
         reorderPoint: p.reorderPoint,
         unitId,
+        itemType: 'INV',
+        baseBarcode: p.barcode ?? null,
+        baseUnitId: unitId,
+        basePrice: p.defaultPrice,
       },
     });
 

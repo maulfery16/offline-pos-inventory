@@ -126,13 +126,13 @@ function runBackfill(
 /** Pool of tenant UUIDs (small pool so rows share tenants — more interesting) */
 const tenantPoolArb = fc
   .array(fc.uuid(), { minLength: 1, maxLength: 5 })
-  .map((arr) => [...new Set(arr)]) // deduplicate
+  .map((arr) => Array.from(new Set(arr))) // deduplicate
   .filter((arr) => arr.length >= 1);
 
 /** Pool of group UUIDs */
 const groupPoolArb = fc
   .array(fc.uuid(), { minLength: 0, maxLength: 8 })
-  .map((arr) => [...new Set(arr)]);
+  .map((arr) => Array.from(new Set(arr)));
 
 /** Build a CustomerGroup array from pools */
 const groupsArb = (

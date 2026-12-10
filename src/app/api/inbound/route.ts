@@ -90,11 +90,14 @@ export async function POST(request: NextRequest) {
         createdBatches.push(batch.id);
         totalHPP += qty * unitCost;
 
-        // Update product's default price if sellingPrice changed
-        if (Number(product.defaultPrice) !== sellingPrice) {
+        // Update product's selling price if changed — basePrice adalah sumber harga kasir
+        if (
+          Number(product.defaultPrice) !== sellingPrice ||
+          Number(product.basePrice) !== sellingPrice
+        ) {
           await prismaTx.product.update({
             where: { id: resolvedProductId },
-            data: { defaultPrice: sellingPrice },
+            data: { defaultPrice: sellingPrice, basePrice: sellingPrice },
           });
         }
       }

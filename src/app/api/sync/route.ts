@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import type { Prisma } from '@prisma/client';
+import { applyFefoDeduction } from '@/features/inventory/fefoDeduction';
 // ---------------------------------------------------------------------------
 // GET /api/sync?lastPulledAt={timestamp}
 // WatermelonDB sync pull — returns created/updated/deleted records
@@ -20,6 +21,17 @@ export async function GET(request: NextRequest) {
       ? new Date(Number(lastPulledAtParam))
       : new Date(0);
     const now = Date.now();
+    // Migration sync: tabel baru perlu isi penuh sebagai created; tabel lama cukup di-refill
+    const newTables = new Set(
+      (searchParams.get('newTables') ?? '').split(',').filter(Boolean),
+    );
+    const refillTables = new Set(
+      (searchParams.get('refillTables') ?? '').split(',').filter(Boolean),
+    );
+    const sinceUnitConversions = newTables.has('unit_conversions')
+      ? new Date(0)
+      : lastPulledAt;
+    const sincePriceTiers = newTables.has('price_tiers') ? new Date(0) : lastPulledAt;
     // Pull products for this tenant
     const products = await prisma.product.findMany({
       where: {
@@ -33,8 +45,14 @@ export async function GET(request: NextRequest) {
     const createdProducts = products.filter(
       (p) => !p.deletedAt && p.createdAt > lastPulledAt
     );
+    // Refill setelah migrasi kolom: kirim semua produk aktif sebagai updated
+    // (yang baru dibuat tetap created agar tidak dianggap update record tak dikenal)
+    const createdProductIds = new Set(createdProducts.map((p) => p.id));
     const updatedProducts = products.filter(
-      (p) => !p.deletedAt && p.updatedAt > lastPulledAt && p.createdAt <= lastPulledAt
+      (p) =>
+        !p.deletedAt &&
+        !createdProductIds.has(p.id) &&
+        (refillTables.has('products') || p.updatedAt > lastPulledAt),
     );
     const deletedProductIds = products
       .filter((p) => p.deletedAt !== null)
@@ -140,6 +158,54 @@ export async function GET(request: NextRequest) {
       .filter((g) => g.deletedAt !== null && g.deletedAt > lastPulledAt)
       .map((g) => g.id);
 
+    // Pull unit conversions (soft delete → tombstone) untuk harga satuan di kasir
+    const unitConversions = await prisma.unitConversion.findMany({
+      where: {
+        tenantId,
+        OR: [
+          { createdAt: { gt: sinceUnitConversions } },
+          { updatedAt: { gt: sinceUnitConversions } },
+          { deletedAt: { gt: sinceUnitConversions } },
+        ],
+      },
+    });
+    const createdUnitConversions = unitConversions.filter(
+      (c) => !c.deletedAt && c.createdAt > sinceUnitConversions,
+    );
+    const updatedUnitConversions = unitConversions.filter(
+      (c) =>
+        !c.deletedAt &&
+        c.updatedAt > sinceUnitConversions &&
+        c.createdAt <= sinceUnitConversions,
+    );
+    const deletedUnitConversionIds = unitConversions
+      .filter((c) => c.deletedAt !== null && c.deletedAt > sinceUnitConversions)
+      .map((c) => c.id);
+
+    // Pull price tiers (soft delete → tombstone)
+    const priceTiers = await prisma.priceTier.findMany({
+      where: {
+        product: { tenantId },
+        OR: [
+          { createdAt: { gt: sincePriceTiers } },
+          { updatedAt: { gt: sincePriceTiers } },
+          { deletedAt: { gt: sincePriceTiers } },
+        ],
+      },
+    });
+    const createdPriceTiers = priceTiers.filter(
+      (t) => !t.deletedAt && t.createdAt > sincePriceTiers,
+    );
+    const updatedPriceTiers = priceTiers.filter(
+      (t) =>
+        !t.deletedAt &&
+        t.updatedAt > sincePriceTiers &&
+        t.createdAt <= sincePriceTiers,
+    );
+    const deletedPriceTierIds = priceTiers
+      .filter((t) => t.deletedAt !== null && t.deletedAt > sincePriceTiers)
+      .map((t) => t.id);
+
     // WatermelonDB requires snake_case column names matching the local schema
     const mapProduct = (p: typeof products[number]) => ({
       id: p.id,
@@ -149,6 +215,12 @@ export async function GET(request: NextRequest) {
       selling_price: Number(p.defaultPrice),
       reorder_point: p.reorderPoint,
       deleted_at: p.deletedAt ? p.deletedAt.getTime() : null,
+      item_type: p.itemType ?? 'INV',
+      note: p.note ?? null,
+      price_scheme: p.priceScheme ?? 'SINGLE',
+      base_price: Number(p.basePrice ?? 0),
+      base_unit_id: p.baseUnitId ?? null,
+      base_barcode: p.baseBarcode ?? null,
     });
     const mapUnit = (u: typeof units[number]) => ({
       id: u.id,
@@ -201,6 +273,25 @@ export async function GET(request: NextRequest) {
       created_at: g.createdAt.getTime(),
       updated_at: g.updatedAt.getTime(),
       deleted_at: g.deletedAt ? g.deletedAt.getTime() : null,
+    });
+    const mapUnitConversion = (c: typeof unitConversions[number]) => ({
+      id: c.id,
+      tenant_id: c.tenantId,
+      product_id: c.productId,
+      unit_id: c.unitId,
+      conversion_factor: c.conversionFactor,
+      barcode: c.barcode ?? null,
+      unit_cost: Number(c.unitCost),
+    });
+    const mapPriceTier = (t: typeof priceTiers[number]) => ({
+      id: t.id,
+      product_id: t.productId,
+      unit_id: t.unitId,
+      price_scheme: t.priceScheme,
+      qty_from: t.qtyFrom ?? null,
+      qty_to: t.qtyTo ?? null,
+      customer_group_id: t.customerGroupId ?? null,
+      price: Number(t.price),
     });
 
     /** Feature: master-pelanggan, Task 6.1 */
@@ -276,6 +367,16 @@ export async function GET(request: NextRequest) {
           updated: updatedCustomerGroups.map(mapCustomerGroup),
           deleted: deletedCustomerGroupIds,
         },
+        unit_conversions: {
+          created: createdUnitConversions.map(mapUnitConversion),
+          updated: updatedUnitConversions.map(mapUnitConversion),
+          deleted: deletedUnitConversionIds,
+        },
+        price_tiers: {
+          created: createdPriceTiers.map(mapPriceTier),
+          updated: updatedPriceTiers.map(mapPriceTier),
+          deleted: deletedPriceTierIds,
+        },
         customers: {
           created: createdCustomers.map(mapCustomer),
           updated: updatedCustomers.map(mapCustomer),
@@ -313,6 +414,8 @@ interface WDBTransactionItemRecord {
   product_name?: string;
   quantity: number;
   selling_price: number;
+  unit_id?: string | null;
+  unit_factor?: number | null;
 }
 interface WDBUnitRecord {
   id: string;
@@ -376,25 +479,56 @@ export async function POST(request: NextRequest) {
         // transaction_items are pushed as a separate flat array keyed by transaction_id
         const txItems = rawItems.filter(i => i.transaction_id === tx.id);
         for (const item of txItems) {
-          // Resolve product UUID — accept either a UUID or a SKU string (defensive,
-          // matches the same pattern used in /api/inbound)
+          // Resolve the product — accept either a UUID or a SKU string (defensive,
+          // matches the same pattern used in /api/inbound). itemType drives FEFO.
           const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.product_id);
-          let resolvedProductId = item.product_id;
-          if (!isUuid) {
-            const product = await prismaTx.product.findFirst({
-              where: { sku: item.product_id, tenantId, deletedAt: null },
-              select: { id: true },
-            });
-            if (!product) {
-              throw new Error(`Product not found for SKU: ${item.product_id}`);
-            }
-            resolvedProductId = product.id;
+          const product = await prismaTx.product.findFirst({
+            where: isUuid
+              ? { id: item.product_id, tenantId, deletedAt: null }
+              : { sku: item.product_id, tenantId, deletedAt: null },
+            select: { id: true, itemType: true, baseUnitId: true },
+          });
+          if (!product) {
+            throw new Error(`Product not found: ${item.product_id}`);
           }
+          const resolvedProductId = product.id;
+
+          // Satuan jual divalidasi di server — faktor dari DB, bukan dari payload klien
+          let unitId: string | null = null;
+          let unitFactor = 1;
+          if (item.unit_id) {
+            if (item.unit_id === product.baseUnitId) {
+              unitId = item.unit_id;
+            } else {
+              const conversion = await prismaTx.unitConversion.findFirst({
+                where: {
+                  productId: resolvedProductId,
+                  unitId: item.unit_id,
+                  deletedAt: null,
+                },
+                select: { conversionFactor: true },
+              });
+              if (conversion) {
+                unitId = item.unit_id;
+                unitFactor = conversion.conversionFactor;
+              } else {
+                // Satuan tidak dikenal untuk produk ini → jangan simpan referensi palsu
+                console.warn(
+                  `[POST /api/sync] unit ${item.unit_id} bukan satuan jual produk ${resolvedProductId}`,
+                );
+              }
+            }
+          }
+          // Stok & FEFO selalu dalam satuan dasar
+          const baseQty = Number(item.quantity) * unitFactor;
+
           // Create transaction item
           const txItem = await prismaTx.transactionItem.create({
             data: {
               transactionId: tx.id,
               productId: resolvedProductId,
+              unitId,
+              unitFactor,
               quantity: Number(item.quantity),
               sellingPrice: Number(item.selling_price),
               discountAmount: 0,
@@ -421,39 +555,39 @@ export async function POST(request: NextRequest) {
               "receivedDate" ASC
             FOR UPDATE
           `;
-          let remaining = Number(item.quantity);
-          for (const batch of batches) {
-            if (remaining <= 0) break;
-            const available = Number(batch.currentQty);
-            const toDeduct = Math.min(available, remaining);
+          // SRV/NON-INV produce no deductions (see applyFefoDeduction)
+          const currentQtyById = new Map(batches.map(b => [b.id, Number(b.currentQty)]));
+          const deductions = applyFefoDeduction(
+            product,
+            baseQty,
+            batches.map(b => ({
+              id: b.id,
+              currentQty: Number(b.currentQty),
+              unitCost: parseFloat(b.unitCost),
+            })),
+          );
+          let applied = 0;
+          for (const d of deductions) {
             // Insert FEFO ledger entry
             await prismaTx.transactionItemBatch.create({
               data: {
                 transactionItemId: txItem.id,
-                inventoryBatchId: batch.id,
-                qtyDeducted: toDeduct,
-                costApplied: parseFloat(batch.unitCost),
+                inventoryBatchId: d.batchId,
+                qtyDeducted: d.qtyDeducted,
+                costApplied: d.costApplied,
               },
             });
-            const newQty = available - toDeduct;
-            // Update batch qty — allow negative (offline tolerance)
+            const newQty = (currentQtyById.get(d.batchId) ?? 0) - d.qtyDeducted;
             await prismaTx.$executeRaw`
               UPDATE inventory_batches
               SET "currentQty" = ${newQty},
-                  "hasAnomalyFlag" = CASE WHEN ${newQty} < 0 THEN true ELSE "hasAnomalyFlag" END,
                   "updatedAt" = NOW()
-              WHERE id = ${batch.id}::uuid
+              WHERE id = ${d.batchId}::uuid
             `;
-            if (newQty < 0) {
-              anomalies.push({
-                transactionId: tx.id,
-                productId: resolvedProductId,
-                shortfall: Math.abs(newQty),
-              });
-            }
-            remaining -= toDeduct;
+            applied += d.qtyDeducted;
           }
-          // If still remaining after all batches exhausted, create an anomaly entry
+          // If stock was insufficient, flag the shortfall for admin review
+          const remaining = baseQty - applied;
           if (remaining > 0) {
             anomalies.push({
               transactionId: tx.id,
