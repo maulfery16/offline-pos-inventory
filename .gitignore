@@ -61,3 +61,7 @@ next-env.d.ts
 .kiro/skills/
 # VS Code MCP config (machine-specific absolute paths)
 .vscode/mcp.json
+
+# Konfigurasi tool lokal per-mesin
+.mcp.json
+opencode.jsonc
