@@ -42,10 +42,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Kode satuan maksimal 50 karakter' }, { status: 400 });
     }
 
+    // Canonical form is UPPERCASE; the DB unique index is case-sensitive, so
+    // check duplicates case-insensitively ourselves.
+    const normalizedCode = code.trim().toUpperCase();
+    const duplicate = await prisma.unit.findFirst({
+      where: { tenantId, code: { equals: normalizedCode, mode: 'insensitive' } },
+    });
+    if (duplicate) {
+      return NextResponse.json(
+        { error: 'Kode satuan sudah digunakan dalam tenant ini' },
+        { status: 409 },
+      );
+    }
+
     const unit = await prisma.unit.create({
       data: {
         tenantId,
-        code: code.trim(),
+        code: normalizedCode,
         name: name?.trim() ?? null,
       },
     });

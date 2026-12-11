@@ -245,16 +245,16 @@ describe('Property 3 — Soft delete tidak muncul di query aktif', () => {
 // Feature: master-data-satuan, Property 4: Idempotency seed data
 
 const SEED_UNITS = [
-  { code: 'pcs',    name: 'Pieces / Satuan' },
-  { code: 'lusin',  name: 'Lusin (12 pcs)' },
-  { code: 'karton', name: 'Karton' },
-  { code: 'kg',     name: 'Kilogram' },
-  { code: 'gram',   name: 'Gram' },
-  { code: 'liter',  name: 'Liter' },
-  { code: 'ml',     name: 'Mililiter' },
-  { code: 'botol',  name: 'Botol' },
-  { code: 'pak',    name: 'Pak / Paket' },
-  { code: 'kodi',   name: 'Kodi (20 pcs)' },
+  { code: 'PCS',    name: 'Pieces / Satuan' },
+  { code: 'LUSIN',  name: 'Lusin (12 pcs)' },
+  { code: 'KARTON', name: 'Karton' },
+  { code: 'KG',     name: 'Kilogram' },
+  { code: 'GRAM',   name: 'Gram' },
+  { code: 'LITER',  name: 'Liter' },
+  { code: 'ML',     name: 'Mililiter' },
+  { code: 'BOTOL',  name: 'Botol' },
+  { code: 'PAK',    name: 'Pak / Paket' },
+  { code: 'KODI',   name: 'Kodi (20 pcs)' },
 ] as const;
 
 /** In-memory createSeedUnits that mirrors the skipDuplicates behaviour. */

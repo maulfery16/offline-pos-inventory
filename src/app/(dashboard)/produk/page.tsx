@@ -97,12 +97,12 @@ export default function ProdukPage() {
   const [sortField, setSortField] = useState<'name' | 'sku' | 'defaultPrice'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<10 | 25 | 50>(25);
+  const [pageSize, setPageSize] = useState<10 | 25 | 50>(10);
   const [pagination, setPagination] = useState<{
     total: number;
     totalPages: number;
     limit: number;
-  }>({ total: 0, totalPages: 1, limit: 25 });
+  }>({ total: 0, totalPages: 1, limit: 10 });
   const [csvImporting, setCsvImporting] = useState(false);
   const csvInputRef = useRef<HTMLInputElement>(null);
   const [importErrors, setImportErrors] = useState<

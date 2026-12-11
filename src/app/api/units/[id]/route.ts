@@ -33,7 +33,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         return NextResponse.json({ error: 'Kode satuan maksimal 20 karakter' }, { status: 400 });
       }
 
-      // Uniqueness check — exclude self
+      // Uniqueness check — exclude self, case-insensitive (canonical form is UPPERCASE)
       const duplicate = await prisma.unit.findFirst({
         where: {
           tenantId,
@@ -53,7 +53,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     const updated = await prisma.unit.update({
       where: { id },
       data: {
-        ...(code !== undefined ? { code: code.trim() } : {}),
+        ...(code !== undefined ? { code: code.trim().toUpperCase() } : {}),
         ...(name !== undefined ? { name: name?.trim() ?? null } : {}),
       },
     });

@@ -25,6 +25,7 @@ import {
   SelectItem,
 } from '@/shared/components/ui/select';
 import { ConversionTable } from './ConversionTable';
+import { QuickAddOption } from './QuickAddOption';
 import { cn } from '@/shared/utils';
 import type { ProductFormValues } from './schemas';
 
@@ -41,6 +42,8 @@ interface TabSatuanProps {
   setValue: UseFormSetValue<ProductFormValues>;
   clearErrors: UseFormClearErrors<ProductFormValues>;
   units: UnitOption[];
+  /** Satuan baru dari dialog tambah cepat — masukkan ke state parent. */
+  onUnitCreated: (unit: UnitOption) => void;
 }
 
 export function TabSatuan({
@@ -50,6 +53,7 @@ export function TabSatuan({
   setValue,
   clearErrors,
   units,
+  onUnitCreated,
 }: TabSatuanProps) {
   const { fields, append, remove } = useFieldArray({ control, name: 'conversions' });
   const [showConfirm, setShowConfirm] = useState(false);
@@ -82,22 +86,34 @@ export function TabSatuan({
         <label className="text-[12px] font-medium text-[#5a6675]">
           Satuan Dasar <span className="text-[#a52b22]">*</span>
         </label>
-        <Select value={baseUnitId || undefined} onValueChange={handleBaseUnitChange}>
-          <SelectTrigger
-            className={cn(errors.baseUnitId && 'border-[#a52b22]')}
-            aria-label="Satuan Dasar"
-          >
-            <SelectValue placeholder="-- Pilih Satuan Dasar --" />
-          </SelectTrigger>
-          <SelectContent>
-            {units.map((u) => (
-              <SelectItem key={u.id} value={u.id}>
-                {u.code}
-                {u.name ? ` (${u.name})` : ''}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <Select value={baseUnitId || undefined} onValueChange={handleBaseUnitChange}>
+              <SelectTrigger
+                className={cn(errors.baseUnitId && 'border-[#a52b22]')}
+                aria-label="Satuan Dasar"
+              >
+                <SelectValue placeholder="-- Pilih Satuan Dasar --" />
+              </SelectTrigger>
+              <SelectContent>
+                {units.map((u) => (
+                  <SelectItem key={u.id} value={u.id}>
+                    {u.code}
+                    {u.name ? ` (${u.name})` : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <QuickAddOption
+            kind="unit"
+            onCreated={(option) => {
+              const unit = { id: option.id, code: option.code ?? '', name: option.name };
+              onUnitCreated(unit);
+              handleBaseUnitChange(unit.id);
+            }}
+          />
+        </div>
         {errors.baseUnitId && (
           <p className="text-[11px] text-[#a52b22]">{errors.baseUnitId.message}</p>
         )}

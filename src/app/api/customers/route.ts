@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = request.nextUrl;
     const q = searchParams.get('q') ?? undefined;
+    const customerGroupId = searchParams.get('customerGroupId') ?? undefined;
 
     const rawPage = parseInt(searchParams.get('page') ?? '1', 10);
     const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
@@ -46,6 +47,7 @@ export async function GET(request: NextRequest) {
     const where = {
       tenantId,
       deletedAt: null,
+      ...(customerGroupId ? { customerGroupId } : {}),
       ...(q?.trim()
         ? {
             OR: [

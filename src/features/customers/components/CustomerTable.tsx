@@ -1,8 +1,9 @@
 'use client'
 /** Feature: master-pelanggan, Task 8.2 */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronUp, Loader2, Pencil, Trash2 } from 'lucide-react'
 import { cn } from '@/shared/utils/index'
+import { apiFetch } from '@/core/auth/client'
 import {
   Table,
   TableBody,
@@ -12,6 +13,7 @@ import {
   TableRow,
 } from '@/shared/components/ui/table'
 import {
+  SearchableSelect,
   Select,
   SelectContent,
   SelectItem,
@@ -32,6 +34,8 @@ interface CustomerTableProps {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+const ALL_GROUPS = '__all__'
+
 function formatDiscountType(type: 'PER_ITEM' | 'PER_FAKTUR' | null | undefined): string {
   if (!type) return '-'
   return type === 'PER_ITEM' ? 'Per Item' : 'Per Faktur'
@@ -80,9 +84,21 @@ function SortIcon({
 export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState<10 | 25 | 50>(25)
+  const [pageSize, setPageSize] = useState<10 | 25 | 50>(10)
+  const [customerGroupId, setCustomerGroupId] = useState('')
+  const [groups, setGroups] = useState<{ id: string; code: string; name: string }[]>([])
   const [sort, setSort] = useState<SortField>('code')
   const [order, setOrder] = useState<'asc' | 'desc'>('asc')
+
+  // Filter choices — loaded once; a failure leaves the group filter empty.
+  useEffect(() => {
+    void apiFetch('/api/customer-groups')
+      .then(res => (res.ok ? res.json() : { data: [] }))
+      .then((json: { data?: { id: string; code: string; name: string }[] }) =>
+        setGroups(json.data ?? []),
+      )
+      .catch(() => {})
+  }, [])
 
   const { data, total, totalPages, isLoading, isError } = useCustomers({
     q,
@@ -90,6 +106,7 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
     pageSize,
     sort,
     order,
+    customerGroupId,
   })
 
   // -------------------------------------------------------------------------
@@ -115,8 +132,11 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
 
   const handleResetFilter = () => {
     setQ('')
+    setCustomerGroupId('')
     setPage(1)
   }
+
+  const hasFilter = Boolean(q || customerGroupId)
 
   // -------------------------------------------------------------------------
   // Pagination display
@@ -138,8 +158,8 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
   // -------------------------------------------------------------------------
   return (
     <div className="grid gap-4">
-      {/* Search + PageSize controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Search + group filter */}
+      <div className="flex flex-wrap items-end gap-3">
         <input
           type="search"
           value={q}
@@ -150,29 +170,20 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
             'placeholder:text-[#8a94a3] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
           )}
         />
-        <div className="flex items-center gap-2 text-[12px] text-[#5a6675]">
-          <span>Tampilkan</span>
-          <Select
-            value={String(pageSize)}
-            onValueChange={v => {
-              setPageSize(Number(v) as 10 | 25 | 50)
-              setPage(1)
-            }}
-          >
-            <SelectTrigger
-              aria-label="Jumlah baris per halaman"
-              className="h-8 min-h-0 w-auto rounded-[7px] px-2 text-[12px]"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {[10, 25, 50].map(n => (
-                <SelectItem key={n} value={String(n)}>{n}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <span>baris</span>
-        </div>
+        <SearchableSelect
+          value={customerGroupId || ALL_GROUPS}
+          onValueChange={value => {
+            setCustomerGroupId(value === ALL_GROUPS ? '' : value)
+            setPage(1)
+          }}
+          ariaLabel="Filter grup pelanggan"
+          searchPlaceholder="Cari grup…"
+          options={[
+            { value: ALL_GROUPS, label: 'Semua grup' },
+            ...groups.map(g => ({ value: g.id, label: `${g.code} · ${g.name}` })),
+          ]}
+          className="h-9 min-h-0 w-52 rounded-[8px] text-[13px]"
+        />
       </div>
 
       {/* Loading */}
@@ -193,10 +204,10 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
       {/* Empty state */}
       {!isLoading && !isError && data.length === 0 && (
         <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
-          {q ? (
+          {hasFilter ? (
             <>
               <p className="text-[13px] text-[#8a94a3]">
-                Tidak ada pelanggan yang cocok dengan &ldquo;{q}&rdquo;.
+                Tidak ada pelanggan yang cocok dengan filter aktif.
               </p>
               <button
                 onClick={handleResetFilter}
@@ -341,24 +352,49 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
             <p className="text-[12px] text-[#8a94a3]">
               Menampilkan {startRow}–{endRow} dari {total} data
             </p>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setPage(p => Math.max(1, p - 1))}
-                disabled={page <= 1}
-                className="rounded-[7px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                ← Sebelumnya
-              </button>
-              <span className="text-[12px] text-[#5a6675]">
-                {page} / {totalPages}
-              </span>
-              <button
-                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                disabled={page >= totalPages}
-                className="rounded-[7px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                Berikutnya →
-              </button>
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              <div className="flex items-center gap-2 text-[12px] text-[#5a6675]">
+                <span>Baris</span>
+                <Select
+                  value={String(pageSize)}
+                  onValueChange={v => {
+                    setPageSize(Number(v) as 10 | 25 | 50)
+                    setPage(1)
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label="Jumlah baris per halaman"
+                    className="h-9 min-h-0 w-20 rounded-[7px] text-[13px]"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {[10, 25, 50].map(n => (
+                      <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <span className="hidden h-4 w-px bg-[#e2e6ec] sm:block" aria-hidden="true" />
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setPage(p => Math.max(1, p - 1))}
+                  disabled={page <= 1}
+                  className="rounded-[7px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  ← Sebelumnya
+                </button>
+                <span className="text-[12px] text-[#5a6675]">
+                  {page} / {totalPages}
+                </span>
+                <button
+                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                  disabled={page >= totalPages}
+                  className="rounded-[7px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Berikutnya →
+                </button>
+              </div>
             </div>
           </div>
         </>

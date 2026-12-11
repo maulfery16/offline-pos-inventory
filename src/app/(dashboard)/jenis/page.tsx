@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
@@ -60,13 +60,13 @@ function InlineReadRow({
 }) {
   return (
     <TableRow>
-      <TableCell className="text-[13px] font-medium text-[#182230] uppercase">
+      <TableCell className="px-3 py-2.5 text-[13px] font-medium text-[#182230] uppercase">
         {category.name}
       </TableCell>
-      <TableCell className="text-[13px] text-[#5a6675]">
+      <TableCell className="px-3 py-2.5 text-[13px] text-[#5a6675]">
         {category.note ?? '-'}
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell className="px-3 py-2.5 text-right">
         <div className="flex items-center justify-end gap-2">
           <button
             onClick={() => onEdit(category)}
@@ -131,7 +131,7 @@ function InlineEditRow({
   };
   return (
     <TableRow className="bg-[#f8fafb]">
-      <TableCell className="py-2">
+      <TableCell className="px-3 py-2">
         <div className="grid gap-1">
           <input
             ref={nameRef}
@@ -151,7 +151,7 @@ function InlineEditRow({
           )}
         </div>
       </TableCell>
-      <TableCell className="py-2">
+      <TableCell className="px-3 py-2">
         <input
           type="text"
           value={note}
@@ -164,7 +164,7 @@ function InlineEditRow({
           placeholder="Keterangan (opsional)"
         />
       </TableCell>
-      <TableCell className="text-right py-2">
+      <TableCell className="px-3 py-2 text-right">
         <div className="flex items-center justify-end gap-2">
           <button
             onClick={() => onSave(name, note)}
@@ -223,6 +223,16 @@ function InlineNewRow({
 export default function JenisPage() {
   const db = useDatabase();
   const { categories, isLoading } = useCategories();
+  const [search, setSearch] = useState('');
+  const filteredCategories = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return categories;
+    return categories.filter(
+      category =>
+        category.name.toLowerCase().includes(q) ||
+        (category.note ?? '').toLowerCase().includes(q),
+    );
+  }, [categories, search]);
   const [state, setState] = useState<InlineRowState>(IDLE);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
@@ -378,9 +388,9 @@ export default function JenisPage() {
   // -------------------------------------------------------------------------
   return (
     <div className="grid gap-6">
-      <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-5">
+      <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-4">
         {/* Header */}
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-[15px] font-semibold text-[#182230]">Master Data Jenis</h2>
             <p className="mt-0.5 text-[12px] text-[#5a6675]">
@@ -389,19 +399,49 @@ export default function JenisPage() {
           </div>
           <TambahButton />
         </div>
+        {/* Search */}
+        {!isLoading && categories.length > 0 && (
+          <div className="mb-3">
+            <input
+              type="search"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Cari nama atau keterangan…"
+              aria-label="Cari jenis"
+              className={cn(
+                'h-9 w-full max-w-xs rounded-[8px] border border-[#e2e6ec] px-3 text-[13px] text-[#182230]',
+                'placeholder:text-[#8a94a3] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
+              )}
+            />
+          </div>
+        )}
+
         {/* Loading */}
         {isLoading ? (
-          <div className="flex items-center justify-center py-12 text-[#5a6675]">
+          <div className="flex items-center justify-center py-10 text-[#5a6675]">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             Memuat…
           </div>
         ) : categories.length === 0 && !state.isAddingNew ? (
           /* Empty state */
-          <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
+          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
             <p className="text-[13px] text-[#8a94a3]">
               Belum ada jenis. Tambahkan jenis pertama.
             </p>
             <TambahButton />
+          </div>
+        ) : filteredCategories.length === 0 && !state.isAddingNew ? (
+          /* No match */
+          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+            <p className="text-[13px] text-[#8a94a3]">
+              Tidak ada jenis yang cocok dengan &ldquo;{search}&rdquo;.
+            </p>
+            <button
+              onClick={() => setSearch('')}
+              className="rounded-[8px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] transition-colors"
+            >
+              Reset Pencarian
+            </button>
           </div>
         ) : (
           <>
@@ -410,13 +450,13 @@ export default function JenisPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="text-[12px]">Jenis</TableHead>
-                    <TableHead className="text-[12px]">Keterangan</TableHead>
-                    <TableHead className="text-[12px]" />
+                    <TableHead className="h-10 px-3 text-[12px]">Jenis</TableHead>
+                    <TableHead className="h-10 px-3 text-[12px]">Keterangan</TableHead>
+                    <TableHead className="h-10 px-3 text-[12px]" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {categories.map(category => {
+                  {filteredCategories.map(category => {
                     if (state.editingId === category.id) {
                       return (
                         <InlineEditRow
@@ -455,11 +495,11 @@ export default function JenisPage() {
             </div>
 
             {/* Mobile card list */}
-            <ul className="sm:hidden -mx-5 divide-y divide-[#e2e6ec] list-none m-0 p-0 border-t border-[#e2e6ec]">
-              {categories.map(category => {
+            <ul className="sm:hidden -mx-4 divide-y divide-[#e2e6ec] list-none m-0 p-0 border-t border-[#e2e6ec]">
+              {filteredCategories.map(category => {
                 const isEditing = state.editingId === category.id;
                 return (
-                  <li key={category.id} className="px-5 py-4 grid gap-3">
+                  <li key={category.id} className="px-4 py-3 grid gap-2">
                     {isEditing ? (
                       /* Edit mode mobile */
                       <div className="grid gap-3">
@@ -536,7 +576,7 @@ export default function JenisPage() {
               })}
 
               {state.isAddingNew && (
-                <li className="px-5 py-4 bg-[#f8fafb]">
+                <li className="px-4 py-3 bg-[#f8fafb]">
                   <div className="grid gap-3">
                     <div className="grid gap-1">
                       <input

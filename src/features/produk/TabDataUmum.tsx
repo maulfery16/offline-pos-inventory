@@ -7,6 +7,7 @@ import {
 import { cn } from '@/shared/utils';
 import { ITEM_TYPE_OPTIONS } from '@/shared/constants/itemType';
 import type { ProductFormValues } from './schemas';
+import { QuickAddOption, type CreatedOption, type OptionKind } from './QuickAddOption';
 
 const ITEM_TYPES = ITEM_TYPE_OPTIONS;
 const NONE = '__none__';
@@ -21,9 +22,17 @@ interface TabDataUmumProps {
   errors: FieldErrors<ProductFormValues>;
   categories: Option[];
   brands: Option[];
+  /** Opsi baru ditambahkan ke state parent agar dropdown memuat data terbaru. */
+  onOptionCreated: (kind: OptionKind, option: CreatedOption) => void;
 }
 
-export function TabDataUmum({ control, errors, categories, brands }: TabDataUmumProps) {
+export function TabDataUmum({
+  control,
+  errors,
+  categories,
+  brands,
+  onOptionCreated,
+}: TabDataUmumProps) {
   return (
     <div className="grid gap-5">
       {/* Tipe Item */}
@@ -114,18 +123,29 @@ export function TabDataUmum({ control, errors, categories, brands }: TabDataUmum
             control={control}
             name="categoryId"
             render={({ field: f }) => (
-              <SearchableSelect
-                id="produk-jenis"
-                value={f.value ?? NONE}
-                onValueChange={v => f.onChange(v === NONE ? null : v)}
-                placeholder="-- Pilih Jenis --"
-                searchPlaceholder="Cari jenis…"
-                emptyMessage="Jenis tidak ditemukan."
-                options={[
-                  { value: NONE, label: '-- Pilih Jenis --' },
-                  ...categories.map(c => ({ value: c.id, label: c.name })),
-                ]}
-              />
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <SearchableSelect
+                    id="produk-jenis"
+                    value={f.value ?? NONE}
+                    onValueChange={v => f.onChange(v === NONE ? null : v)}
+                    placeholder="-- Pilih Jenis --"
+                    searchPlaceholder="Cari jenis…"
+                    emptyMessage="Jenis tidak ditemukan."
+                    options={[
+                      { value: NONE, label: '-- Pilih Jenis --' },
+                      ...categories.map(c => ({ value: c.id, label: c.name })),
+                    ]}
+                  />
+                </div>
+                <QuickAddOption
+                  kind="category"
+                  onCreated={option => {
+                    f.onChange(option.id);
+                    onOptionCreated('category', option);
+                  }}
+                />
+              </div>
             )}
           />
         </div>
@@ -135,18 +155,29 @@ export function TabDataUmum({ control, errors, categories, brands }: TabDataUmum
             control={control}
             name="brandId"
             render={({ field: f }) => (
-              <SearchableSelect
-                id="produk-merek"
-                value={f.value ?? NONE}
-                onValueChange={v => f.onChange(v === NONE ? null : v)}
-                placeholder="-- Pilih Merek --"
-                searchPlaceholder="Cari merek…"
-                emptyMessage="Merek tidak ditemukan."
-                options={[
-                  { value: NONE, label: '-- Pilih Merek --' },
-                  ...brands.map(b => ({ value: b.id, label: b.name })),
-                ]}
-              />
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <SearchableSelect
+                    id="produk-merek"
+                    value={f.value ?? NONE}
+                    onValueChange={v => f.onChange(v === NONE ? null : v)}
+                    placeholder="-- Pilih Merek --"
+                    searchPlaceholder="Cari merek…"
+                    emptyMessage="Merek tidak ditemukan."
+                    options={[
+                      { value: NONE, label: '-- Pilih Merek --' },
+                      ...brands.map(b => ({ value: b.id, label: b.name })),
+                    ]}
+                  />
+                </div>
+                <QuickAddOption
+                  kind="brand"
+                  onCreated={option => {
+                    f.onChange(option.id);
+                    onOptionCreated('brand', option);
+                  }}
+                />
+              </div>
             )}
           />
         </div>

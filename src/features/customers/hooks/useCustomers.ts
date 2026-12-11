@@ -10,6 +10,7 @@ interface UseCustomersParams {
   pageSize: number
   sort: SortField
   order: 'asc' | 'desc'
+  customerGroupId?: string
 }
 
 interface UseCustomersResult {
@@ -21,7 +22,7 @@ interface UseCustomersResult {
 }
 
 export function useCustomers(params: UseCustomersParams): UseCustomersResult {
-  const { q, page, pageSize, sort, order } = params
+  const { q, page, pageSize, sort, order, customerGroupId } = params
 
   const [debouncedQ, setDebouncedQ] = useState(q)
   const [data, setData] = useState<CustomerRow[]>([])
@@ -47,6 +48,7 @@ export function useCustomers(params: UseCustomersParams): UseCustomersResult {
         sort,
         order,
       })
+      if (customerGroupId) qs.set('customerGroupId', customerGroupId)
       const res = await apiFetch(`/api/customers?${qs.toString()}`)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const json = await res.json() as {
@@ -65,7 +67,7 @@ export function useCustomers(params: UseCustomersParams): UseCustomersResult {
     } finally {
       setIsLoading(false)
     }
-  }, [debouncedQ, page, pageSize, sort, order])
+  }, [debouncedQ, page, pageSize, sort, order, customerGroupId])
 
   useEffect(() => {
     void fetchCustomers()

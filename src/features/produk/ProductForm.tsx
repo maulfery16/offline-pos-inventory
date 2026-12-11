@@ -11,6 +11,7 @@ import { productFormSchema, type ProductFormValues } from './schemas';
 import { TabDataUmum } from './TabDataUmum';
 import { TabSatuan } from './TabSatuan';
 import { TabHargaJual } from './TabHargaJual';
+import type { CreatedOption, OptionKind } from './QuickAddOption';
 
 interface UnitOption {
   id: string;
@@ -141,6 +142,25 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
     };
     void load();
   }, []);
+
+  // Opsi baru dari dialog tambah cepat — masukkan ke state agar dropdown terbaru
+  const handleOptionCreated = (kind: OptionKind, option: CreatedOption) => {
+    const created = { id: option.id, name: option.name ?? option.code ?? '' };
+    const appendSorted = (prev: Array<{ id: string; name: string }>) =>
+      prev.some((o) => o.id === option.id)
+        ? prev
+        : [...prev, created].sort((a, b) => a.name.localeCompare(b.name));
+    if (kind === 'category') setCategories(appendSorted);
+    else setBrands(appendSorted);
+  };
+
+  const handleUnitCreated = (unit: UnitOption) => {
+    setUnits((prev) =>
+      prev.some((u) => u.id === unit.id)
+        ? prev
+        : [...prev, unit].sort((a, b) => a.code.localeCompare(b.code)),
+    );
+  };
 
   // If edit mode, fetch existing product
   useEffect(() => {
@@ -313,6 +333,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
                 errors={errors}
                 categories={categories}
                 brands={brands}
+                onOptionCreated={handleOptionCreated}
               />
             </TabsContent>
             <TabsContent value="satuan" className="pt-6">
@@ -323,6 +344,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
                 setValue={setValue}
                 clearErrors={clearErrors}
                 units={units}
+                onUnitCreated={handleUnitCreated}
               />
             </TabsContent>
             <TabsContent value="harga-jual" className="pt-6">
