@@ -2,12 +2,10 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { toast } from 'sonner'
-import { decodeJwt } from 'jose'
 import { Q } from '@nozbe/watermelondb'
 import { useDatabase } from '@/core/db/hooks'
-import { getDeviceToken } from '@/core/auth/client'
+import { getDeviceBranchId } from './deviceBranch'
 import { getLowStockSummary } from '@/features/inventory/notifications'
-import type { JWTPayload } from '@/core/auth/types'
 
 // ---------------------------------------------------------------------------
 // useLowStockBadge
@@ -26,18 +24,7 @@ export function useLowStockBadge(): { count: number } {
 
     // Decode branchId from the device JWT without verifying the signature
     // (verification happens server-side; here we only need the claim value).
-    const rawToken = getDeviceToken()
-    if (!rawToken) return
-
-    let branchId: string
-    try {
-      const payload = decodeJwt(rawToken) as JWTPayload
-      branchId = payload.branchId
-    } catch {
-      // Malformed token — bail out silently
-      return
-    }
-
+    const branchId = getDeviceBranchId()
     if (!branchId) return
 
     // Subscribe to both products and inventory_batches collections so the

@@ -27,6 +27,9 @@ colors:
   sidebar-text: "#d3dbe6"
   sidebar-muted: "#8593a6"
   sidebar-text-strong: "#f2f6fb"
+  sidebar-success: "#4ec38a"
+  sidebar-warning: "#f3b64a"
+  sidebar-danger: "#f0a097"
   danger-border: "#e8b4ae"
 typography:
   display:
@@ -181,6 +184,12 @@ The palette is operationally derived. Every color answers "what state is this it
 - **Foreground Mid** (`#5a6675`): Secondary text — descriptions, timestamps, subtotals, helper text.
 - **Foreground Muted** (`#8a94a3`): Placeholder text, icons at rest, inactive sidebar labels.
 
+### Sidebar Status
+- **Sidebar Success** (`#4ec38a`): Sync confirmed dot and any "OK" status on the navy surface.
+- **Sidebar Warning** (`#f3b64a`): Offline mode, pending-sync count, in-flight sync. The light-surface warning pair is unreadable on navy.
+- **Sidebar Danger** (`#f0a097`): Failed sync and destructive sidebar actions ("Keluarkan perangkat"). Danger Deep (`#a52b22`) cannot be read on navy, so this is its dark-surface counterpart.
+- These three exist only on the sidebar surface. Content-area status keeps the Success / Warning / Danger Deep + Soft pairs.
+
 ### Semantic
 - **Success Deep / Soft** (`#136b3f` / `#e3f4e9`): Stock OK, sync confirmed, transaction complete.
 - **Warning Deep / Soft** (`#8a5300` / `#fdf0da`): Low stock, offline mode, expiry ≤30 days, items expiring soon.
@@ -297,11 +306,14 @@ No element uses sharp (0px) corners. The system is not a hard-edged tool — it 
 
 ### Navigation (Sidebar)
 - **Desktop sidebar:** 248px fixed, `bg-[#101828]`, `p-4 py-5`, `z-30`
-- **Group labels:** 12px uppercase, `tracking-wider`, `text-[#8593a6]`
+- **Structure:** ~8 rows for admin — Operasional (4), Master Data (Produk + collapsible `Referensi` for Satuan/Jenis/Merek + collapsible `Mitra` for Pelanggan/Grup Pelanggan), Analitik, then `Pengaturan` as the last row (no group label) directly above the user card. Future partner pages (Supplier, Sales) join the `Mitra` parent as extra children.
+- **Group labels:** 12px uppercase, `tracking-wider`, `text-[#8593a6]`, `aria-labelledby` on each group
 - **Nav items:** `px-3 py-2.5 min-h-[40px] rounded-[10px]`, default `text-[#d3dbe6]`, hover `bg-[#1b2534] text-white`, active `bg-[#0f6d5f] text-white`
+- **Active parent with an active child:** parent drops to `bg-[#1b2534] text-white` and the solid teal moves to the child, so only one item reads as "you are here"
 - **Active icon:** `text-white`; inactive icon: `text-[#8b98ab]`
 - **Focus ring:** `outline-2 outline-[#7fe3c9] outline-offset-2` — a lighter teal-cyan on dark for contrast
-- **Mobile:** `<dialog>`-based drawer, same color scheme, closes on route change and resize
+- **Overflow:** the list fades at whichever edge has content behind it (16px mask); no fade when everything fits
+- **Mobile:** drawer with `role="dialog"`, `inert` while closed, focus trapped, closed by Escape / backdrop / route change; the same color scheme. While it is open, page toasts step aside (`body[data-nav-drawer-open] [data-sonner-toaster]`) instead of floating over the panel — toasts stay above dialogs, so lowering their z-index is not an option.
 
 ### Dialogs / Modals
 - **Container:** `w-[min(440px,92vw)]`, `bg-white border border-[#e2e6ec] rounded-[14px]`

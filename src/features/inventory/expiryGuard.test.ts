@@ -40,12 +40,10 @@ function makeMockDb(batches: Array<{
 // ---------------------------------------------------------------------------
 
 const now = new Date()
-const pastDate = new Date(now.getTime() - 86_400_000)   // yesterday
-const futureDate = new Date(now.getTime() + 86_400_000)  // tomorrow
 
 /** A batch that is definitively expired (past date, not blocked) */
 const expiredByDateBatch = fc.record({
-  expiryDate: fc.date({ min: new Date('2000-01-01'), max: new Date(now.getTime() - 1000) }),
+  expiryDate: fc.date({ min: new Date('2000-01-01'), max: new Date(now.getTime() - 60_000) }),
   isBlocked: fc.constant(false),
 })
 
@@ -58,9 +56,14 @@ const blockedBatch = fc.record({
 /** Any expired-or-blocked batch */
 const expiredOrBlockedBatch = fc.oneof(expiredByDateBatch, blockedBatch)
 
-/** A batch that is clearly valid: future expiry, not blocked */
+/**
+ * A batch that is clearly valid: future expiry, not blocked.
+ * The margin is an hour, not a second: checkProductExpiry() compares against
+ * the real clock at call time, so a date generated 1s ahead of `now` can fall
+ * into the past before the property body runs.
+ */
 const validBatch = fc.record({
-  expiryDate: fc.date({ min: new Date(now.getTime() + 1000), max: new Date('2099-12-31') }),
+  expiryDate: fc.date({ min: new Date(now.getTime() + 60 * 60 * 1000), max: new Date('2099-12-31') }),
   isBlocked: fc.constant(false),
 })
 

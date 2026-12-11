@@ -126,6 +126,15 @@ main a:focus-visible {
   outline-offset: 2px;
 }
 
+/* The toast layer sits above dialogs on purpose, so it cannot be lowered under
+ * the mobile nav drawer without hiding error toasts inside open dialogs.
+ * While the drawer is open, page toasts step aside instead of floating over it. */
+body[data-nav-drawer-open] [data-sonner-toaster] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
 /* A11y: respect prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
   .scan-shake { animation: none; }
