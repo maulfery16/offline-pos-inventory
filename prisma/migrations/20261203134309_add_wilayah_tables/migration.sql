@@ -5,10 +5,16 @@
 
 */
 -- DropForeignKey
-ALTER TABLE "customers" DROP CONSTRAINT "customers_customer_group_id_fkey";
+-- This table carried the group reference under two names across the early
+-- migrations ("customerGroupId", then "customer_group_id"). Drop whichever
+-- exists so a fresh shadow-database replay never references a missing
+-- constraint. The customer group column is re-added by the next migration.
+ALTER TABLE "customers" DROP CONSTRAINT IF EXISTS "customers_customerGroupId_fkey";
+ALTER TABLE "customers" DROP CONSTRAINT IF EXISTS "customers_customer_group_id_fkey";
 
 -- AlterTable
-ALTER TABLE "customers" DROP COLUMN "customer_group_id";
+ALTER TABLE "customers" DROP COLUMN IF EXISTS "customerGroupId";
+ALTER TABLE "customers" DROP COLUMN IF EXISTS "customer_group_id";
 
 -- CreateTable
 CREATE TABLE "provinsis" (
