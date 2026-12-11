@@ -6,6 +6,13 @@ import { prisma } from '@/core/db/prisma';
 import bcrypt from 'bcryptjs';
 import { signJWT, verifyJWT } from '@/core/auth';
 import type { UserRole } from '@/core/auth/types';
+import {
+  checkRateLimit,
+  clearRateLimit,
+  rateLimitKey,
+  rateLimitedResponse,
+  recordRateLimitFailure,
+} from '@/core/auth/rateLimit';
 
 
 export async function POST(request: NextRequest) {
@@ -27,12 +34,28 @@ export async function POST(request: NextRequest) {
     // tenantId and branchId come ONLY from verified JWT, never from body
     const { tenantId, branchId, deviceId } = devicePayload;
 
+    // A revoked device must not be able to mint a session.
+    const activeDevice = await prisma.device.findFirst({
+      where: { id: deviceId, tenantId, isRevoked: false },
+      select: { id: true },
+    });
+    if (!activeDevice) {
+      return NextResponse.json(
+        { error: 'Device revoked or not registered' },
+        { status: 401 },
+      );
+    }
+
     const body = await request.json();
     const { userId, pin } = body;
 
-    if (!userId || !pin) {
+    if (typeof userId !== 'string' || typeof pin !== 'string' || !userId || !pin) {
       return NextResponse.json({ error: 'Missing required fields: userId, pin' }, { status: 400 });
     }
+
+    const limitKey = rateLimitKey(request, 'pin', userId);
+    const limit = checkRateLimit(limitKey);
+    if (!limit.ok) return rateLimitedResponse(limit.retryAfter);
 
     // Find user — must belong to the JWT's tenant
     const user = await prisma.user.findFirst({
@@ -45,14 +68,17 @@ export async function POST(request: NextRequest) {
     });
 
     if (!user) {
+      recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'User not found' }, { status: 401 });
     }
 
     // Verify PIN
     const pinValid = await bcrypt.compare(pin, user.pinHash);
     if (!pinValid) {
+      recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'Invalid PIN' }, { status: 401 });
     }
+    clearRateLimit(limitKey);
 
     // Sign 8-hour session token
     const sessionToken = await signJWT(

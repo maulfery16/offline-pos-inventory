@@ -4,11 +4,14 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
+import { requireRole } from '@/core/auth/requireRole';
 // GET /api/inventory/anomalies
 // Returns all inventory batches flagged as anomalies for the authenticated tenant.
 // tenantId is extracted from the x-tenant-id header injected by middleware — never from query params.
 export async function GET(request: NextRequest) {
   try {
+    const denied = await requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
 
     if (!tenantId) {

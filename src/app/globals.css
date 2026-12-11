@@ -119,6 +119,22 @@
   border-width: 0;
 }
 
+/* A11y: consistent keyboard focus for controls that rely on the browser default */
+main button:focus-visible,
+main a:focus-visible {
+  outline: 2px solid #0f6d5f;
+  outline-offset: 2px;
+}
+
+/* The toast layer sits above dialogs on purpose, so it cannot be lowered under
+ * the mobile nav drawer without hiding error toasts inside open dialogs.
+ * While the drawer is open, page toasts step aside instead of floating over it. */
+body[data-nav-drawer-open] [data-sonner-toaster] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
 /* A11y: respect prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
   .scan-shake { animation: none; }
@@ -127,5 +143,10 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  /* Loading indicators are the one cue that must keep moving to read as "working". */
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
   }
 }

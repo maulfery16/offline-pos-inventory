@@ -1,51 +1,23 @@
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from 'next/server';
+import * as XLSX from 'xlsx';
 import { prisma } from '@/core/db/prisma';
+import { requireRole } from '@/core/auth/requireRole';
 
-const MAX_ROWS = 500;
+const MAX_PRODUCTS = 1000;
 
-/**
- * Parse a single CSV line, handling double-quoted fields.
- * e.g.: 'foo,"bar,baz","he said ""hi"""' → ['foo', 'bar,baz', 'he said "hi"']
- */
-function parseCsvLine(line: string): string[] {
-  const fields: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        // Escaped quote?
-        if (line[i + 1] === '"') {
-          current += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        current += ch;
-      }
-    } else {
-      if (ch === '"') {
-        inQuotes = true;
-      } else if (ch === ',') {
-        fields.push(current.trim());
-        current = '';
-      } else {
-        current += ch;
-      }
-    }
-  }
-  fields.push(current.trim());
-  return fields;
+interface ImportError {
+  row: number;
+  kodeItem: string;
+  reason: string;
 }
 
-// POST /api/products/import
-// Content-Type: multipart/form-data  field: file (CSV)
 export async function POST(request: NextRequest) {
   try {
+    const denied = await requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -57,110 +29,325 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 });
     }
 
-    const text = await (file as Blob).text();
-    const rawLines = text.split(/\r?\n/);
-    const nonEmptyLines = rawLines.filter((l) => l.trim().length > 0);
-
-    if (nonEmptyLines.length < 2) {
+    const fileName = (file as File).name ?? '';
+    if (!fileName.toLowerCase().endsWith('.xlsx')) {
       return NextResponse.json(
-        { error: 'CSV must have a header row and at least one data row' },
+        { error: 'Format file tidak valid. Gunakan file .xlsx' },
         { status: 400 },
       );
     }
 
-    const dataLines = nonEmptyLines.slice(1); // exclude header
-    if (dataLines.length > MAX_ROWS) {
+    const buffer = Buffer.from(await (file as Blob).arrayBuffer());
+    const workbook = XLSX.read(buffer, { type: 'buffer' });
+    const sheetName = workbook.SheetNames[0];
+    const sheet = workbook.Sheets[sheetName];
+    const rows: Record<string, unknown>[] = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+    if (rows.length === 0) {
+      return NextResponse.json({ error: 'File tidak memiliki data' }, { status: 400 });
+    }
+
+    // Helper to get cell value case-insensitively
+    const getCol = (row: Record<string, unknown>, ...keys: string[]): string => {
+      for (const key of keys) {
+        // Try exact match first
+        if (key in row) return String(row[key] ?? '').trim();
+        // Try case-insensitive
+        const found = Object.keys(row).find(k => k.toLowerCase() === key.toLowerCase());
+        if (found) return String(row[found] ?? '').trim();
+      }
+      return '';
+    };
+
+    // Group rows by Kode Item
+    const groups = new Map<string, { row: Record<string, unknown>; rowNum: number }[]>();
+    rows.forEach((row, idx) => {
+      const kodeItem = getCol(row, 'Kode Item', 'kode item', 'kodeitem');
+      if (!kodeItem) return;
+      if (!groups.has(kodeItem)) groups.set(kodeItem, []);
+      groups.get(kodeItem)!.push({ row, rowNum: idx + 2 }); // +2: 1-based, header is row 1
+    });
+
+    // Check product limit
+    if (groups.size > MAX_PRODUCTS) {
       return NextResponse.json(
-        { error: `Maximum ${MAX_ROWS} rows per import. File has ${dataLines.length} data rows.` },
+        { error: `Maksimal ${MAX_PRODUCTS} produk per import. File memiliki ${groups.size} produk.` },
         { status: 400 },
       );
     }
 
-    // Parse header — normalise to lowercase, strip spaces
-    const headerFields = parseCsvLine(nonEmptyLines[0]).map((h) =>
-      h.toLowerCase().replace(/\s+/g, ''),
-    );
+    // Valid item types
+    const validItemTypes = ['INV', 'ASM', 'NON-INV', 'SRV'];
 
-    // Map column aliases to canonical names
-    const colIndex = (aliases: string[]): number =>
-      aliases.reduce((found, alias) => (found !== -1 ? found : headerFields.indexOf(alias)), -1);
-
-    const colName = colIndex(['nama', 'name']);
-    const colSku = colIndex(['sku']);
-    const colPrice = colIndex(['harga', 'price', 'defaultprice']);
-    const colUnit = colIndex(['satuan', 'unit']);
-    const colBarcode = colIndex(['barcode']);
-    const colReorder = colIndex(['reorderpoint', 'reorder_point']);
-
-    if (colName === -1 || colSku === -1 || colPrice === -1) {
-      return NextResponse.json(
-        {
-          error:
-            'CSV header must include: nama (or name), sku, harga (or price / defaultprice)',
-        },
-        { status: 400 },
-      );
-    }
-
-    let imported = 0;
+    let created = 0;
+    let updated = 0;
     let skipped = 0;
-    const errors: string[] = [];
+    const errors: ImportError[] = [];
 
-    for (let i = 0; i < dataLines.length; i++) {
-      const rowNum = i + 2; // 1-indexed, header is row 1
-      const fields = parseCsvLine(dataLines[i]);
+    // Collect all barcodes in import to check for intra-import duplicates
+    const importBarcodes = new Set<string>();
 
-      const name = fields[colName] ?? '';
-      const sku = fields[colSku] ?? '';
-
-      if (!name || !sku) {
-        skipped++;
-        continue;
-      }
-
-      const rawPrice = fields[colPrice] ?? '';
-      const defaultPrice = parseFloat(rawPrice.replace(/[^0-9.-]/g, ''));
-      if (isNaN(defaultPrice) || defaultPrice < 0) {
-        errors.push(`Row ${rowNum}: invalid price "${rawPrice}"`);
-        skipped++;
-        continue;
-      }
-
-      const unit = (colUnit !== -1 && fields[colUnit]) ? fields[colUnit] : 'pcs';
-      const barcode =
-        colBarcode !== -1 && fields[colBarcode] ? fields[colBarcode] : null;
-      const rawReorder = colReorder !== -1 ? (fields[colReorder] ?? '') : '';
-      const reorderPoint = rawReorder ? parseInt(rawReorder, 10) : 0;
-
-      try {
-        await prisma.product.upsert({
-          where: { tenantId_sku: { tenantId, sku } },
-          update: {
-            name,
-            defaultPrice,
-            barcode,
-            reorderPoint: isNaN(reorderPoint) ? 0 : reorderPoint,
-          },
-          create: {
-            tenantId,
-            sku,
-            name,
-            defaultPrice,
-            barcode,
-            reorderPoint: isNaN(reorderPoint) ? 0 : reorderPoint,
-          },
+    await prisma.$transaction(async (tx) => {
+      for (const [kodeItem, groupRows] of Array.from(groups.entries())) {
+        // Find base row (Konversi = 1)
+        const baseRows = groupRows.filter((r: { row: Record<string, unknown>; rowNum: number }) => {
+          const konversi = parseFloat(getCol(r.row, 'Konversi'));
+          return konversi === 1;
         });
-        imported++;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        errors.push(`Row ${rowNum} (${sku}): ${msg}`);
-        skipped++;
-      }
-    }
 
-    return NextResponse.json({ imported, skipped, errors });
+        if (baseRows.length !== 1) {
+          baseRows.length === 0
+            ? errors.push({ row: groupRows[0].rowNum, kodeItem, reason: 'MISSING_BASE_ROW' })
+            : errors.push({ row: groupRows[0].rowNum, kodeItem, reason: 'INVALID_BASE_ROW' });
+          skipped++;
+          continue;
+        }
+
+        const baseRowData = baseRows[0].row;
+        const conversionRows = groupRows.filter((r: { row: Record<string, unknown>; rowNum: number }) => {
+          const konversi = parseFloat(getCol(r.row, 'Konversi'));
+          return konversi >= 2;
+        });
+
+        // Parse base row fields
+        const namaItem = getCol(baseRowData, 'Nama Item', 'nama item');
+        const jenis = getCol(baseRowData, 'Jenis');
+        const merek = getCol(baseRowData, 'Merek');
+        const rak = getCol(baseRowData, 'Rak');
+        const rawTipeItem = getCol(baseRowData, 'Tipe Item', 'tipe item');
+        const tipeItem = validItemTypes.includes(rawTipeItem.toUpperCase()) ? rawTipeItem.toUpperCase() : 'INV';
+        const satuanBase = getCol(baseRowData, 'Satuan');
+        const hargaPokokBase = parseFloat(String(getCol(baseRowData, 'Harga Pokok', 'harga pokok')).replace(/[^0-9.-]/g, '')) || 0;
+        const hargaJualBase = parseFloat(String(getCol(baseRowData, 'Harga Jual', 'harga jual')).replace(/[^0-9.-]/g, '')) || 0;
+        const keterangan = getCol(baseRowData, 'Keterangan');
+        const barcodeBase = getCol(baseRowData, 'Barcode') || null;
+
+        if (!namaItem) {
+          errors.push({ row: baseRows[0].rowNum, kodeItem, reason: 'MISSING_NAMA_ITEM' });
+          skipped++;
+          continue;
+        }
+
+        // Look this up before the barcode checks: a re-import must ignore the
+        // product's own existing conversions, otherwise it deletes them and
+        // then skips recreating them.
+        const existing = await tx.product.findFirst({
+          where: { tenantId, sku: kodeItem, deletedAt: null },
+        });
+
+        // Barcode uniqueness check for base barcode
+        if (barcodeBase) {
+          if (importBarcodes.has(barcodeBase)) {
+            errors.push({ row: baseRows[0].rowNum, kodeItem, reason: 'DUPLICATE_BARCODE' });
+            skipped++;
+            continue;
+          }
+          const existingBarcode = await tx.product.findFirst({
+            where: { tenantId, baseBarcode: barcodeBase, deletedAt: null, NOT: { sku: kodeItem } },
+          });
+          const existingConvBarcode = await tx.unitConversion.findFirst({
+            where: {
+              tenantId,
+              barcode: barcodeBase,
+              deletedAt: null,
+              ...(existing ? { NOT: { productId: existing.id } } : {}),
+            },
+          });
+          if (existingBarcode || existingConvBarcode) {
+            errors.push({ row: baseRows[0].rowNum, kodeItem, reason: 'DUPLICATE_BARCODE' });
+            skipped++;
+            continue;
+          }
+          importBarcodes.add(barcodeBase);
+        }
+
+        // Auto-create Category
+        let categoryId: string | null = null;
+        if (jenis) {
+          const category = await tx.category.upsert({
+            where: { tenantId_name: { tenantId, name: jenis } },
+            update: {},
+            create: { tenantId, name: jenis },
+          });
+          categoryId = category.id;
+        }
+
+        // Auto-create Brand
+        let brandId: string | null = null;
+        if (merek) {
+          const brand = await tx.brand.upsert({
+            where: { tenantId_name: { tenantId, name: merek } },
+            update: {},
+            create: { tenantId, name: merek },
+          });
+          brandId = brand.id;
+        }
+
+        // Auto-create Unit for base satuan
+        let baseUnitId: string | null = null;
+        if (satuanBase) {
+          const unit = await tx.unit.upsert({
+            where: { tenantId_code: { tenantId, code: satuanBase.toUpperCase() } },
+            update: {},
+            create: { tenantId, code: satuanBase.toUpperCase(), name: satuanBase },
+          });
+          baseUnitId = unit.id;
+        }
+
+        // Kalau ada harga satuan konversi, produk memakai skema BY_UNIT agar harga itu terpakai di kasir
+        const hasConversionPrice = conversionRows.some((r: { row: Record<string, unknown> }) => {
+          const hargaJual = parseFloat(
+            String(getCol(r.row, 'Harga Jual', 'harga jual')).replace(/[^0-9.-]/g, ''),
+          ) || 0;
+          return hargaJual > 0;
+        });
+        const importedPriceScheme = hasConversionPrice ? 'BY_UNIT' : 'SINGLE';
+
+        let productId: string;
+        if (existing) {
+          await tx.product.update({
+            where: { id: existing.id },
+            data: {
+              name: namaItem,
+              itemType: tipeItem,
+              note: keterangan || null,
+              baseCost: hargaPokokBase,
+              baseBarcode: barcodeBase,
+              rack: rak || null,
+              priceScheme: importedPriceScheme,
+              basePrice: hargaJualBase,
+              baseUnitId,
+              categoryId,
+              brandId,
+              defaultPrice: hargaJualBase,
+              unitId: baseUnitId,
+            },
+          });
+          productId = existing.id;
+          // Soft-delete existing conversions
+          await tx.unitConversion.updateMany({
+            where: { productId, deletedAt: null },
+            data: { deletedAt: new Date() },
+          });
+          // Soft-delete existing price tiers (tombstone ikut tersinkron ke klien)
+          await tx.priceTier.updateMany({
+            where: { productId, deletedAt: null },
+            data: { deletedAt: new Date() },
+          });
+          updated++;
+        } else {
+          const product = await tx.product.create({
+            data: {
+              tenantId,
+              sku: kodeItem,
+              name: namaItem,
+              itemType: tipeItem,
+              note: keterangan || null,
+              baseCost: hargaPokokBase,
+              baseBarcode: barcodeBase,
+              rack: rak || null,
+              priceScheme: importedPriceScheme,
+              basePrice: hargaJualBase,
+              baseUnitId,
+              categoryId,
+              brandId,
+              defaultPrice: hargaJualBase,
+              unitId: baseUnitId,
+              reorderPoint: 0,
+            },
+          });
+          productId = product.id;
+          created++;
+        }
+
+        // Add base price tier if hargaJualBase > 0 and baseUnitId exists
+        if (hargaJualBase > 0 && baseUnitId) {
+          await tx.priceTier.create({
+            data: {
+              productId,
+              unitId: baseUnitId,
+              priceScheme: importedPriceScheme,
+              price: hargaJualBase,
+            },
+          });
+        }
+
+        // Process conversion rows
+        for (const convRow of conversionRows) {
+          const satuanKonv = getCol(convRow.row, 'Satuan');
+          const konversi = parseInt(getCol(convRow.row, 'Konversi')) || 2;
+          const barcodeKonv = getCol(convRow.row, 'Barcode') || null;
+          const hargaPokokKonv = parseFloat(String(getCol(convRow.row, 'Harga Pokok', 'harga pokok')).replace(/[^0-9.-]/g, '')) || 0;
+          const hargaJualKonv = parseFloat(String(getCol(convRow.row, 'Harga Jual', 'harga jual')).replace(/[^0-9.-]/g, '')) || 0;
+
+          if (!satuanKonv) continue;
+
+          // Check barcode uniqueness for conversion row
+          if (barcodeKonv) {
+            if (importBarcodes.has(barcodeKonv)) {
+              errors.push({ row: convRow.rowNum, kodeItem, reason: 'DUPLICATE_BARCODE' });
+              skipped++;
+              continue;
+            }
+            const existingConvBarcode = await tx.unitConversion.findFirst({
+              where: {
+                tenantId,
+                barcode: barcodeKonv,
+                deletedAt: null,
+                // Ignore this product's own old rows (they are replaced below).
+                NOT: { productId },
+              },
+            });
+            const existingProductBarcode = await tx.product.findFirst({
+              where: { tenantId, baseBarcode: barcodeKonv, deletedAt: null },
+            });
+            if (existingConvBarcode || existingProductBarcode) {
+              errors.push({ row: convRow.rowNum, kodeItem, reason: 'DUPLICATE_BARCODE' });
+              skipped++;
+              continue;
+            }
+            importBarcodes.add(barcodeKonv);
+          }
+
+          // Auto-create conversion unit
+          const convUnit = await tx.unit.upsert({
+            where: { tenantId_code: { tenantId, code: satuanKonv.toUpperCase() } },
+            update: {},
+            create: { tenantId, code: satuanKonv.toUpperCase(), name: satuanKonv },
+          });
+
+          await tx.unitConversion.create({
+            data: {
+              tenantId,
+              productId,
+              unitId: convUnit.id,
+              conversionFactor: konversi,
+              barcode: barcodeKonv,
+              unitCost: hargaPokokKonv,
+            },
+          });
+
+          // Add price tier for conversion unit if hargaJualKonv > 0
+          if (hargaJualKonv > 0) {
+            await tx.priceTier.create({
+              data: {
+                productId,
+                unitId: convUnit.id,
+                priceScheme: 'BY_UNIT',
+                price: hargaJualKonv,
+              },
+            });
+          }
+        }
+      }
+    }, { maxWait: 10_000, timeout: 120_000 });
+
+    return NextResponse.json({ created, updated, skipped, errors });
   } catch (error) {
     console.error('[POST /api/products/import]', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Internal server error', message: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
   }
 }

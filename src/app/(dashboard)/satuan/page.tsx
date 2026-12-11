@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -68,13 +68,13 @@ function InlineReadRow({
 }) {
   return (
     <TableRow>
-      <TableCell className="text-[13px] font-medium text-[#182230] uppercase">
+      <TableCell className="px-3 py-2.5 text-[13px] font-medium text-[#182230] uppercase">
         {unit.code}
       </TableCell>
-      <TableCell className="text-[13px] text-[#5a6675]">
+      <TableCell className="px-3 py-2.5 text-[13px] text-[#5a6675]">
         {unit.name ?? '-'}
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell className="px-3 py-2.5 text-right">
         <div className="flex items-center justify-end gap-2">
           <button
             onClick={() => onEdit(unit)}
@@ -146,7 +146,7 @@ function InlineEditRow({
 
   return (
     <TableRow className="bg-[#f8fafb]">
-      <TableCell className="py-2">
+      <TableCell className="px-3 py-2">
         <div className="grid gap-1">
           <input
             ref={codeRef}
@@ -165,7 +165,7 @@ function InlineEditRow({
           )}
         </div>
       </TableCell>
-      <TableCell className="py-2">
+      <TableCell className="px-3 py-2">
         <input
           type="text"
           value={name}
@@ -177,7 +177,7 @@ function InlineEditRow({
           )}
         />
       </TableCell>
-      <TableCell className="text-right py-2">
+      <TableCell className="px-3 py-2 text-right">
         <div className="flex items-center justify-end gap-2">
           <button
             onClick={() => onSave(code, name)}
@@ -241,6 +241,16 @@ function InlineNewRow({
 export default function SatuanPage() {
   const db = useDatabase();
   const { units, isLoading } = useUnits();
+
+  const [search, setSearch] = useState('');
+  const filteredUnits = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return units;
+    return units.filter(
+      unit =>
+        unit.code.toLowerCase().includes(q) || (unit.name ?? '').toLowerCase().includes(q),
+    );
+  }, [units, search]);
 
   const [state, setState] = useState<InlineRowState>(IDLE);
   const [saving, setSaving] = useState(false);
@@ -430,9 +440,9 @@ export default function SatuanPage() {
 
   return (
     <div className="grid gap-6">
-      <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-5">
+      <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-4">
         {/* Header */}
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-[15px] font-semibold text-[#182230]">Master Data Satuan</h2>
             <p className="mt-0.5 text-[12px] text-[#5a6675]">
@@ -442,19 +452,49 @@ export default function SatuanPage() {
           <TambahButton />
         </div>
 
+        {/* Search */}
+        {!isLoading && units.length > 0 && (
+          <div className="mb-3">
+            <input
+              type="search"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Cari kode atau keterangan…"
+              aria-label="Cari satuan"
+              className={cn(
+                'h-9 w-full max-w-xs rounded-[8px] border border-[#e2e6ec] px-3 text-[13px] text-[#182230]',
+                'placeholder:text-[#8a94a3] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
+              )}
+            />
+          </div>
+        )}
+
         {/* Loading */}
         {isLoading ? (
-          <div className="flex items-center justify-center py-12 text-[#5a6675]">
+          <div className="flex items-center justify-center py-10 text-[#5a6675]">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             Memuat…
           </div>
         ) : units.length === 0 && !state.isAddingNew ? (
           /* Empty state (Req 2.5) */
-          <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
+          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
             <p className="text-[13px] text-[#8a94a3]">
               Belum ada satuan. Tambahkan satuan pertama.
             </p>
             <TambahButton />
+          </div>
+        ) : filteredUnits.length === 0 && !state.isAddingNew ? (
+          /* No match */
+          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+            <p className="text-[13px] text-[#8a94a3]">
+              Tidak ada satuan yang cocok dengan &ldquo;{search}&rdquo;.
+            </p>
+            <button
+              onClick={() => setSearch('')}
+              className="rounded-[8px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] transition-colors"
+            >
+              Reset Pencarian
+            </button>
           </div>
         ) : (
           <>
@@ -463,13 +503,13 @@ export default function SatuanPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="text-[12px]">Satuan</TableHead>
-                    <TableHead className="text-[12px]">Keterangan</TableHead>
-                    <TableHead className="text-[12px]" />
+                    <TableHead className="h-10 px-3 text-[12px]">Satuan</TableHead>
+                    <TableHead className="h-10 px-3 text-[12px]">Keterangan</TableHead>
+                    <TableHead className="h-10 px-3 text-[12px]" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {units.map(unit => {
+                  {filteredUnits.map(unit => {
                     if (state.editingId === unit.id) {
                       return (
                         <InlineEditRow
@@ -511,11 +551,11 @@ export default function SatuanPage() {
             </div>
 
             {/* Mobile card list */}
-            <ul className="sm:hidden -mx-5 divide-y divide-[#e2e6ec] list-none m-0 p-0 border-t border-[#e2e6ec]">
-              {units.map(unit => {
+            <ul className="sm:hidden -mx-4 divide-y divide-[#e2e6ec] list-none m-0 p-0 border-t border-[#e2e6ec]">
+              {filteredUnits.map(unit => {
                 const isEditing = state.editingId === unit.id;
                 return (
-                  <li key={unit.id} className="px-5 py-4 grid gap-3">
+                  <li key={unit.id} className="px-4 py-3 grid gap-2">
                     {isEditing ? (
                       /* Edit mode mobile */
                       <div className="grid gap-3">
@@ -592,7 +632,7 @@ export default function SatuanPage() {
               })}
 
               {state.isAddingNew && (
-                <li className="px-5 py-4 bg-[#f8fafb]">
+                <li className="px-4 py-3 bg-[#f8fafb]">
                   <div className="grid gap-3">
                     <div className="grid gap-1">
                       <input

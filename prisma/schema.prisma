@@ -33,6 +33,7 @@ model Tenant {
   shiftReports     ShiftReport[]
   customerGroups   CustomerGroup[]
   customers        Customer[]
+  unitConversions  UnitConversion[]
 
   @@map("tenants")
 }
@@ -152,15 +153,18 @@ model Kelurahan {
 // -----------------------------------------------------------------------------
 
 model Unit {
-  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId  String    @db.Uuid
-  code      String    @db.VarChar(50)
-  name      String?   @db.VarChar(100)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  deletedAt DateTime?
-  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  products  Product[]
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String           @db.Uuid
+  code            String           @db.VarChar(50)
+  name            String?          @db.VarChar(100)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  deletedAt       DateTime?
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products        Product[]
+  baseProducts    Product[]        @relation("ProductBaseUnit")
+  unitConversions UnitConversion[]
+  priceTiers      PriceTier[]
 
   @@unique([tenantId, code])
   @@index([tenantId, deletedAt])
@@ -200,17 +204,18 @@ model Brand {
 }
 
 model CustomerGroup {
-  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId   String     @db.Uuid
-  code       String     @db.VarChar(20)
-  name       String     @db.VarChar(100)
-  discount   Decimal    @default(0) @db.Decimal(5, 2)
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String      @db.Uuid
+  code       String      @db.VarChar(20)
+  name       String      @db.VarChar(100)
+  discount   Decimal     @default(0) @db.Decimal(5, 2)
   priceLevel Int
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
   deletedAt  DateTime?
-  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customers  Customer[]
+  priceTiers PriceTier[]
 
   @@unique([tenantId, code])
   @@index([tenantId, deletedAt])
@@ -263,15 +268,73 @@ model Product {
   brandRef         Brand?            @relation(fields: [brandId], references: [id], onDelete: SetNull)
   reorderPoint     Int               @default(0)
   defaultPrice     Decimal           @db.Decimal(12, 2)
+  // New fields — master-data-produk-revamp
+  itemType         String            @db.VarChar(10)
+  note             String?           @db.Text
+  baseCost         Decimal           @default(0) @db.Decimal(12, 2)
+  baseBarcode      String?           @db.VarChar(64)
+  rack             String?           @db.VarChar(100)
+  priceScheme      String            @default("SINGLE") @db.VarChar(20)
+  basePrice        Decimal           @default(0) @db.Decimal(12, 2)
+  baseUnitId       String?           @db.Uuid
+  baseUnit         Unit?             @relation("ProductBaseUnit", fields: [baseUnitId], references: [id], onDelete: SetNull)
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   deletedAt        DateTime?
   tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   inventoryBatches InventoryBatch[]
   transactionItems TransactionItem[]
+  unitConversions  UnitConversion[]
+  priceTiers       PriceTier[]
 
   @@unique([tenantId, sku])
+  @@index([tenantId, baseBarcode])
   @@map("products")
+}
+
+// -----------------------------------------------------------------------------
+// 3.5. UNIT CONVERSIONS & PRICE TIERS
+// -----------------------------------------------------------------------------
+
+model UnitConversion {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String    @db.Uuid
+  productId        String    @db.Uuid
+  unitId           String    @db.Uuid
+  conversionFactor Int
+  barcode          String?   @db.VarChar(64)
+  unitCost         Decimal   @db.Decimal(12, 2)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+  tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product          Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  unit             Unit      @relation(fields: [unitId], references: [id], onDelete: Restrict)
+
+  // Unik per satuan hanya untuk baris aktif — partial unique index, lihat migration 20261209000000.
+  @@index([tenantId, productId, unitId])
+  @@index([tenantId, barcode])
+  @@map("unit_conversions")
+}
+
+model PriceTier {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId       String         @db.Uuid
+  unitId          String         @db.Uuid
+  priceScheme     String         @db.VarChar(20)
+  qtyFrom         Int?
+  qtyTo           Int?
+  customerGroupId String?        @db.Uuid
+  price           Decimal        @db.Decimal(12, 2)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  deletedAt       DateTime?
+  product         Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  unit            Unit           @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  customerGroup   CustomerGroup? @relation(fields: [customerGroupId], references: [id], onDelete: SetNull)
+
+  @@index([productId, priceScheme])
+  @@map("price_tiers")
 }
 
 // -----------------------------------------------------------------------------
@@ -311,6 +374,8 @@ model Transaction {
   id              String            @id @db.Uuid
   tenantId        String            @db.Uuid
   branchId        String            @db.Uuid
+  /// Device (till) that created the sale. Null for rows synced before this column existed.
+  deviceId        String?           @db.Uuid
   receiptNumber   String            @db.VarChar(100)
   totalAmount     Decimal           @db.Decimal(12, 2)
   paymentMethod   String            @db.VarChar(50)
@@ -322,6 +387,7 @@ model Transaction {
   branch          Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
   items           TransactionItem[]
 
+  @@index([tenantId, branchId, deviceId, createdAt])
   @@map("transactions")
 }
 
@@ -329,6 +395,10 @@ model TransactionItem {
   id             String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   transactionId  String                 @db.Uuid
   productId      String                 @db.Uuid
+  // Satuan jual saat transaksi; quantity di bawah dalam satuan ini.
+  // unitFactor = jumlah satuan dasar per satuan jual (snapshot untuk FEFO).
+  unitId         String?                @db.Uuid
+  unitFactor     Int                    @default(1)
   quantity       Int
   sellingPrice   Decimal                @db.Decimal(12, 2)
   discountAmount Decimal                @default(0) @db.Decimal(12, 2)
@@ -357,6 +427,27 @@ model TransactionItemBatch {
 // -----------------------------------------------------------------------------
 // 6. SHIFT REPORTS
 // -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// 5.5. SYNC FAILURES (QUARANTINE)
+// -----------------------------------------------------------------------------
+
+// A pushed sale that could not be applied (unknown product, invalid data, ...).
+// Keeping the raw payload lets an admin repair the data and replay it instead
+// of one bad sale blocking every later sync on the device.
+model SyncFailure {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @db.Uuid
+  branchId      String   @db.Uuid
+  deviceId      String?  @db.Uuid
+  transactionId String?  @db.VarChar(100)
+  payload       Json
+  error         String   @db.Text
+  createdAt     DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@map("sync_failures")
+}
 
 model ShiftReport {
   id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

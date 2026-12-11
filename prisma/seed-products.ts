@@ -17,31 +17,32 @@ const prisma = new PrismaClient();
 
 // ── Seed units (mirrors units master data) ────────────────────────────────────
 const SEED_UNITS = [
-  { code: 'pcs',    name: 'Pieces'  },
-  { code: 'botol',  name: 'Botol'   },
-  { code: 'pak',    name: 'Pak'     },
-  { code: 'karton', name: 'Karton'  },
-  { code: 'kg',     name: 'Kilogram'},
-  { code: 'liter',  name: 'Liter'   },
-  { code: 'gram',   name: 'Gram'    },
+  { code: 'PCS',    name: 'Pieces'  },
+  { code: 'BOTOL',  name: 'Botol'   },
+  { code: 'PAK',    name: 'Pak'     },
+  { code: 'KARTON', name: 'Karton'  },
+  { code: 'KG',     name: 'Kilogram'},
+  { code: 'LITER',  name: 'Liter'   },
+  { code: 'GRAM',   name: 'Gram'    },
 ] as const;
 
 async function ensureUnits(tenantId: string): Promise<Map<string, string>> {
-  await prisma.unit.createMany({
-    data: SEED_UNITS.map((u) => ({
-      tenantId,
-      code: u.code,
-      name: u.name,
-    })),
-    skipDuplicates: true,
-  });
-
-  const units = await prisma.unit.findMany({
+  // Match existing units case-insensitively so seeding never adds case variants.
+  const existing = await prisma.unit.findMany({
     where: { tenantId, deletedAt: null },
     select: { id: true, code: true },
   });
+  const units = new Map(existing.map((u) => [u.code.toLowerCase(), u.id]));
 
-  return new Map(units.map((u) => [u.code, u.id]));
+  for (const seed of SEED_UNITS) {
+    if (units.has(seed.code.toLowerCase())) continue;
+    const created = await prisma.unit.create({
+      data: { tenantId, code: seed.code, name: seed.name },
+    });
+    units.set(seed.code.toLowerCase(), created.id);
+  }
+
+  return units;
 }
 
 // ── Product catalogue ─────────────────────────────────────────────────────────
@@ -268,6 +269,10 @@ async function main() {
         defaultPrice: p.defaultPrice,
         reorderPoint: p.reorderPoint,
         unitId,
+        itemType: 'INV',
+        baseBarcode: p.barcode ?? null,
+        baseUnitId: unitId,
+        basePrice: p.defaultPrice,
       },
     });
 

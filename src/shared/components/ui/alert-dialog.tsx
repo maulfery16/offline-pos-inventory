@@ -34,6 +34,7 @@ const AlertDialogContent = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogContent
     ref={ref}
+    role="alertdialog"
     className={cn("max-w-md", className)}
     {...props}
   />
@@ -52,7 +53,7 @@ const AlertDialogCancel = React.forwardRef<
   <button
     ref={ref}
     className={cn(
-      "rounded-[10px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#182230] transition-colors",
+      "inline-flex min-h-[44px] items-center justify-center rounded-[10px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#182230] transition-colors",
       className,
     )}
     {...props}
@@ -69,7 +70,7 @@ const AlertDialogAction = React.forwardRef<
   <button
     ref={ref}
     className={cn(
-      "rounded-[10px] bg-[#a52b22] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 transition-opacity",
+      "inline-flex min-h-[44px] items-center justify-center rounded-[10px] bg-[#a52b22] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 transition-opacity",
       className,
     )}
     {...props}

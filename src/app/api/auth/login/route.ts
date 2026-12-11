@@ -6,6 +6,13 @@ import { prisma } from '@/core/db/prisma';
 import bcrypt from 'bcryptjs';
 import { signJWT, verifyJWT } from '@/core/auth';
 import type { UserRole } from '@/core/auth/types';
+import {
+  checkRateLimit,
+  clearRateLimit,
+  rateLimitKey,
+  rateLimitedResponse,
+  recordRateLimitFailure,
+} from '@/core/auth/rateLimit';
 
 /**
  * POST /api/auth/login
@@ -38,37 +45,55 @@ export async function POST(request: NextRequest) {
 
     const { tenantId, branchId, deviceId } = devicePayload;
 
+    // A revoked device must not be able to mint a session.
+    const activeDevice = await prisma.device.findFirst({
+      where: { id: deviceId, tenantId, isRevoked: false },
+      select: { id: true },
+    });
+    if (!activeDevice) {
+      return NextResponse.json(
+        { error: 'Device revoked or not registered' },
+        { status: 401 },
+      );
+    }
+
     const body = await request.json();
     const { email, password } = body as { email?: string; password?: string };
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
       return NextResponse.json(
         { error: 'Missing required fields: email, password' },
         { status: 400 },
       );
     }
 
+    const normalizedEmail = email.toLowerCase().trim();
+    const limitKey = rateLimitKey(request, 'login', normalizedEmail);
+    const limit = checkRateLimit(limitKey);
+    if (!limit.ok) return rateLimitedResponse(limit.retryAfter);
+
     // Look up user by email within this tenant
     const user = await prisma.user.findFirst({
       where: {
         tenantId,
-        email: email.toLowerCase().trim(),
+        email: normalizedEmail,
         isActive: true,
         deletedAt: null,
       },
     });
 
-    if (!user) {
+    if (!user || !user.passwordHash) {
+      recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'Email atau kata sandi salah.' }, { status: 401 });
     }
 
-    // Admin/owner use passwordHash field; cashiers use pinHash.
-    // If passwordHash is not set fall back gracefully.
-    const hashToCheck = user.passwordHash ?? user.pinHash;
-    const valid = await bcrypt.compare(password, hashToCheck);
+    // Email login is password-only. A PIN must never open an admin session.
+    const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) {
+      recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'Email atau kata sandi salah.' }, { status: 401 });
     }
+    clearRateLimit(limitKey);
 
     // Only allow non-kasir roles through this endpoint
     if (user.role === 'kasir') {

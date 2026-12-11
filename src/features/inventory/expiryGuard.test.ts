@@ -40,12 +40,10 @@ function makeMockDb(batches: Array<{
 // ---------------------------------------------------------------------------
 
 const now = new Date()
-const pastDate = new Date(now.getTime() - 86_400_000)   // yesterday
-const futureDate = new Date(now.getTime() + 86_400_000)  // tomorrow
 
 /** A batch that is definitively expired (past date, not blocked) */
 const expiredByDateBatch = fc.record({
-  expiryDate: fc.date({ min: new Date('2000-01-01'), max: new Date(now.getTime() - 1000) }),
+  expiryDate: fc.date({ min: new Date('2000-01-01'), max: new Date(now.getTime() - 60_000) }),
   isBlocked: fc.constant(false),
 })
 
@@ -58,9 +56,14 @@ const blockedBatch = fc.record({
 /** Any expired-or-blocked batch */
 const expiredOrBlockedBatch = fc.oneof(expiredByDateBatch, blockedBatch)
 
-/** A batch that is clearly valid: future expiry, not blocked */
+/**
+ * A batch that is clearly valid: future expiry, not blocked.
+ * The margin is an hour, not a second: checkProductExpiry() compares against
+ * the real clock at call time, so a date generated 1s ahead of `now` can fall
+ * into the past before the property body runs.
+ */
 const validBatch = fc.record({
-  expiryDate: fc.date({ min: new Date(now.getTime() + 1000), max: new Date('2099-12-31') }),
+  expiryDate: fc.date({ min: new Date(now.getTime() + 60 * 60 * 1000), max: new Date('2099-12-31') }),
   isBlocked: fc.constant(false),
 })
 
@@ -149,33 +152,35 @@ describe('Property 2: Expiry guard allows products with at least one valid batch
 })
 
 // ---------------------------------------------------------------------------
-// Property 3: No batches → blocked
-// Validates: Requirements 6.4
+// Property 3: No batches → allowed (out of stock, not expired)
+// Offline overselling is allowed; the server flags the shortfall.
 // ---------------------------------------------------------------------------
 
-describe('Property 3: Expiry guard blocks products with no batches', () => {
-  it('returns blocked with appropriate message when batch array is empty', async () => {
+describe('Property 3: Expiry guard allows products with no batches', () => {
+  it('returns ok when the batch array is empty', async () => {
     const db = makeMockDb([])
     const result = await checkProductExpiry('any-product-id', db)
-    expect(result.status).toBe('blocked')
-    if (result.status === 'blocked') {
-      expect(result.message).toBeTruthy()
-      expect(result.message.length).toBeGreaterThan(0)
-    }
+    expect(result.status).toBe('ok')
   })
 
-  it('always returns blocked for empty batch arrays (property form)', () => {
+  it('always returns ok for empty batch arrays (property form)', () => {
     fc.assert(
       fc.asyncProperty(
         fc.constant([] as Array<{ expiryDate: Date | null; isBlocked: boolean }>),
         async (batches) => {
           const db = makeMockDb(batches)
           const result = await checkProductExpiry('any-product-id', db)
-          expect(result.status).toBe('blocked')
+          expect(result.status).toBe('ok')
         },
       ),
       { numRuns: 10 },
     )
+  })
+
+  it('skips the check for services and non-inventory items', async () => {
+    const db = makeMockDb([{ expiryDate: new Date('2000-01-01'), isBlocked: true }])
+    expect((await checkProductExpiry('any-product-id', db, 'SRV')).status).toBe('ok')
+    expect((await checkProductExpiry('any-product-id', db, 'NON-INV')).status).toBe('ok')
   })
 })
 

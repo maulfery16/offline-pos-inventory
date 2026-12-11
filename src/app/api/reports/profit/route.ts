@@ -2,9 +2,12 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
+import { requireRole } from '@/core/auth/requireRole';
 // GET /api/reports/profit?from=&to=&branchId=
 export async function GET(request: NextRequest) {
   try {
+    const denied = await requireRole(request, ['admin', 'owner']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     const jwtBranchId = request.headers.get('x-branch-id');
     if (!tenantId) {

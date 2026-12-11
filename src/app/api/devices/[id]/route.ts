@@ -4,12 +4,15 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
+import { requireRole } from '@/core/auth/requireRole';
 // DELETE /api/devices/[id]  — revoke a device
 export async function DELETE(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
+    const denied = await requireRole(request, ['admin', 'owner']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });

@@ -22,20 +22,23 @@ export async function getLowStockSummary(
       .query(Q.where('deleted_at', null))
       .fetch()
 
+    // One query for the branch's batches, then group in memory. Querying per
+    // product made a 1,000-SKU catalog do 1,000 queries on every stock change.
+    const batches = await batchesCollection
+      .query(Q.where('branch_id', branchId))
+      .fetch()
+
+    const qtyByProduct = new Map<string, number>()
+    for (const batch of batches) {
+      qtyByProduct.set(
+        batch.productId,
+        (qtyByProduct.get(batch.productId) ?? 0) + (batch.currentQty ?? 0),
+      )
+    }
+
     const lowStockProducts: Product[] = []
-
     for (const product of products) {
-      // Sum currentQty for this product + branch
-      const batches = await batchesCollection
-        .query(
-          Q.where('product_id', product.id),
-          Q.where('branch_id', branchId)
-        )
-        .fetch()
-
-      const totalQty = batches.reduce((sum, b) => sum + (b.currentQty ?? 0), 0)
-
-      if (totalQty <= product.reorderPoint) {
+      if ((qtyByProduct.get(product.id) ?? 0) <= product.reorderPoint) {
         lowStockProducts.push(product)
       }
     }

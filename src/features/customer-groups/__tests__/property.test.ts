@@ -182,7 +182,12 @@ describe('Property 6 — Validation rejects all invalid inputs', () => {
 const buildDeleteRequest = (tenantId: string, groupId: string) =>
   new NextRequest(`http://localhost:3000/api/customer-groups/${groupId}`, {
     method: 'DELETE',
-    headers: { 'x-tenant-id': tenantId },
+    headers: {
+      authorization: `Bearer ${tenantId}`,
+      'x-tenant-id': tenantId,
+      'x-branch-id': 'branch-1',
+      'x-device-id': 'device-1',
+    },
   });
 
 describe('Property 9 — Soft delete prerequisite check', () => {
@@ -346,14 +351,31 @@ vi.mock('@/core/db/prisma', () => ({
         return customers.length;
       },
     },
+    device: {
+      findFirst: async () => ({ id: 'device-1' }),
+    },
   },
+}));
+
+// The route guard verifies the token and compares it with the headers.
+// The tenant is the token; branch/device are fixed.
+vi.mock('@/core/auth', () => ({
+  verifyJWT: async (token: string) => ({
+    tenantId: token,
+    branchId: 'branch-1',
+    deviceId: 'device-1',
+    role: 'admin',
+  }),
 }));
 
 const buildPostRequest = (tenantId: string, body: unknown) =>
   new NextRequest('http://localhost:3000/api/customer-groups', {
     method: 'POST',
     headers: {
+      authorization: `Bearer ${tenantId}`,
       'x-tenant-id': tenantId,
+      'x-branch-id': 'branch-1',
+      'x-device-id': 'device-1',
       'content-type': 'application/json',
     },
     body: JSON.stringify(body),

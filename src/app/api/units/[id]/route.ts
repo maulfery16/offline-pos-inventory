@@ -2,12 +2,16 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
+import { countUnitReferences } from '@/features/units/lib/unitReferences';
 
+import { requireRole } from '@/core/auth/requireRole';
 type RouteContext = { params: { id: string } };
 
 // PATCH /api/units/[id]
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
   try {
+    const denied = await requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -33,7 +37,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         return NextResponse.json({ error: 'Kode satuan maksimal 20 karakter' }, { status: 400 });
       }
 
-      // Uniqueness check — exclude self
+      // Uniqueness check — exclude self, case-insensitive (canonical form is UPPERCASE)
       const duplicate = await prisma.unit.findFirst({
         where: {
           tenantId,
@@ -53,7 +57,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     const updated = await prisma.unit.update({
       where: { id },
       data: {
-        ...(code !== undefined ? { code: code.trim() } : {}),
+        ...(code !== undefined ? { code: code.trim().toUpperCase() } : {}),
         ...(name !== undefined ? { name: name?.trim() ?? null } : {}),
       },
     });
@@ -79,6 +83,8 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 // DELETE /api/units/[id]
 export async function DELETE(request: NextRequest, { params }: RouteContext) {
   try {
+    const denied = await requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -93,12 +99,10 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: 'Unit tidak ditemukan' }, { status: 404 });
     }
 
-    const activeProductCount = await prisma.product.count({
-      where: { unitId: id, deletedAt: null },
-    });
-    if (activeProductCount > 0) {
+    const references = await countUnitReferences(prisma, tenantId, id);
+    if (references > 0) {
       return NextResponse.json(
-        { error: `Unit masih digunakan oleh ${activeProductCount} produk aktif` },
+        { error: `Unit masih digunakan oleh ${references} referensi aktif (produk/konversi/harga)` },
         { status: 409 },
       );
     }

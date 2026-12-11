@@ -3,9 +3,12 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
+import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
 // GET /api/units
 export async function GET(request: NextRequest) {
   try {
+    const denied = await requireActiveDevice(request);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -27,6 +30,8 @@ export async function GET(request: NextRequest) {
 // POST /api/units
 export async function POST(request: NextRequest) {
   try {
+    const denied = await requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -42,10 +47,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Kode satuan maksimal 50 karakter' }, { status: 400 });
     }
 
+    // Canonical form is UPPERCASE; the DB unique index is case-sensitive, so
+    // check duplicates case-insensitively ourselves.
+    const normalizedCode = code.trim().toUpperCase();
+    const duplicate = await prisma.unit.findFirst({
+      where: { tenantId, code: { equals: normalizedCode, mode: 'insensitive' } },
+    });
+    if (duplicate) {
+      return NextResponse.json(
+        { error: 'Kode satuan sudah digunakan dalam tenant ini' },
+        { status: 409 },
+      );
+    }
+
     const unit = await prisma.unit.create({
       data: {
         tenantId,
-        code: code.trim(),
+        code: normalizedCode,
         name: name?.trim() ?? null,
       },
     });

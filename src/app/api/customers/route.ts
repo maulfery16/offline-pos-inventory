@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { customerSchema } from '@/features/customers/schemas';
+import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
 import {
   createCustomer,
   CodeConflictError,
@@ -17,6 +18,8 @@ const VALID_ORDERS = ['asc', 'desc'] as const;
 // GET /api/customers
 export async function GET(request: NextRequest) {
   try {
+    const denied = await requireActiveDevice(request);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -24,6 +27,7 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = request.nextUrl;
     const q = searchParams.get('q') ?? undefined;
+    const customerGroupId = searchParams.get('customerGroupId') ?? undefined;
 
     const rawPage = parseInt(searchParams.get('page') ?? '1', 10);
     const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
@@ -46,6 +50,7 @@ export async function GET(request: NextRequest) {
     const where = {
       tenantId,
       deletedAt: null,
+      ...(customerGroupId ? { customerGroupId } : {}),
       ...(q?.trim()
         ? {
             OR: [
@@ -109,6 +114,8 @@ export async function GET(request: NextRequest) {
 // POST /api/customers
 export async function POST(request: NextRequest) {
   try {
+    const denied = await requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });

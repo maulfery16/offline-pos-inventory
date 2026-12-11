@@ -280,6 +280,7 @@ describe('Prisma constraint: CustomerGroup onDelete Restrict', () => {
         tenantId: TENANT,
         code: overrides.code ?? 'GRP01',
         name: overrides.name ?? 'Grup Reguler',
+        priceLevel: 0,
       },
     });
   };

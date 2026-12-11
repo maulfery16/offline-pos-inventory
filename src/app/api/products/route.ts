@@ -2,9 +2,13 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
+import { productFormSchema } from '@/features/produk/schemas';import { ITEM_TYPE } from '@/shared/constants/itemType';
+import { requireRole, requireActiveDevice } from '@/core/auth/requireRole';
 // GET /api/products?search=&page=&limit=&sort=&order=
 export async function GET(request: NextRequest) {
   try {
+    const denied = await requireActiveDevice(request);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -23,15 +27,40 @@ export async function GET(request: NextRequest) {
       ? (sortParam as SortField)
       : 'name';
     const sortOrder: 'asc' | 'desc' = orderParam === 'desc' ? 'desc' : 'asc';
+    // status: active (default) | inactive | all
+    const statusParam = searchParams.get('status') ?? 'active';
+    const deletedFilter =
+      statusParam === 'inactive'
+        ? { deletedAt: { not: null } }
+        : statusParam === 'all'
+          ? {}
+          : { deletedAt: null };
+    // Facet filters — ignore malformed ids instead of failing the query
+    const uuid = (value: string | null) =>
+      value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+        ? value
+        : null;
+    const itemTypeFilter = searchParams.get('itemType');
+    const itemType = (Object.values(ITEM_TYPE) as string[]).includes(itemTypeFilter ?? '')
+      ? itemTypeFilter!
+      : null;
+    const unitId = uuid(searchParams.get('unitId'));
+    const categoryId = uuid(searchParams.get('categoryId'));
+    const brandId = uuid(searchParams.get('brandId'));
     const where = {
       tenantId,
-      deletedAt: null,
+      ...deletedFilter,
+      ...(itemType ? { itemType } : {}),
+      ...(unitId ? { unitId } : {}),
+      ...(categoryId ? { categoryId } : {}),
+      ...(brandId ? { brandId } : {}),
       ...(search
         ? {
             OR: [
               { name: { contains: search, mode: 'insensitive' as const } },
               { sku: { contains: search, mode: 'insensitive' as const } },
               { barcode: { contains: search, mode: 'insensitive' as const } },
+              { baseBarcode: { contains: search, mode: 'insensitive' as const } },
             ],
           }
         : {}),
@@ -43,9 +72,9 @@ export async function GET(request: NextRequest) {
         take: limit,
         orderBy: { [sortField]: sortOrder },
         include: {
-          unitRef:      { select: { code: true, name: true } },
-          categoryRef:  { select: { id: true, name: true } },
-          brandRef:     { select: { id: true, name: true } },
+          unitRef: { select: { code: true, name: true } },
+          categoryRef: { select: { id: true, name: true } },
+          brandRef: { select: { id: true, name: true } },
           _count: {
             select: {
               inventoryBatches: {
@@ -69,41 +98,140 @@ export async function GET(request: NextRequest) {
 // POST /api/products
 export async function POST(request: NextRequest) {
   try {
+    const denied = await requireRole(request, ['admin']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
+
     const body = await request.json();
-    const { sku, name, barcode, reorderPoint, defaultPrice } = body;
-    if (!sku || !name || defaultPrice === undefined) {
+    const parsed = productFormSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: 'Missing required fields: sku, name, defaultPrice' },
+        { error: 'Validation failed', details: parsed.error.flatten() },
         { status: 400 },
       );
     }
-    const product = await prisma.product.create({
-      data: {
-        tenantId,
-        sku,
-        name,
-        barcode: barcode ?? null,
-        reorderPoint: reorderPoint ?? 0,
-        defaultPrice,
-      },
+
+    const {
+      itemType,
+      sku,
+      name,
+      categoryId,
+      brandId,
+      rack,
+      note,
+      baseUnitId,
+      baseCost,
+      baseBarcode,
+      conversions,
+      priceScheme,
+      basePrice,
+      priceTiers,
+    } = parsed.data;
+
+    // SKU uniqueness check
+    const existingBySku = await prisma.product.findFirst({
+      where: { tenantId, sku, deletedAt: null },
+      select: { id: true },
     });
-    return NextResponse.json(product, { status: 201 });
-  } catch (error: unknown) {
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      (error as { code: string }).code === 'P2002'
-    ) {
+    if (existingBySku) {
+      return NextResponse.json({ field: 'sku', code: 'DUPLICATE_SKU' }, { status: 409 });
+    }
+
+    // Barcode uniqueness check (baseBarcode)
+    if (baseBarcode) {
+      const [barcodeOnProduct, barcodeOnConversion] = await Promise.all([
+        prisma.product.findFirst({
+          where: { tenantId, baseBarcode, deletedAt: null },
+          select: { id: true },
+        }),
+        prisma.unitConversion.findFirst({
+          where: { tenantId, barcode: baseBarcode, deletedAt: null },
+          select: { id: true },
+        }),
+      ]);
+      if (barcodeOnProduct || barcodeOnConversion) {
+        return NextResponse.json({ field: 'barcode', code: 'DUPLICATE_BARCODE' }, { status: 409 });
+      }
+    }
+
+    // priceScheme guard
+    if (priceScheme !== 'SINGLE' && priceTiers.length === 0) {
       return NextResponse.json(
-        { error: 'Product with this SKU already exists for this tenant' },
+        { error: 'Skema harga selain Satu Harga membutuhkan minimal satu baris harga' },
+        { status: 400 },
+      );
+    }
+
+    // Satu satuan konversi hanya boleh muncul sekali per produk
+    const convUnitIds = conversions.map((c) => c.unitId);
+    if (new Set(convUnitIds).size !== convUnitIds.length) {
+      return NextResponse.json(
+        { error: 'Konversi satuan memiliki satuan duplikat' },
         { status: 409 },
       );
     }
+
+    // Atomic create
+    const product = await prisma.$transaction(async (tx) => {
+      const created = await tx.product.create({
+        data: {
+          tenantId,
+          sku,
+          name,
+          itemType,
+          note: note ?? null,
+          baseCost,
+          baseBarcode: baseBarcode ?? null,
+          rack: rack ?? null,
+          priceScheme,
+          basePrice,
+          baseUnitId: baseUnitId ?? null,
+          categoryId: categoryId ?? null,
+          brandId: brandId ?? null,
+          defaultPrice: basePrice,
+          unitId: baseUnitId ?? null,
+          reorderPoint: 0,
+        },
+      });
+
+      if (conversions.length > 0) {
+        await tx.unitConversion.createMany({
+          data: conversions.map((c) => ({
+            tenantId,
+            productId: created.id,
+            unitId: c.unitId,
+            conversionFactor: c.conversionFactor,
+            barcode: c.barcode ?? null,
+            unitCost: c.unitCost,
+          })),
+        });
+      }
+
+      if (priceTiers.length > 0) {
+        await tx.priceTier.createMany({
+          data: priceTiers.map((t) => ({
+            productId: created.id,
+            unitId: t.unitId,
+            priceScheme,
+            qtyFrom: t.qtyFrom ?? null,
+            qtyTo: t.qtyTo ?? null,
+            customerGroupId: t.customerGroupId ?? null,
+            price: t.price,
+          })),
+        });
+      }
+
+      return created;
+    });
+
+    return NextResponse.json(
+      { id: product.id, sku: product.sku, name: product.name, itemType: product.itemType },
+      { status: 201 },
+    );
+  } catch (error: unknown) {
     console.error('[POST /api/products]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

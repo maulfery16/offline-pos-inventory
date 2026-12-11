@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
+import { requireRole } from '@/core/auth/requireRole';
 // PATCH /api/users/[id]
 // Allows updating isActive (and optionally name/role).
 // tenantId is always from middleware-injected header — never trusted from body.
@@ -12,6 +13,8 @@ export async function PATCH(
   { params }: { params: { id: string } },
 ) {
   try {
+    const denied = await requireRole(request, ['admin', 'owner']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

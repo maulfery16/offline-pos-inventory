@@ -33,6 +33,12 @@ const config: Config = {
           DEFAULT: '#a52b22',
           soft: '#fbe8e5',
         },
+        // Status colors that stay legible on the dark navy sidebar surface.
+        sidebar: {
+          success: '#4ec38a',
+          warning: '#f3b64a',
+          danger: '#f0a097',
+        },
         info: {
           soft: '#e8eef7',
         },

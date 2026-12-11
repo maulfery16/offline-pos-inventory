@@ -11,6 +11,7 @@ export interface ReceiptData {
   items: Array<{
     name: string
     quantity: number
+    unitCode?: string
     sellingPrice: number
   }>
   subtotal: number
@@ -81,7 +82,8 @@ export function buildReceipt(data: ReceiptData): Uint8Array {
 
   // 9. Line items
   for (const item of data.items) {
-    text(`${item.name}\t${item.quantity}x${formatRupiah(item.sellingPrice)}`)
+    const qtyLabel = item.unitCode ? `${item.quantity} ${item.unitCode}` : `${item.quantity}`
+    text(`${item.name}\t${qtyLabel}x${formatRupiah(item.sellingPrice)}`)
     lf()
   }
 

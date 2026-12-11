@@ -4,21 +4,15 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
+import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
 // GET /api/branches — list all active branches for the authenticated tenant
 export async function GET(request: NextRequest) {
   try {
+    const denied = await requireActiveDevice(request);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
-    const deviceId = request.headers.get('x-device-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
-    }
-
-    // Validate device is still registered (guards against stale tokens after DB reset)
-    if (deviceId) {
-      const device = await prisma.device.findUnique({ where: { id: deviceId } });
-      if (!device || device.tenantId !== tenantId) {
-        return NextResponse.json({ error: 'Device not registered' }, { status: 401 });
-      }
     }
 
     const branches = await prisma.branch.findMany({
@@ -37,6 +31,8 @@ export async function GET(request: NextRequest) {
 // POST /api/branches — create a new branch for the authenticated tenant
 export async function POST(request: NextRequest) {
   try {
+    const denied = await requireRole(request, ['admin', 'owner']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });

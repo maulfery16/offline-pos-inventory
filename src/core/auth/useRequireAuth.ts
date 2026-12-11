@@ -42,7 +42,10 @@ export function useRequireAuth(allowedRoles?: string[]) {
     }
 
     if (allowedRoles && allowedRoles.length > 0) {
-      if (!allowedRoles.includes(payload.role)) {
+      const allowed =
+        allowedRoles.includes(payload.role) ||
+        (payload.role === 'owner' && allowedRoles.includes('admin'));
+      if (!allowed) {
         // Redirect to correct dashboard based on actual role
         if (payload.role === 'kasir') router.replace('/kasir');
         else if (payload.role === 'owner') router.replace('/laporan');

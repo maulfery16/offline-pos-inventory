@@ -10,11 +10,14 @@ import {
 } from '@/features/customers/handlers';
 import { prisma } from '@/core/db/prisma';
 
+import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
 // GET /api/customers/[id]
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } },
 ) {
+  const denied = await requireActiveDevice(request);
+  if (denied) return denied;
   const tenantId = request.headers.get('x-tenant-id');
   if (!tenantId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -42,6 +45,8 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: { id: string } },
 ) {
+  const denied = await requireRole(request, ['admin']);
+  if (denied) return denied;
   const tenantId = request.headers.get('x-tenant-id');
   if (!tenantId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -72,6 +77,23 @@ export async function PATCH(
     return NextResponse.json({ error: 'Validasi gagal', fields }, { status: 400 });
   }
 
+  // A group id from another tenant is a valid FK, so validate ownership here.
+  if (parsed.data.customerGroupId) {
+    const group = await prisma.customerGroup.findFirst({
+      where: { id: parsed.data.customerGroupId, tenantId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!group) {
+      return NextResponse.json(
+        {
+          error: 'Validasi gagal',
+          fields: [{ field: 'customerGroupId', message: 'Grup pelanggan tidak valid' }],
+        },
+        { status: 400 },
+      );
+    }
+  }
+
   try {
     const updated = await updateCustomer(tenantId, id, parsed.data);
     return NextResponse.json(updated);
@@ -92,6 +114,8 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: { id: string } },
 ) {
+  const denied = await requireRole(request, ['admin']);
+  if (denied) return denied;
   const tenantId = request.headers.get('x-tenant-id');
   if (!tenantId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

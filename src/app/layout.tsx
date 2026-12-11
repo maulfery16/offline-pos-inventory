@@ -22,7 +22,7 @@ export default function RootLayout({
       <body className="font-sans antialiased">
         <DatabaseProvider>
           {children}
-          <Toaster position="top-right" />
+          <Toaster position="top-right" offset={72} mobileOffset={72} />
         </DatabaseProvider>
       </body>
     </html>

@@ -526,6 +526,10 @@ async function main() {
         unitId,
         categoryId,
         brandId,
+        itemType: 'INV',
+        baseBarcode: p.barcode ?? null,
+        baseUnitId: unitId,
+        basePrice: p.defaultPrice,
       },
     });
 

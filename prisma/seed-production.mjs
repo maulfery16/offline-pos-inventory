@@ -5,25 +5,32 @@
  * Does NOT create sample products (production environment).
  *
  * Usage:
- *   DATABASE_URL=... npx ts-node --compiler-options '{\module\:\CommonJS\}' prisma/seed-production.ts
- *   Or: npm run prisma:seed:prod  (uses node, no ts-node needed)
+ *   npm run prisma:seed:prod  (node, no ts-node needed)
  *
- * Env vars (set in Vercel dashboard before go-live):
- *   ADMIN_PASSWORD  — device registration password (default: admin123)
- *   OWNER_EMAIL     — owner login email (default: owner@rbbl.id)
- *   OWNER_PASSWORD  — owner login password (default: owner123)
+ * Required env vars (set in Vercel dashboard before go-live):
+ *   ADMIN_PASSWORD  — device registration password
+ *   OWNER_PASSWORD  — owner login password
+ *   OWNER_EMAIL     — optional, defaults to owner@rbbl.id
  */
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { randomUUID } from 'node:crypto';
 
 const prisma = new PrismaClient();
 
 async function main() {
   console.log('Seeding production database (RBBL)...');
 
-  const adminPassword = process.env.ADMIN_PASSWORD ?? 'admin123';
-  const ownerEmail    = process.env.OWNER_EMAIL    ?? 'owner@rbbl.id';
-  const ownerPassword = process.env.OWNER_PASSWORD ?? 'owner123';
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  const ownerPassword = process.env.OWNER_PASSWORD;
+  const ownerEmail    = process.env.OWNER_EMAIL ?? 'owner@rbbl.id';
+
+  if (!adminPassword || !ownerPassword) {
+    console.error(
+      'ADMIN_PASSWORD and OWNER_PASSWORD must be set. Refusing to seed with default passwords.',
+    );
+    process.exit(1);
+  }
 
   // Tenant
   const tenant = await prisma.tenant.upsert({
@@ -50,12 +57,12 @@ async function main() {
   });
   console.log('  TenantAdmin password set');
 
-  // Default Owner
-  const dummyPinHash = await bcrypt.hash('0000', 12);
+  // Default Owner. The PIN is random and unused: the owner logs in by email.
+  const dummyPinHash = await bcrypt.hash(randomUUID(), 12);
   const ownerPasswordHash = await bcrypt.hash(ownerPassword, 12);
   const owner = await prisma.user.upsert({
     where: { tenantId_email: { tenantId: tenant.id, email: ownerEmail } },
-    update: { passwordHash: ownerPasswordHash },
+    update: { passwordHash: ownerPasswordHash, pinHash: dummyPinHash },
     create: {
       tenantId: tenant.id, name: 'Owner RBBL', email: ownerEmail,
       pinHash: dummyPinHash, passwordHash: ownerPasswordHash, role: 'owner', isActive: true,
@@ -67,15 +74,15 @@ async function main() {
   console.log("Production seed complete (RBBL)!");
   console.log('');
   console.log('Device Registration — POST /api/auth/register:');
-  console.log('   tenantCode:    RBBL');
-  console.log('   branchCode:    BGBGN');
-  console.log('   adminPassword: ' + adminPassword);
+  console.log('   tenantCode: RBBL');
+  console.log('   branchCode: BGBGN');
+  console.log('   adminPassword: (from ADMIN_PASSWORD)');
   console.log('');
   console.log('Owner login — POST /api/auth/login:');
   console.log('   email:    ' + ownerEmail);
-  console.log('   password: ' + ownerPassword);
+  console.log('   password: (from OWNER_PASSWORD)');
   console.log('');
-  console.log("PERINGATAN: Ganti env vars di Vercel sebelum go-live!");
+  console.log('Passwords are never printed. Keep them in the deploy environment.');
 }
 
 main()

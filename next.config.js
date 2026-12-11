@@ -19,17 +19,9 @@ const withPWA = require('next-pwa')({
         },
       },
     },
-    {
-      // API responses — network-first with 1-hour staleness fallback
-      urlPattern: /^\/api\/.*/i,
-      handler: 'NetworkFirst',
-      options: {
-        cacheName: 'api-cache',
-        expiration: {
-          maxAgeSeconds: 3600,
-        },
-      },
-    },
+    // API responses are deliberately not cached: they are tenant-specific and
+    // authenticated. A URL-only cache would serve stale or other-tenant data
+    // after logout or re-registration. Offline data lives in WatermelonDB.
   ],
 });
 
