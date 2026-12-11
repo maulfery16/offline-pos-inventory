@@ -14,6 +14,7 @@ import { useSyncContext } from '@/core/sync/SyncContext';
 import { v4 as uuidv4 } from 'uuid';
 import { Q } from '@nozbe/watermelondb';
 import { checkProductExpiry } from '@/features/inventory/expiryGuard';
+import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { toast } from 'sonner';
 import { usePrinter } from '@/features/pos/hooks/usePrinter';
 import { SearchableSelect } from '@/shared/components/ui/select';
@@ -32,6 +33,7 @@ interface Product {
   priceScheme: string;
   baseUnitId: string | null;
   baseBarcode: string | null;
+  itemType: string;
   batch: string;
   days: number;
   stock: number;
@@ -174,7 +176,8 @@ export default function KasirPage() {
   // Map WatermelonDB products to the Product interface used by the UI
   const now = Date.now();
   const products: Product[] = rawProducts.map(p => {
-    const productBatches = allBatches.filter(b => b.productId === p.id && !b.isBlocked);
+    const allProductBatches = allBatches.filter(b => b.productId === p.id);
+    const productBatches = allProductBatches.filter(b => !b.isBlocked);
     const totalStock = productBatches.reduce((sum, b) => sum + b.currentQty, 0);
     const nearestBatch = productBatches
       .filter(b => b.expiryDate)
@@ -190,6 +193,9 @@ export default function KasirPage() {
       const expT = b.expiryDate instanceof Date ? b.expiryDate.getTime() : Number(b.expiryDate);
       return expT < now;
     });
+    const allBlocked = allProductBatches.length > 0 && productBatches.length === 0;
+    const itemType = p.itemType ?? ITEM_TYPE.INV;
+    const isNonStock = itemType === ITEM_TYPE.SRV || itemType === ITEM_TYPE.NON_INV;
     const basePrice = Number(p.basePrice ?? p.sellingPrice);
     const priceScheme = p.priceScheme ?? 'SINGLE';
     const baseUnitId = p.baseUnitId ?? null;
@@ -203,10 +209,12 @@ export default function KasirPage() {
       priceScheme,
       baseUnitId,
       baseBarcode: p.baseBarcode ?? null,
+      itemType,
       batch: nearestBatch?.batchNumber || '—',
       days: daysToExpiry,
       stock: Math.max(0, totalStock),
-      blocked: allExpired || productBatches.every(b => b.isBlocked),
+      // No batches = out of stock, not expired. Offline sales are allowed.
+      blocked: !isNonStock && (allExpired || allBlocked),
     };
   });
 
@@ -279,7 +287,7 @@ export default function KasirPage() {
       if (exactMatch) {
         // Req 6.1–6.5: check expiry before adding to cart (WatermelonDB only, no network)
         if (db) {
-          const result = await checkProductExpiry(exactMatch.sku, db);
+          const result = await checkProductExpiry(exactMatch.id, db, exactMatch.itemType);
           if (result.status === 'blocked') {
             setExpiryBlockedMessage(result.message);
             setScanInput('');
@@ -652,8 +660,17 @@ export default function KasirPage() {
                 <li key={item.sku}>
                   <button
                     type="button"
-                    onClick={() => { addToCart(item); setScanInput(''); setTimeout(() => scanInputRef.current?.focus(), 0); }}
-                    className="flex w-full items-center justify-between gap-3 px-3 py-2.5 border border-transparent rounded-[10px] bg-[#f7f8fa] text-left cursor-pointer hover:border-[#0f6d5f] hover:bg-[#e2f2ee]"
+                    disabled={item.blocked}
+                    onClick={() => {
+                      if (item.blocked) {
+                        setExpiryBlockedMessage('Produk tidak dapat dijual — batch kedaluwarsa atau diblokir.');
+                        return;
+                      }
+                      addToCart(item);
+                      setScanInput('');
+                      setTimeout(() => scanInputRef.current?.focus(), 0);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 px-3 py-2.5 border border-transparent rounded-[10px] bg-[#f7f8fa] text-left cursor-pointer hover:border-[#0f6d5f] hover:bg-[#e2f2ee] disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     <span>
                       {/* D-C: text-sm for name, text-xs for SKU */}

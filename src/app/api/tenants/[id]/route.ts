@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
+import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
 interface RouteContext {
   params: { id: string };
 }
@@ -12,6 +13,8 @@ interface RouteContext {
 export async function GET(request: NextRequest, { params }: RouteContext) {
   try {
     // Extract tenantId from validated request header (set by auth middleware / JWT)
+    const denied = await requireActiveDevice(request);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -51,6 +54,8 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
   try {
     // Extract tenantId from validated request header (set by auth middleware / JWT)
+    const denied = await requireRole(request, ['admin', 'owner']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });

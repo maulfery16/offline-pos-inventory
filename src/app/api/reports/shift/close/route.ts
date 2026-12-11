@@ -4,10 +4,16 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
+import { requireRole } from '@/core/auth/requireRole';
 // POST /api/reports/shift/close
-// Body: { cashAmount: number, note?: string, status?: 'ok' | 'review' }
+// Body: { cashAmount: number, note?: string }
+// The shift window is per device (one till), and the status is derived from
+// the counted variance. A late-synced sale belongs to the shift that is open
+// when it reaches the server, so the window uses the server-side createdAt.
 export async function POST(request: NextRequest) {
   try {
+    const denied = await requireRole(request, ['admin', 'owner']);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     const branchId = request.headers.get('x-branch-id');
     const deviceId = request.headers.get('x-device-id');
@@ -17,7 +23,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { cashAmount, note, status } = body;
+    const { cashAmount, note } = body;
 
     if (cashAmount === undefined || cashAmount === null || typeof cashAmount !== 'number') {
       return NextResponse.json(
@@ -26,9 +32,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Query all transactions since last shift close for this branch
+    // Query all transactions since this device's last shift close.
     const lastShift = await prisma.shiftReport.findFirst({
-      where: { tenantId, branchId },
+      where: { tenantId, branchId, closedByDeviceId: deviceId },
       orderBy: { closedAt: 'desc' },
     });
 
@@ -38,7 +44,8 @@ export async function POST(request: NextRequest) {
       where: {
         tenantId,
         branchId,
-        transactionDate: { gte: since },
+        deviceId,
+        createdAt: { gt: since },
       },
     });
 
@@ -57,7 +64,7 @@ export async function POST(request: NextRequest) {
     );
 
     const variance = cashAmount - expectedCash;
-    const resolvedStatus = status === 'review' ? 'review' : 'ok';
+    const resolvedStatus = Math.abs(variance) < 0.005 ? 'ok' : 'review';
 
     const shiftReport = await prisma.shiftReport.create({
       data: {

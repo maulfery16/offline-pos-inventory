@@ -108,7 +108,7 @@ export default function BarangMasukPage() {
     apiFetch('/api/branches')
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then((json: { data: Array<{ id: string; name: string }> }) => {
-        setWarehouseOptions((json.data ?? []).map(b => ({ value: b.name, label: b.name })));
+        setWarehouseOptions((json.data ?? []).map(b => ({ value: b.id, label: b.name })));
       })
       .catch(() => {
         setWarehouseOptions([]);
@@ -240,6 +240,8 @@ export default function BarangMasukPage() {
     try {
       const payload = {
         invoiceNumber: data.invoice,
+        branchId: data.warehouse,
+        receivedDate: data.date,
         items: data.lines.map((line, i) => ({
           productId: linesMeta[i]?.sku ?? '',
           qty: line.qty,
@@ -374,7 +376,7 @@ export default function BarangMasukPage() {
             </div>
             <div className="hidden sm:block p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
               <span className="text-xs text-[#5a6675]">Gudang tujuan</span>
-              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{watch('warehouse') || <span className="text-[#8a94a3] font-normal">—</span>}</p>
+              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{warehouseOptions.find(o => o.value === watch('warehouse'))?.label || <span className="text-[#8a94a3] font-normal">—</span>}</p>
               <span className="text-xs text-[#5a6675]">Dari form</span>
             </div>
           </section>

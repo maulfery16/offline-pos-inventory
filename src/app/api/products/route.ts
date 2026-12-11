@@ -3,10 +3,12 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { productFormSchema } from '@/features/produk/schemas';import { ITEM_TYPE } from '@/shared/constants/itemType';
-import { requireRole } from '@/core/auth/requireRole';
+import { requireRole, requireActiveDevice } from '@/core/auth/requireRole';
 // GET /api/products?search=&page=&limit=&sort=&order=
 export async function GET(request: NextRequest) {
   try {
+    const denied = await requireActiveDevice(request);
+    if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -96,7 +98,7 @@ export async function GET(request: NextRequest) {
 // POST /api/products
 export async function POST(request: NextRequest) {
   try {
-    const denied = requireRole(request, ['admin']);
+    const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {

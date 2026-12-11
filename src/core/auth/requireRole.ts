@@ -1,14 +1,81 @@
 import { NextRequest, NextResponse } from 'next/server';
-import type { UserRole } from './types';
+import { verifyJWT } from './index';
+import { prisma } from '@/core/db/prisma';
+import type { JWTPayload, UserRole } from './types';
+
+type AuthResult =
+  | { ok: true; payload: JWTPayload }
+  | { ok: false; response: NextResponse };
+
+function unauthorized(message = 'Unauthorized') {
+  return NextResponse.json({ error: message }, { status: 401 });
+}
 
 /**
- * Route-handler role guard. `x-user-role` is set by the auth middleware from
- * the verified JWT, so this cannot be spoofed by the client.
- * Returns a 403 response when the role is not allowed, otherwise null.
+ * Route-level auth backstop. Middleware verifies the JWT and injects the
+ * tenant/branch/device headers, but a route must not trust those headers on
+ * their own: a middleware bypass (or a spoofed header) would otherwise reach
+ * the database as any tenant. Verify the token again and require its claims
+ * to match the injected headers, then check the device is still active.
  */
-export function requireRole(request: NextRequest, roles: UserRole[]): NextResponse | null {
-  const role = request.headers.get('x-user-role') as UserRole | null;
-  if (!role || !roles.includes(role)) {
+export async function authenticateRequest(request: NextRequest): Promise<AuthResult> {
+  const authHeader = request.headers.get('authorization');
+  if (!authHeader?.startsWith('Bearer ')) {
+    return { ok: false, response: unauthorized() };
+  }
+
+  let payload: JWTPayload;
+  try {
+    payload = await verifyJWT(authHeader.slice(7));
+  } catch {
+    return { ok: false, response: unauthorized() };
+  }
+
+  const tenantId = request.headers.get('x-tenant-id');
+  const branchId = request.headers.get('x-branch-id');
+  const deviceId = request.headers.get('x-device-id');
+  if (
+    !tenantId ||
+    !branchId ||
+    !deviceId ||
+    payload.tenantId !== tenantId ||
+    payload.branchId !== branchId ||
+    payload.deviceId !== deviceId
+  ) {
+    return { ok: false, response: unauthorized() };
+  }
+
+  const device = await prisma.device.findFirst({
+    where: { id: payload.deviceId, tenantId: payload.tenantId, isRevoked: false },
+    select: { id: true },
+  });
+  if (!device) {
+    // 401 (not 403) so the client clears the token and re-registers.
+    return { ok: false, response: unauthorized('Device revoked or not registered') };
+  }
+
+  return { ok: true, payload };
+}
+
+/** Rejects the request unless its device is registered and not revoked. */
+export async function requireActiveDevice(request: NextRequest): Promise<NextResponse | null> {
+  const result = await authenticateRequest(request);
+  return result.ok ? null : result.response;
+}
+
+/**
+ * Role guard. The role comes from the verified JWT, never from the
+ * client-supplied `x-user-role` header. `owner` is a superset of `admin`.
+ */
+export async function requireRole(
+  request: NextRequest,
+  roles: UserRole[],
+): Promise<NextResponse | null> {
+  const result = await authenticateRequest(request);
+  if (!result.ok) return result.response;
+  const role = result.payload.role;
+  const allowed = roles.includes(role) || (role === 'owner' && roles.includes('admin'));
+  if (!allowed) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
   return null;

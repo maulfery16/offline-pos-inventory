@@ -375,7 +375,11 @@ export const RetailShell: React.FC<RetailShellProps> = ({
   // Fail closed while the role is unknown (one frame): showing the admin rail to
   // a kasir and then collapsing it is the bug this avoids.
   const canSee = (item: NavigationItem) =>
-    !!userRole && (!item.roles || item.roles.includes(userRole));
+    !!userRole &&
+    (!item.roles ||
+      item.roles.includes(userRole) ||
+      // Owner is a superset of admin.
+      (userRole === 'owner' && item.roles.includes('admin')));
   const visibleNavItems = navigationItems.filter(canSee);
 
   const openDrawer  = () => setIsDrawerOpen(true);

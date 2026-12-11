@@ -3,12 +3,13 @@
 import { Database } from '@nozbe/watermelondb'
 import { Q } from '@nozbe/watermelondb'
 import InventoryBatch from '@/core/db/models/InventoryBatch'
+import { ITEM_TYPE } from '@/shared/constants/itemType'
 
 /**
  * Result of an expiry check for a product.
- * - 'ok': all batches are valid
+ * - 'ok': all batches are valid (or the product has no batches yet)
  * - 'warning': some batches expired, but at least one is still valid (FEFO applies)
- * - 'blocked': no valid batches — product cannot be sold
+ * - 'blocked': every batch is expired or blocked — product cannot be sold
  */
 export type ExpiryCheckResult =
   | { status: 'ok' }
@@ -19,24 +20,27 @@ export type ExpiryCheckResult =
  * Checks the expiry status of all inventory batches for a given product.
  * Queries WatermelonDB locally — no network requests.
  *
- * Requirements: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6
+ * No batches means the product has not been stocked locally (or is out of
+ * stock). That is not an expiry problem: offline sales are allowed and the
+ * server flags any shortfall. Services never have batches.
  */
 export async function checkProductExpiry(
   productId: string,
   db: Database,
+  itemType?: string,
 ): Promise<ExpiryCheckResult> {
+  if (itemType === ITEM_TYPE.SRV || itemType === ITEM_TYPE.NON_INV) {
+    return { status: 'ok' }
+  }
+
   try {
     const batches = await db
       .get<InventoryBatch>('inventory_batches')
       .query(Q.where('product_id', productId))
       .fetch()
 
-    // 6.1 — No batches found: product not in stock
     if (batches.length === 0) {
-      return {
-        status: 'blocked',
-        message: 'Stok tidak ditemukan untuk produk ini',
-      }
+      return { status: 'ok' }
     }
 
     const now = new Date()

@@ -374,6 +374,8 @@ model Transaction {
   id              String            @id @db.Uuid
   tenantId        String            @db.Uuid
   branchId        String            @db.Uuid
+  /// Device (till) that created the sale. Null for rows synced before this column existed.
+  deviceId        String?           @db.Uuid
   receiptNumber   String            @db.VarChar(100)
   totalAmount     Decimal           @db.Decimal(12, 2)
   paymentMethod   String            @db.VarChar(50)
@@ -385,6 +387,7 @@ model Transaction {
   branch          Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
   items           TransactionItem[]
 
+  @@index([tenantId, branchId, deviceId, createdAt])
   @@map("transactions")
 }
 
@@ -424,6 +427,27 @@ model TransactionItemBatch {
 // -----------------------------------------------------------------------------
 // 6. SHIFT REPORTS
 // -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// 5.5. SYNC FAILURES (QUARANTINE)
+// -----------------------------------------------------------------------------
+
+// A pushed sale that could not be applied (unknown product, invalid data, ...).
+// Keeping the raw payload lets an admin repair the data and replay it instead
+// of one bad sale blocking every later sync on the device.
+model SyncFailure {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @db.Uuid
+  branchId      String   @db.Uuid
+  deviceId      String?  @db.Uuid
+  transactionId String?  @db.VarChar(100)
+  payload       Json
+  error         String   @db.Text
+  createdAt     DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@map("sync_failures")
+}
 
 model ShiftReport {
   id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

@@ -16,7 +16,7 @@ interface ImportError {
 
 export async function POST(request: NextRequest) {
   try {
-    const denied = requireRole(request, ['admin']);
+    const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
@@ -128,6 +128,13 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
+        // Look this up before the barcode checks: a re-import must ignore the
+        // product's own existing conversions, otherwise it deletes them and
+        // then skips recreating them.
+        const existing = await tx.product.findFirst({
+          where: { tenantId, sku: kodeItem, deletedAt: null },
+        });
+
         // Barcode uniqueness check for base barcode
         if (barcodeBase) {
           if (importBarcodes.has(barcodeBase)) {
@@ -139,7 +146,12 @@ export async function POST(request: NextRequest) {
             where: { tenantId, baseBarcode: barcodeBase, deletedAt: null, NOT: { sku: kodeItem } },
           });
           const existingConvBarcode = await tx.unitConversion.findFirst({
-            where: { tenantId, barcode: barcodeBase, deletedAt: null },
+            where: {
+              tenantId,
+              barcode: barcodeBase,
+              deletedAt: null,
+              ...(existing ? { NOT: { productId: existing.id } } : {}),
+            },
           });
           if (existingBarcode || existingConvBarcode) {
             errors.push({ row: baseRows[0].rowNum, kodeItem, reason: 'DUPLICATE_BARCODE' });
@@ -190,11 +202,6 @@ export async function POST(request: NextRequest) {
           return hargaJual > 0;
         });
         const importedPriceScheme = hasConversionPrice ? 'BY_UNIT' : 'SINGLE';
-
-        // Check if product exists
-        const existing = await tx.product.findFirst({
-          where: { tenantId, sku: kodeItem, deletedAt: null },
-        });
 
         let productId: string;
         if (existing) {
@@ -283,7 +290,13 @@ export async function POST(request: NextRequest) {
               continue;
             }
             const existingConvBarcode = await tx.unitConversion.findFirst({
-              where: { tenantId, barcode: barcodeKonv, deletedAt: null },
+              where: {
+                tenantId,
+                barcode: barcodeKonv,
+                deletedAt: null,
+                // Ignore this product's own old rows (they are replaced below).
+                NOT: { productId },
+              },
             });
             const existingProductBarcode = await tx.product.findFirst({
               where: { tenantId, baseBarcode: barcodeKonv, deletedAt: null },
@@ -327,7 +340,7 @@ export async function POST(request: NextRequest) {
           }
         }
       }
-    });
+    }, { maxWait: 10_000, timeout: 120_000 });
 
     return NextResponse.json({ created, updated, skipped, errors });
   } catch (error) {

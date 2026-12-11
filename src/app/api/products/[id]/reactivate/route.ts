@@ -10,7 +10,7 @@ type RouteContext = { params: { id: string } };
 // POST /api/products/[id]/reactivate — pulihkan produk nonaktif
 export async function POST(request: NextRequest, { params }: RouteContext) {
   try {
-    const denied = requireRole(request, ['admin']);
+    const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {

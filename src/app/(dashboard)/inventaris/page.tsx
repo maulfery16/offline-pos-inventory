@@ -6,11 +6,14 @@ import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { useDatabase, useProducts, useInventoryBatches } from '@/core/db/hooks';
-import { decodeSessionRole } from '@/core/auth/client';
+import { apiFetch, decodeSessionRole } from '@/core/auth/client';
+import { useSyncContext } from '@/core/sync/SyncContext';
 import { formatIDR } from '@/shared/utils';
+import { toast } from 'sonner';
 import AnomalySection from '@/features/inventory/AnomalySection';
 
 interface InventoryItem {
+  id: string;
   sku: string;
   name: string;
   category: string;
@@ -38,9 +41,11 @@ export default function InventarisPage() {
   const [adjustNote, setAdjustNote] = useState('');
   const [opnameDone, setOpnameDone] = useState<Set<string>>(new Set());
   const [showOpnameDialog, setShowOpnameDialog] = useState(false);
+  const [isSavingOpname, setIsSavingOpname] = useState(false);
 
   // WatermelonDB hooks
   const _db = useDatabase();
+  const { triggerSync } = useSyncContext();
   const { products, isLoading } = useProducts(search);
   const { batches } = useInventoryBatches();
 
@@ -60,6 +65,7 @@ export default function InventarisPage() {
       : 999;
 
     return {
+      id: product.id,
       sku: product.sku,
       name: product.name,
       category: 'Umum',
@@ -109,11 +115,36 @@ export default function InventarisPage() {
     setAdjustDialog(null);
   };
 
-  const finishOpname = () => {
-    // Task 6.2: Physical count data is stored locally in physicalValues state.
-    // When online, the sync engine will push adjustments to the backend.
-    // The dialog below shows the variance summary before committing.
-    setShowOpnameDialog(true);
+  const finishOpname = async () => {
+    const adjustments = varianceItems.map((item) => ({
+      productId: item.id,
+      physicalQty: Math.trunc(physicalValues[item.sku] ?? item.physical),
+    }));
+
+    if (adjustments.length === 0) {
+      setShowOpnameDialog(true);
+      return;
+    }
+
+    setIsSavingOpname(true);
+    try {
+      const res = await apiFetch('/api/inventory/opname', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adjustments }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error ?? 'Gagal menyimpan opname');
+      }
+      toast.success('Hasil opname tersimpan.');
+      setShowOpnameDialog(true);
+      void triggerSync();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan opname');
+    } finally {
+      setIsSavingOpname(false);
+    }
   };
 
   const resetOpname = () => {
@@ -365,9 +396,13 @@ export default function InventarisPage() {
                 <button
                   type="button"
                   onClick={finishOpname}
-                  className="min-h-[42px] px-4 text-[13px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer"
+                  disabled={isSavingOpname}
+                  className={cn(
+                    'min-h-[42px] px-4 text-[13px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer',
+                    isSavingOpname && 'opacity-60 cursor-wait',
+                  )}
                 >
-                  Simpan hasil opname
+                  {isSavingOpname ? 'Menyimpan…' : 'Simpan hasil opname'}
                 </button>
                 <button
                   type="button"
@@ -460,7 +495,13 @@ export default function InventarisPage() {
       </Dialog>
 
       {/* Opname Result Dialog */}
-      <Dialog open={showOpnameDialog} onOpenChange={setShowOpnameDialog}>
+      <Dialog
+        open={showOpnameDialog}
+        onOpenChange={(open) => {
+          setShowOpnameDialog(open);
+          if (!open) resetOpname();
+        }}
+      >
         <DialogContent className="w-[min(520px,92vw)] max-w-none gap-0 p-0 bg-white border-[#e2e6ec] rounded-[14px] shadow-none">
           <div className="p-5 grid gap-3">
             <DialogTitle className="m-0 text-lg font-bold">Hasil opname tersimpan</DialogTitle>
@@ -484,13 +525,13 @@ export default function InventarisPage() {
               )}
             </ul>
             <p className="text-xs text-[#5a6675]">
-              Penyesuaian fisik tersimpan di perangkat ini. Bila perangkat sedang online, sync engine akan mengirim perubahan ke server secara otomatis di latar belakang. Bila offline, perubahan masuk antrean sinkronisasi.
+              Penyesuaian sudah dikirim ke server. Stok lokal diperbarui setelah sinkronisasi berikutnya selesai.
             </p>
           </div>
           <div className="flex justify-end gap-2 p-4 lg:p-5 border-t border-[#e2e6ec] bg-[#f7f8fa]">
             <button
               type="button"
-              onClick={() => setShowOpnameDialog(false)}
+              onClick={() => { setShowOpnameDialog(false); resetOpname(); }}
               className="min-h-[42px] px-4 text-[13px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer"
             >
               Tutup

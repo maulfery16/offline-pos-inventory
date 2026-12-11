@@ -117,6 +117,9 @@ const h = vi.hoisted(() => {
     inventoryBatch: {
       aggregate: async () => ({ _sum: { currentQty: 0 } }),
     },
+    device: {
+      findFirst: async () => ({ id: 'device-1' }),
+    },
     category: { upsert: async ({ create }: any) => ({ id: 'cat-1', ...create }) },
     brand: { upsert: async ({ create }: any) => ({ id: 'brand-1', ...create }) },
     unit: { upsert: async ({ create }: any) => ({ id: `unit-${create.code}` }) },
@@ -142,6 +145,18 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock('@/core/db/prisma', () => ({ prisma: h.prisma }));
+
+// The route guard verifies the token and compares it with the headers.
+// The tenant is the token; branch/device are fixed. This keeps the tests on
+// the real guard without shipping a JWT secret to the test suite.
+vi.mock('@/core/auth', () => ({
+  verifyJWT: async (token: string) => ({
+    tenantId: token,
+    branchId: 'branch-1',
+    deviceId: 'device-1',
+    role: 'admin',
+  }),
+}));
 
 import { NextRequest } from 'next/server';
 import { GET as getProduct, PATCH as patchProduct } from '@/app/api/products/[id]/route';
@@ -170,10 +185,18 @@ const basePayload = {
   priceTiers: [],
 };
 
+const AUTH_HEADERS = {
+  authorization: `Bearer ${TENANT}`,
+  'x-tenant-id': TENANT,
+  'x-branch-id': 'branch-1',
+  'x-device-id': 'device-1',
+  'x-user-role': 'admin',
+};
+
 function jsonRequest(url: string, method: string, body?: unknown) {
   return new NextRequest(url, {
     method,
-    headers: { 'x-tenant-id': TENANT, 'x-user-role': 'admin', 'content-type': 'application/json' },
+    headers: { ...AUTH_HEADERS, 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
@@ -404,7 +427,7 @@ describe('POST /api/products/import', () => {
     form.append('file', new File([new Uint8Array(buffer)], 'produk.xlsx'));
     return new NextRequest('http://localhost/api/products/import', {
       method: 'POST',
-      headers: { 'x-tenant-id': TENANT, 'x-user-role': 'admin' },
+      headers: AUTH_HEADERS,
       body: form,
     });
   }
@@ -426,7 +449,7 @@ describe('POST /api/products/import', () => {
     const res = await importProducts(
       new NextRequest('http://localhost/api/products/import', {
         method: 'POST',
-        headers: { 'x-tenant-id': TENANT, 'x-user-role': 'admin' },
+        headers: AUTH_HEADERS,
         body: form,
       }),
     );
