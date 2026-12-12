@@ -46,7 +46,7 @@ No brand name committed yet. Visual identity uses a teal primary (`#0f6d5f`) wit
 
 ## Evidence on Hand
 
-- Incumbent UI shell with 5 dashboard pages built with mock data (HTML design specs in `.agents/dpai-designs/`).
+- Incumbent UI shell with 5 dashboard pages built with mock data (HTML design specs in `docs/design/dpai/`).
 - Prisma schema complete; Phase 1 backend API routes (auth, sync, products, inbound, reports) all done.
 - Design tokens defined in `tailwind.config.ts` and `src/app/globals.css`.
 - No real customer testimonials, case studies, or production deployment on hand.
