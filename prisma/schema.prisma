@@ -33,6 +33,7 @@ model Tenant {
   shiftReports     ShiftReport[]
   customerGroups   CustomerGroup[]
   customers        Customer[]
+  suppliers        Supplier[]
   unitConversions  UnitConversion[]
 
   @@map("tenants")
@@ -252,6 +253,29 @@ model Customer {
   @@unique([tenantId, code])
   @@index([tenantId, deletedAt])
   @@map("customers")
+}
+
+// Feature: master-supplier
+model Supplier {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code        String    @db.VarChar(20)
+  name        String    @db.VarChar(255)
+  address     String?   @db.Text
+  phone       String?   @db.VarChar(30)
+  email       String?   @db.VarChar(255)
+  provinsiId  String?   @map("provinsi_id") @db.VarChar(2)
+  kabupatenId String?   @map("kabupaten_id") @db.VarChar(4)
+  kecamatanId String?   @map("kecamatan_id") @db.VarChar(6)
+  kelurahanId String?   @map("kelurahan_id") @db.VarChar(10)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  @@unique([tenantId, code])
+  @@index([tenantId, deletedAt])
+  @@map("suppliers")
 }
 
 model Product {
