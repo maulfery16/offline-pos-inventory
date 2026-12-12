@@ -21,12 +21,16 @@ export const inboundHeaderSchema = z.object({
   invoice: z.string().min(1, 'Nomor faktur wajib diisi'),
   date: dateStr,
   warehouse: z.string().min(1, 'Gudang tujuan wajib diisi'),
+  discount: z.coerce.number().min(0, 'Potongan tidak boleh negatif').default(0),
+  freight: z.coerce.number().min(0, 'Biaya angkut tidak boleh negatif').default(0),
 });
 
 export const inboundLineSchema = z.object({
   unitId: z.string().uuid('Satuan wajib dipilih'),
   qty: z.coerce.number().int().min(1, 'Qty minimal 1'),
+  bonusQty: z.coerce.number().int().min(0, 'Bonus tidak boleh negatif').default(0),
   cost: z.coerce.number().min(0, 'HPP tidak boleh negatif'),
+  discount: z.coerce.number().min(0, 'Potongan tidak boleh negatif').default(0),
   batch: z.string().min(1, 'No. batch wajib diisi'),
   expiry: z
     .string()

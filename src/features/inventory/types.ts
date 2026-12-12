@@ -9,6 +9,8 @@ export interface InboundReceiptLine {
   qty: number;
   unitCost: number;
   subtotal: number;
+  bonusQty: number;
+  discountAmount: number;
 }
 
 export interface InboundReceipt {
@@ -16,6 +18,8 @@ export interface InboundReceipt {
   invoiceNumber: string;
   receivedDate: string;
   createdAt: string;
+  discountAmount: number;
+  freightCost: number;
   supplier: { code: string; name: string };
   branch: { name: string };
   lineCount: number;

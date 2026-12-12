@@ -20,7 +20,7 @@ import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
 import { useSyncContext } from '@/core/sync/SyncContext';
 import { inboundHeaderSchema, inboundLineSchema } from '@/features/inventory/schemas';
-import { toBaseQuantity, toBaseUnitCost } from '@/features/inventory/receiving';
+import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving';
 import { FieldError } from '@/shared/components/forms/FieldError';
 import { fieldBorder } from '@/shared/components/forms/fieldBorder';
 import { QuickAddOption } from '@/features/produk/QuickAddOption';
@@ -113,6 +113,8 @@ export default function BarangMasukPage() {
         invoice: '',
         date: new Date().toISOString().split('T')[0],
         warehouse: '',
+        discount: 0,
+        freight: 0,
         lines: [],
       },
     });
@@ -159,12 +161,27 @@ export default function BarangMasukPage() {
 
   // ─── Derived totals ─────────────────────────────────────────────────────────
   const watchedLines = watch('lines') ?? [];
-  const totalUnits  = watchedLines.reduce((s, line, i) => {
-    const meta = linesMeta[i];
-    const unit = meta?.units.find(u => u.unitId === line?.unitId) ?? meta?.units[0];
-    return s + (Number(line?.qty) || 0) * (unit?.factor ?? 1);
-  }, 0);
-  const totalCost   = watchedLines.reduce((s, l) => s + (Number(l?.qty) || 0) * (Number(l?.cost) || 0), 0);
+  const headerDiscount = Number(watch('discount')) || 0;
+  const freightCost = Number(watch('freight')) || 0;
+  const receiptCosts = allocateReceiptCosts(
+    watchedLines.map((line, i) => {
+      const meta = linesMeta[i];
+      const unit = meta?.units.find(u => u.unitId === line?.unitId) ?? meta?.units[0];
+      return {
+        qty: Number(line?.qty) || 0,
+        bonusQty: Number(line?.bonusQty) || 0,
+        unitCost: Number(line?.cost) || 0,
+        discount: Number(line?.discount) || 0,
+        factor: unit?.factor ?? 1,
+      };
+    }),
+    headerDiscount,
+    freightCost,
+  );
+  const totalUnits  = receiptCosts.lines.reduce((sum, line) => sum + line.baseQty, 0);
+  const totalCost   = roundMoney(
+    receiptCosts.lines.reduce((sum, line) => sum + line.baseQty * line.baseUnitCost, 0),
+  );
 
   // ─── Scan ────────────────────────────────────────────────────────────────────
   const fetchReceivingProduct = useCallback(async (productId: string): Promise<LineMeta | null> => {
@@ -236,7 +253,9 @@ export default function BarangMasukPage() {
       append({
         unitId: baseUnit.unitId,
         qty: 1,
+        bonusQty: 0,
         cost: baseUnit.unitCost,
+        discount: 0,
         batch: `B${new Date().getFullYear()}-${String(rowSeq).padStart(3, '0')}`,
         expiry: '',
       });
@@ -313,6 +332,9 @@ export default function BarangMasukPage() {
     const expired = line.expiry ? new Date(line.expiry + 'T00:00:00') <= TODAY : false;
     if (missing.length > 0) return { level: 'danger', text: `Belum lengkap: ${missing.join(', ')}` };
     if (expired) return { level: 'danger', text: 'Kedaluwarsa — perbarui tanggal' };
+    if ((Number(line.discount) || 0) > (Number(line.qty) || 0) * (Number(line.cost) || 0)) {
+      return { level: 'danger', text: 'Potongan melebihi subtotal' };
+    }
     if (meta.perishable) return { level: 'warn', text: 'Perishable · FEFO' };
     return { level: 'ok', text: 'Siap disimpan' };
   };
@@ -332,7 +354,21 @@ export default function BarangMasukPage() {
   // ─── Save ────────────────────────────────────────────────────────────────────
   const onSave = handleSubmit(async (data) => {
     let hasError = false;
+    if ((Number(data.discount) || 0) > receiptCosts.grossNet) {
+      setError('discount', {
+        type: 'manual',
+        message: 'Potongan faktur melebihi subtotal pembelian',
+      });
+      hasError = true;
+    }
     data.lines.forEach((line, i) => {
+      if ((Number(line.discount) || 0) > (Number(line.qty) || 0) * (Number(line.cost) || 0)) {
+        setError(`lines.${i}.discount`, {
+          type: 'manual',
+          message: 'Potongan melebihi subtotal baris',
+        });
+        hasError = true;
+      }
       if (linesMeta[i]?.perishable && !line.expiry) {
         setError(`lines.${i}.expiry`, { type: 'manual', message: 'Kedaluwarsa wajib diisi untuk produk perishable' });
         hasError = true;
@@ -352,11 +388,15 @@ export default function BarangMasukPage() {
         supplierId: data.supplierId,
         branchId: data.warehouse,
         receivedDate: data.date,
+        discountAmount: data.discount,
+        freightCost: data.freight,
         items: data.lines.map((line, i) => ({
           productId: linesMeta[i]?.productId ?? '',
           unitId: line.unitId,
           qty: line.qty,
+          bonusQty: line.bonusQty,
           unitCost: line.cost,
+          discount: line.discount,
           batchNumber: line.batch,
           expiryDate: line.expiry || null,
         })),
@@ -393,12 +433,20 @@ export default function BarangMasukPage() {
               <strong className="text-[#182230] tabular-nums">{totalUnits}</strong>
             </li>
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
-              <span>Total HPP</span>
-              <strong className="text-[#182230] tabular-nums">{formatIDR(totalCost)}</strong>
+              <span>Subtotal</span>
+              <strong className="text-[#182230] tabular-nums">{formatIDR(receiptCosts.grossNet)}</strong>
+            </li>
+            <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
+              <span>Potongan faktur</span>
+              <strong className="text-[#182230] tabular-nums">− {formatIDR(headerDiscount)}</strong>
+            </li>
+            <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
+              <span>Biaya angkut</span>
+              <strong className="text-[#182230] tabular-nums">+ {formatIDR(freightCost)}</strong>
             </li>
             <li className="pt-3 border-t border-[#e2e6ec] flex items-baseline justify-between gap-2 text-[15px] font-bold text-[#182230]">
-              <span>Baris</span>
-              <strong className="text-lg tabular-nums">{fields.length}</strong>
+              <span>Total HPP</span>
+              <strong className="text-lg tabular-nums">{formatIDR(totalCost)}</strong>
             </li>
           </ul>
         </div>
@@ -589,6 +637,54 @@ export default function BarangMasukPage() {
                 </div>
                 <FieldError>{errors.warehouse?.message}</FieldError>
               </div>
+              <div>
+                <div className="grid gap-1.5">
+                  <label htmlFor="discount" className="text-xs font-medium text-[#5a6675]">Potongan faktur</label>
+                  <Controller
+                    name="discount"
+                    control={control}
+                    render={({ field }) => (
+                      <NumericFormat
+                        id="discount"
+                        value={field.value || ''}
+                        onValueChange={({ floatValue }) => field.onChange(floatValue ?? 0)}
+                        thousandSeparator="."
+                        decimalSeparator=","
+                        prefix="Rp"
+                        allowNegative={false}
+                        placeholder="Rp0"
+                        inputMode="numeric"
+                        className={inputCls(!!errors.discount)}
+                      />
+                    )}
+                  />
+                </div>
+                <FieldError>{errors.discount?.message}</FieldError>
+              </div>
+              <div>
+                <div className="grid gap-1.5">
+                  <label htmlFor="freight" className="text-xs font-medium text-[#5a6675]">Biaya angkut</label>
+                  <Controller
+                    name="freight"
+                    control={control}
+                    render={({ field }) => (
+                      <NumericFormat
+                        id="freight"
+                        value={field.value || ''}
+                        onValueChange={({ floatValue }) => field.onChange(floatValue ?? 0)}
+                        thousandSeparator="."
+                        decimalSeparator=","
+                        prefix="Rp"
+                        allowNegative={false}
+                        placeholder="Rp0"
+                        inputMode="numeric"
+                        className={inputCls(!!errors.freight)}
+                      />
+                    )}
+                  />
+                </div>
+                <FieldError>{errors.freight?.message}</FieldError>
+              </div>
             </div>
           </section>
 
@@ -646,7 +742,8 @@ export default function BarangMasukPage() {
                     const watched    = watchedLines[index];
                     const selectedUnit = meta?.units.find(u => u.unitId === watched?.unitId) ?? meta?.units[0];
                     const factor     = selectedUnit?.factor ?? 1;
-                    const lineCost   = (Number(watched?.qty)  || 0) * (Number(watched?.cost) || 0);
+                    const costLine   = receiptCosts.lines[index];
+                    const bonusBase  = (Number(watched?.bonusQty) || 0) * factor;
                     const lineErrors = errors.lines?.[index];
                     const isDanger   = status.level === 'danger';
 
@@ -755,13 +852,40 @@ export default function BarangMasukPage() {
                             />
                             <FieldError>{lineErrors?.batch?.message}</FieldError>
                           </div>
+                          <div className="grid gap-1">
+                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`bonus-${field.id}`}>Bonus</label>
+                            <input
+                              id={`bonus-${field.id}`}
+                              type="number"
+                              min={0}
+                              {...register(`lines.${index}.bonusQty`)}
+                              className={fieldInputCls(!!lineErrors?.bonusQty)}
+                            />
+                            <FieldError>{lineErrors?.bonusQty?.message}</FieldError>
+                          </div>
+                          <div className="grid gap-1">
+                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`discount-${field.id}`}>Potongan baris</label>
+                            <Controller
+                              name={`lines.${index}.discount`}
+                              control={control}
+                              render={({ field: discountField }) => (
+                                <NumericFormat
+                                  id={`discount-${field.id}`}
+                                  value={discountField.value || ''}
+                                  onValueChange={({ floatValue }) => discountField.onChange(floatValue ?? 0)}
+                                  thousandSeparator="."
+                                  decimalSeparator=","
+                                  prefix="Rp"
+                                  allowNegative={false}
+                                  placeholder="Rp0"
+                                  inputMode="numeric"
+                                  className={fieldInputCls(!!lineErrors?.discount)}
+                                />
+                              )}
+                            />
+                            <FieldError>{lineErrors?.discount?.message}</FieldError>
+                          </div>
                         </div>
-                        {factor > 1 && meta && (
-                          <p className="m-0 text-[11px] text-[#8a94a3] tabular-nums">
-                            ≈ {formatIDR(toBaseUnitCost(Number(watched?.cost) || 0, factor))} / {meta.baseUnitCode}
-                          </p>
-                        )}
-
                         {/* ── Expiry — full width ── */}
                         <div className="grid gap-1">
                           <label className="text-xs font-medium text-[#5a6675]" htmlFor={`expiry-${field.id}`}>
@@ -785,12 +909,23 @@ export default function BarangMasukPage() {
                           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
                             <span className="text-[#5a6675]">Stok masuk</span>
                             <strong className="tabular-nums text-[#182230]">
-                              {toBaseQuantity(Number(watched?.qty) || 0, factor)} {meta?.baseUnitCode ?? ''}
+                              {costLine?.baseQty ?? 0} {meta?.baseUnitCode ?? ''}
+                              {bonusBase > 0 ? ` · bonus ${bonusBase}` : ''}
                             </strong>
                           </div>
                           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
-                            <span className="text-[#5a6675]">Subtotal HPP</span>
-                            <strong className="tabular-nums text-[#182230]">{formatIDR(lineCost)}</strong>
+                            <span className="text-[#5a6675]">
+                              HPP netto / {meta?.baseUnitCode ?? 'satuan dasar'}
+                            </span>
+                            <strong className="tabular-nums text-[#182230]">
+                              {formatIDR(costLine?.baseUnitCost ?? 0)}
+                            </strong>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
+                            <span className="text-[#5a6675]">Subtotal netto</span>
+                            <strong className="tabular-nums text-[#182230]">
+                              {formatIDR((costLine?.baseQty ?? 0) * (costLine?.baseUnitCost ?? 0))}
+                            </strong>
                           </div>
                         </div>
                       </li>

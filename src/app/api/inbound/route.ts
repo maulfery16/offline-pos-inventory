@@ -4,16 +4,17 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import type { Prisma } from '@prisma/client';
-import { toBaseQuantity, toBaseUnitCost } from '@/features/inventory/receiving';
+import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
-
-
 import { requireRole } from '@/core/auth/requireRole';
+
 interface InboundItem {
   productId: string;
   unitId: string;
   qty: number;
+  bonusQty?: number;
   unitCost: number;
+  discount?: number;
   batchNumber?: string;
   expiryDate?: string;
 }
@@ -21,11 +22,26 @@ interface InboundItem {
 interface InboundBody {
   supplierId: string;
   invoiceNumber: string;
+  discountAmount?: number;
+  freightCost?: number;
   items: InboundItem[];
   /** Branch receiving the goods. Defaults to the device's branch. */
   branchId?: string;
   /** Receipt date (YYYY-MM-DD or ISO). Defaults to now. */
   receivedDate?: string;
+}
+
+interface ResolvedLine {
+  item: InboundItem;
+  productId: string;
+  baseUnitId: string;
+  factor: number;
+  qty: number;
+  bonusQty: number;
+  unitCost: number;
+  discount: number;
+  autoUpdatePrice: boolean;
+  margin: number;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -90,9 +106,135 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Tanggal terima tidak valid' }, { status: 400 });
     }
 
-    let totalHPP = 0;
+    const headerDiscount = Number(body.discountAmount ?? 0);
+    const freight = Number(body.freightCost ?? 0);
+    if (
+      !Number.isFinite(headerDiscount) ||
+      headerDiscount < 0 ||
+      !Number.isFinite(freight) ||
+      freight < 0
+    ) {
+      return NextResponse.json(
+        { error: 'Potongan dan biaya angkut tidak boleh negatif' },
+        { status: 400 }
+      );
+    }
+
+    // Resolve products and units before costing the whole receipt.
+    const resolved: ResolvedLine[] = [];
+    for (const item of items) {
+      const { productId, unitId } = item;
+      const qty = Number(item.qty);
+      const bonusQty = Number(item.bonusQty ?? 0);
+      const unitCost = Number(item.unitCost);
+      const discount = Number(item.discount ?? 0);
+
+      if (
+        !productId ||
+        !unitId ||
+        !Number.isInteger(qty) ||
+        qty <= 0 ||
+        !Number.isInteger(bonusQty) ||
+        bonusQty < 0 ||
+        !Number.isFinite(unitCost) ||
+        unitCost < 0 ||
+        !Number.isFinite(discount) ||
+        discount < 0
+      ) {
+        return NextResponse.json(
+          { error: `Data baris tidak valid untuk produk: ${productId}` },
+          { status: 400 }
+        );
+      }
+      if (discount > qty * unitCost) {
+        return NextResponse.json(
+          { error: `Potongan baris melebihi subtotal untuk produk: ${productId}` },
+          { status: 400 }
+        );
+      }
+
+      // Accept either a UUID (id) or a SKU string as productId
+      const isUuid = UUID_RE.test(productId);
+      const product = await prisma.product.findFirst({
+        where: isUuid
+          ? { id: productId, tenantId, deletedAt: null }
+          : { sku: productId, tenantId, deletedAt: null },
+        select: {
+          id: true,
+          baseUnitId: true,
+          unitId: true,
+          autoUpdatePrice: true,
+          margin: true,
+        },
+      });
+      if (!product) {
+        return NextResponse.json({ error: `Product not found: ${productId}` }, { status: 400 });
+      }
+
+      const baseUnitId = product.baseUnitId ?? product.unitId;
+      if (!baseUnitId) {
+        return NextResponse.json(
+          { error: `Satuan dasar produk belum diatur: ${productId}` },
+          { status: 400 }
+        );
+      }
+
+      let factor = 1;
+      if (unitId !== baseUnitId) {
+        const conversion = await prisma.unitConversion.findFirst({
+          where: {
+            tenantId,
+            productId: product.id,
+            unitId,
+            deletedAt: null,
+          },
+          select: { conversionFactor: true },
+        });
+        if (!conversion) {
+          return NextResponse.json(
+            { error: `Satuan tidak valid untuk produk: ${productId}` },
+            { status: 400 }
+          );
+        }
+        factor = conversion.conversionFactor;
+      }
+
+      resolved.push({
+        item,
+        productId: product.id,
+        baseUnitId,
+        factor,
+        qty,
+        bonusQty,
+        unitCost,
+        discount,
+        autoUpdatePrice: product.autoUpdatePrice,
+        margin: Number(product.margin),
+      });
+    }
+
+    const costing = allocateReceiptCosts(
+      resolved.map((line) => ({
+        qty: line.qty,
+        bonusQty: line.bonusQty,
+        unitCost: line.unitCost,
+        discount: line.discount,
+        factor: line.factor,
+      })),
+      headerDiscount,
+      freight,
+    );
+
+    if (headerDiscount > costing.grossNet) {
+      return NextResponse.json(
+        { error: 'Potongan faktur melebihi nilai pembelian' },
+        { status: 400 }
+      );
+    }
+
     const createdBatches: string[] = [];
     let receiptId = '';
+    let totalHPP = 0;
 
     await prisma.$transaction(async (prismaTx: Prisma.TransactionClient) => {
       const receipt = await prismaTx.goodsReceipt.create({
@@ -102,108 +244,60 @@ export async function POST(request: NextRequest) {
           supplierId,
           invoiceNumber,
           receivedDate,
+          discountAmount: headerDiscount,
+          freightCost: freight,
         },
       });
       receiptId = receipt.id;
 
-      for (const item of items) {
-        const {
-          productId,
-          unitId,
-          batchNumber,
-          expiryDate,
-        } = item;
-        const qty = Number(item.qty);
-        const unitCost = Number(item.unitCost);
+      for (let i = 0; i < resolved.length; i++) {
+        const line = resolved[i];
+        const cost = costing.lines[i];
 
-        if (
-          !productId ||
-          !unitId ||
-          !Number.isInteger(qty) ||
-          qty <= 0 ||
-          !Number.isFinite(unitCost) ||
-          unitCost < 0
-        ) {
-          throw new Error(`Invalid item data for productId: ${productId}`);
-        }
-
-        // Accept either a UUID (id) or a SKU string as productId
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(productId);
-        const product = await prismaTx.product.findFirst({
-          where: isUuid
-            ? { id: productId, tenantId, deletedAt: null }
-            : { sku: productId, tenantId, deletedAt: null },
-        });
-        if (!product) {
-          throw new Error(`Product not found: ${productId}`);
-        }
-
-        const resolvedProductId = product.id;
-        const baseUnitId = product.baseUnitId ?? product.unitId;
-        if (!baseUnitId) {
-          throw new Error(`Satuan dasar produk belum diatur: ${productId}`);
-        }
-
-        // Batches always store base units + base-unit cost (same basis as FEFO/COGS).
-        let factor = 1;
-        let conversionId: string | null = null;
-        if (unitId !== baseUnitId) {
-          const conversion = await prismaTx.unitConversion.findFirst({
-            where: {
-              tenantId,
-              productId: resolvedProductId,
-              unitId,
-              deletedAt: null,
-            },
-            select: { id: true, conversionFactor: true },
-          });
-          if (!conversion) {
-            throw new Error(`Satuan tidak valid untuk produk: ${productId}`);
-          }
-          factor = conversion.conversionFactor;
-          conversionId = conversion.id;
-        }
-
-        const baseQty = toBaseQuantity(qty, factor);
-        const baseUnitCost = toBaseUnitCost(unitCost, factor);
-
-        // Create inventory batch
         const batch = await prismaTx.inventoryBatch.create({
           data: {
             tenantId,
             branchId: receiptBranchId,
-            productId: resolvedProductId,
+            productId: line.productId,
             receiptId: receipt.id,
-            batchNumber: batchNumber ?? null,
+            batchNumber: line.item.batchNumber ?? null,
             receivedDate,
-            expiryDate: expiryDate ? new Date(expiryDate) : null,
-            unitCost: baseUnitCost,
-            initialQty: baseQty,
-            currentQty: baseQty,
+            expiryDate: line.item.expiryDate ? new Date(line.item.expiryDate) : null,
+            unitCost: cost.baseUnitCost,
+            initialQty: cost.baseQty,
+            currentQty: cost.baseQty,
+            bonusQty: line.bonusQty * line.factor,
+            discountAmount: line.discount,
           },
         });
 
         createdBatches.push(batch.id);
-        totalHPP += baseQty * baseUnitCost;
+        totalHPP += cost.baseQty * cost.baseUnitCost;
 
         // iPos-style: purchasing updates the item's HPP. When the item opts in,
         // its selling price is recalculated from the master margin.
         await prismaTx.product.update({
-          where: { id: resolvedProductId },
+          where: { id: line.productId },
           data: {
-            baseCost: baseUnitCost,
-            ...(product.autoUpdatePrice
+            baseCost: cost.baseUnitCost,
+            ...(line.autoUpdatePrice
               ? {
-                  basePrice: sellingPriceFromMargin(baseUnitCost, Number(product.margin)),
-                  defaultPrice: sellingPriceFromMargin(baseUnitCost, Number(product.margin)),
+                  basePrice: sellingPriceFromMargin(cost.baseUnitCost, line.margin),
+                  defaultPrice: sellingPriceFromMargin(cost.baseUnitCost, line.margin),
                 }
               : {}),
           },
         });
-        if (conversionId) {
+
+        // Keep every unit cost consistent with the new base HPP.
+        const conversions = await prismaTx.unitConversion.findMany({
+          where: { tenantId, productId: line.productId, deletedAt: null },
+          select: { id: true, conversionFactor: true },
+        });
+        for (const conversion of conversions) {
           await prismaTx.unitConversion.update({
-            where: { id: conversionId },
-            data: { unitCost },
+            where: { id: conversion.id },
+            data: { unitCost: roundMoney(cost.baseUnitCost * conversion.conversionFactor) },
           });
         }
       }
@@ -216,7 +310,7 @@ export async function POST(request: NextRequest) {
         invoiceNumber,
         batchesCreated: createdBatches.length,
         batchIds: createdBatches,
-        totalHPP,
+        totalHPP: roundMoney(totalHPP),
       },
       { status: 201 }
     );

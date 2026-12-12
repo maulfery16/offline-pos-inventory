@@ -58,11 +58,27 @@ export function InboundReceiptDetailDialog({
                     <dd className="m-0 font-medium text-[#182230]">{receipt.branch.name}</dd>
                   </div>
                   <div>
-                    <dt className="text-[#8a94a3]">Total</dt>
+                    <dt className="text-[#8a94a3]">Total HPP</dt>
                     <dd className="m-0 font-medium tabular-nums text-[#182230]">
                       {receipt.totalQty} unit · {formatIDR(receipt.totalHpp)}
                     </dd>
                   </div>
+                  {receipt.discountAmount > 0 && (
+                    <div>
+                      <dt className="text-[#8a94a3]">Potongan faktur</dt>
+                      <dd className="m-0 font-medium tabular-nums text-[#182230]">
+                        − {formatIDR(receipt.discountAmount)}
+                      </dd>
+                    </div>
+                  )}
+                  {receipt.freightCost > 0 && (
+                    <div>
+                      <dt className="text-[#8a94a3]">Biaya angkut</dt>
+                      <dd className="m-0 font-medium tabular-nums text-[#182230]">
+                        + {formatIDR(receipt.freightCost)}
+                      </dd>
+                    </div>
+                  )}
                 </dl>
 
                 <div className="mt-4 hidden overflow-x-auto sm:block">
@@ -84,6 +100,11 @@ export function InboundReceiptDetailDialog({
                             <p className="m-0 font-mono text-[11px] text-[#8a94a3]">
                               {line.productSku}
                             </p>
+                            {line.discountAmount > 0 && (
+                              <p className="m-0 text-[11px] text-[#8a94a3]">
+                                Diskon {formatIDR(line.discountAmount)}
+                              </p>
+                            )}
                           </TableCell>
                           <TableCell className="text-[12px] text-[#5a6675]">
                             <p className="m-0">{line.batchNumber || '—'}</p>
@@ -91,6 +112,7 @@ export function InboundReceiptDetailDialog({
                               {line.expiryDate
                                 ? `ED ${formatDate(line.expiryDate)}`
                                 : 'Tanpa ED'}
+                              {line.bonusQty > 0 ? ` · bonus ${line.bonusQty}` : ''}
                             </p>
                           </TableCell>
                           <TableCell className="text-right text-[13px] tabular-nums text-[#182230]">
@@ -132,6 +154,10 @@ export function InboundReceiptDetailDialog({
                         {line.qty} × {formatIDR(line.unitCost)}
                         {line.batchNumber ? ` · ${line.batchNumber}` : ''}
                         {line.expiryDate ? ` · ED ${formatDate(line.expiryDate)}` : ''}
+                        {line.bonusQty > 0 ? ` · bonus ${line.bonusQty}` : ''}
+                        {line.discountAmount > 0
+                          ? ` · diskon ${formatIDR(line.discountAmount)}`
+                          : ''}
                       </p>
                     </li>
                   ))}

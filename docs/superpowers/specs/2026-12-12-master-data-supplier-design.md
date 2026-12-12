@@ -101,18 +101,26 @@ item; purchasing only captures unit, quantity and HPP per unit, and iPos 4
 Mobile 2.1 "Update Harga Pokok ke Master Item ketika membuat Pembelian".
 Applying that here:
 
-- A receiving line holds: product, unit (base or conversion), qty, HPP per
-  selected unit, batch number, expiry. **Margin % and the derived selling
-  price are removed** — they belong to the product master (price scheme +
-  tiers). Receiving never rewrites `basePrice`/`defaultPrice`.
+- A receiving line holds: product, unit (base or conversion), qty, bonus qty,
+  HPP per selected unit, line discount, batch number, expiry. **Margin % and the
+  derived selling price are removed** — they belong to the product master (price
+  scheme + tiers). Receiving never rewrites `basePrice`/`defaultPrice` unless
+  the product opts into auto pricing.
+- Receipt-level discount and freight are allocated proportionally over line net
+  values (`qty × HPP − line discount`); when every line is free, they are spread
+  by base quantity instead. Batches store the total received quantity (paid +
+  bonus) and the net base-unit cost, so COGS/FEFO use the real landed cost.
+- The batch also keeps `bonusQty` (base units) and the line discount for the
+  receipt history. History shows receipt discount/freight and per-line bonus.
 - Batches store base units and base-unit cost (the FEFO/COGS basis). The API
   resolves the unit factor server-side, validates that the unit belongs to the
   product, and computes `qty × factor` and `unitCost ÷ factor`.
 - The scan fetches the full product for pricing/units, pre-fills HPP from
   `baseCost` (or the conversion's `unitCost`), and shows the base-unit cost
   hint when a conversion unit is selected.
-- Saving updates the master `baseCost` to the latest received base cost and,
-  when receiving in a conversion unit, that conversion row's `unitCost`.
+- Saving updates the master `baseCost` to the latest received base cost and
+  recalculates **every** conversion row's `unitCost` (`baseCost × factor`) so
+  all units stay consistent.
 - **Auto price from margin (iPos setting):** the product master stores `margin`
   (%) and `autoUpdatePrice`. In the Harga Jual tab, editing the selling price
   or the margin recalculates the other from `baseCost`. When `autoUpdatePrice`

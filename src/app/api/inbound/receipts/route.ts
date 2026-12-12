@@ -59,6 +59,8 @@ export async function GET(request: NextRequest) {
               batchNumber: true,
               initialQty: true,
               unitCost: true,
+              bonusQty: true,
+              discountAmount: true,
               expiryDate: true,
               product: { select: { sku: true, name: true } },
             },
@@ -79,6 +81,8 @@ export async function GET(request: NextRequest) {
           qty: batch.initialQty,
           unitCost,
           subtotal: batch.initialQty * unitCost,
+          bonusQty: batch.bonusQty,
+          discountAmount: Number(batch.discountAmount),
         };
       });
 
@@ -87,6 +91,8 @@ export async function GET(request: NextRequest) {
         invoiceNumber: receipt.invoiceNumber,
         receivedDate: receipt.receivedDate,
         createdAt: receipt.createdAt,
+        discountAmount: Number(receipt.discountAmount),
+        freightCost: Number(receipt.freightCost),
         supplier: receipt.supplier,
         branch: receipt.branch,
         lineCount: lines.length,

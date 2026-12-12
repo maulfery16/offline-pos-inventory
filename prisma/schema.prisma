@@ -290,6 +290,8 @@ model GoodsReceipt {
   supplierId    String           @db.Uuid
   invoiceNumber String           @db.VarChar(100)
   receivedDate  DateTime
+  discountAmount Decimal         @default(0) @db.Decimal(12, 2)
+  freightCost    Decimal         @default(0) @db.Decimal(12, 2)
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
   tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -402,6 +404,8 @@ model InventoryBatch {
   unitCost               Decimal                @db.Decimal(12, 2)
   initialQty             Int
   currentQty             Int
+  bonusQty               Int                    @default(0)
+  discountAmount         Decimal                @default(0) @db.Decimal(12, 2)
   isBlocked              Boolean                @default(false)
   hasAnomalyFlag         Boolean                @default(false)
   createdAt              DateTime               @default(now())
