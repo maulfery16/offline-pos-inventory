@@ -34,6 +34,7 @@ model Tenant {
   customerGroups   CustomerGroup[]
   customers        Customer[]
   suppliers        Supplier[]
+  goodsReceipts    GoodsReceipt[]
   unitConversions  UnitConversion[]
 
   @@map("tenants")
@@ -50,6 +51,7 @@ model Branch {
   deletedAt        DateTime?
   tenant           Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   inventoryBatches InventoryBatch[]
+  goodsReceipts    GoodsReceipt[]
   transactions     Transaction[]
   devices          Device[]
   shiftReports     ShiftReport[]
@@ -273,11 +275,30 @@ model Supplier {
   updatedAt   DateTime  @updatedAt @map("updated_at")
   deletedAt   DateTime? @map("deleted_at")
 
-  inventoryBatches InventoryBatch[]
+  goodsReceipts GoodsReceipt[]
 
   @@unique([tenantId, code])
   @@index([tenantId, deletedAt])
   @@map("suppliers")
+}
+
+// Feature: master-supplier — header for a barang-masuk submission
+model GoodsReceipt {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String           @db.Uuid
+  branchId      String           @db.Uuid
+  supplierId    String           @db.Uuid
+  invoiceNumber String           @db.VarChar(100)
+  receivedDate  DateTime
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch        Branch           @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  supplier      Supplier         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  batches       InventoryBatch[]
+
+  @@index([tenantId, receivedDate(sort: Desc)])
+  @@map("goods_receipts")
 }
 
 model Product {
@@ -372,7 +393,7 @@ model InventoryBatch {
   tenantId               String                 @db.Uuid
   branchId               String                 @db.Uuid
   productId              String                 @db.Uuid
-  supplierId             String?                @db.Uuid
+  receiptId              String?                @db.Uuid
   batchNumber            String?                @db.VarChar(100)
   receivedDate           DateTime
   expiryDate             DateTime?
@@ -387,7 +408,7 @@ model InventoryBatch {
   tenant                 Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch                 Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
   product                Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
-  supplier               Supplier?              @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  receipt                GoodsReceipt?          @relation(fields: [receiptId], references: [id], onDelete: SetNull)
   transactionItemBatches TransactionItemBatch[]
 
   @@index([tenantId, branchId, productId, expiryDate(sort: Asc), receivedDate(sort: Asc)])

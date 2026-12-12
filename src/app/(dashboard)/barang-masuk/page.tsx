@@ -1,12 +1,13 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
+import Link from 'next/link';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
   ScanBarcode, Info, CircleAlert, TriangleAlert, CircleCheck,
-  Trash2, ChevronDown, ChevronUp, ReceiptText,
+  Trash2, ChevronDown, ChevronUp, ReceiptText, History,
   AlertTriangle, Clock,
 } from 'lucide-react';
 import { cn } from '@/shared/utils';
@@ -386,6 +387,17 @@ export default function BarangMasukPage() {
 
         {/* ── Main column ─────────────────────────────────────────────────────── */}
         <div className="grid gap-5 min-w-0">
+
+          {/* ── History link ─────────────────────────────────────────────────── */}
+          <div className="flex justify-end">
+            <Link
+              href="/barang-masuk/riwayat"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[#e2e6ec] bg-white px-3 text-[13px] font-medium text-[#5a6675] transition-colors hover:border-[#0f6d5f] hover:text-[#0f6d5f]"
+            >
+              <History className="h-4 w-4" />
+              Riwayat penerimaan
+            </Link>
+          </div>
 
           {/* ── Stats strip — live session counters ─────────────────────────── */}
           <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">

@@ -90,8 +90,20 @@ export async function POST(request: NextRequest) {
 
     let totalHPP = 0;
     const createdBatches: string[] = [];
+    let receiptId = '';
 
     await prisma.$transaction(async (prismaTx: Prisma.TransactionClient) => {
+      const receipt = await prismaTx.goodsReceipt.create({
+        data: {
+          tenantId,
+          branchId: receiptBranchId,
+          supplierId,
+          invoiceNumber,
+          receivedDate,
+        },
+      });
+      receiptId = receipt.id;
+
       for (const item of items) {
         const {
           productId,
@@ -125,7 +137,7 @@ export async function POST(request: NextRequest) {
             tenantId,
             branchId: receiptBranchId,
             productId: resolvedProductId,
-            supplierId,
+            receiptId: receipt.id,
             batchNumber: batchNumber ?? null,
             receivedDate,
             expiryDate: expiryDate ? new Date(expiryDate) : null,
@@ -154,6 +166,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: true,
+        receiptId,
         invoiceNumber,
         batchesCreated: createdBatches.length,
         batchIds: createdBatches,

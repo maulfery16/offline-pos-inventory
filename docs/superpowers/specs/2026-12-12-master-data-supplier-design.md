@@ -72,6 +72,28 @@ pattern, without customer-group/discount concerns.
   created `InventoryBatch`.
 - **Navigation:** Mitra → Supplier.
 
+## Inbound receipt history
+
+A batch list alone cannot reconstruct a receipt: invoice numbers are not stored
+and two receipts from the same supplier on the same day are indistinguishable.
+Add a minimal receipt header:
+
+- `GoodsReceipt`: `tenantId`, `branchId`, `supplierId`, `invoiceNumber`,
+  `receivedDate`, timestamps; relations to tenant/branch/supplier; index on
+  `(tenantId, receivedDate desc)`.
+- `InventoryBatch.receiptId` (nullable, `ON DELETE SET NULL`). The earlier
+  `InventoryBatch.supplierId` is removed — the receipt owns the supplier, so
+  there is one source of truth.
+- `POST /api/inbound` creates one receipt per submission inside the same
+  transaction and links every batch to it.
+- `GET /api/inbound/receipts` lists receipts for the tenant with supplier,
+  branch, line count, total qty and total HPP; each row carries its batch lines
+  so the detail dialog needs no second request.
+- `/barang-masuk/riwayat` shows the list (search invoice/supplier, pagination,
+  mobile cards) and a read-only line detail dialog. Link from the Barang Masuk
+  page.
+- Existing batches without a receipt stay out of history (legacy data).
+
 ## Verification
 
 - Unit: `generateNextCode` prefix cases, supplier schema validation.
