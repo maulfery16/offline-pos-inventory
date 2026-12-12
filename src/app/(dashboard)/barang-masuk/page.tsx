@@ -40,6 +40,16 @@ const inboundFormSchema = inboundHeaderSchema.extend({
 });
 type InboundFormValues = z.infer<typeof inboundFormSchema>;
 
+const blankReceipt = (): InboundFormValues => ({
+  supplierId: '',
+  invoice: '',
+  date: new Date().toISOString().split('T')[0],
+  warehouse: '',
+  discount: 0,
+  freight: 0,
+  lines: [],
+});
+
 // ─── Display-only metadata not tracked by zod ─────────────────────────────────
 interface ReceivingUnit {
   unitId: string;
@@ -105,18 +115,10 @@ export default function BarangMasukPage() {
   }, []);
 
   // ─── RHF ────────────────────────────────────────────────────────────────────
-  const { register, handleSubmit, control, setError, setValue, watch, formState: { errors } } =
+  const { register, handleSubmit, control, setError, setValue, reset, watch, formState: { errors } } =
     useForm<InboundFormValues>({
       resolver: zodResolver(inboundFormSchema),
-      defaultValues: {
-        supplierId: '',
-        invoice: '',
-        date: new Date().toISOString().split('T')[0],
-        warehouse: '',
-        discount: 0,
-        freight: 0,
-        lines: [],
-      },
+      defaultValues: blankReceipt(),
     });
 
   const { fields, append, remove } = useFieldArray({ control, name: 'lines' });
@@ -409,9 +411,10 @@ export default function BarangMasukPage() {
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Gagal menyimpan');
       toast.success('Penerimaan barang berhasil disimpan.');
       triggerSync();
-      fields.forEach((_, i) => remove(fields.length - 1 - i));
-      setLinesMeta([]);
       setShowSaveDialog(false);
+      reset(blankReceipt());
+      setLinesMeta([]);
+      setScanInput('');
     } catch (err: unknown) {
       toast.error((err instanceof Error ? err.message : null) || 'Terjadi kesalahan. Coba lagi.');
     } finally {
