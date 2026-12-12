@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
       freight < 0
     ) {
       return NextResponse.json(
-        { error: 'Potongan dan biaya angkut tidak boleh negatif' },
+        { error: 'Diskon dan ongkos kirim tidak boleh negatif' },
         { status: 400 }
       );
     }
@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
       }
       if (discount > qty * unitCost) {
         return NextResponse.json(
-          { error: `Potongan baris melebihi subtotal untuk produk: ${productId}` },
+          { error: `Diskon item melebihi subtotal untuk produk: ${productId}` },
           { status: 400 }
         );
       }
@@ -227,7 +227,7 @@ export async function POST(request: NextRequest) {
 
     if (headerDiscount > costing.grossNet) {
       return NextResponse.json(
-        { error: 'Potongan faktur melebihi nilai pembelian' },
+        { error: 'Diskon faktur melebihi nilai pembelian' },
         { status: 400 }
       );
     }

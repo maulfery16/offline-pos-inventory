@@ -65,7 +65,7 @@ export function InboundReceiptDetailDialog({
                   </div>
                   {receipt.discountAmount > 0 && (
                     <div>
-                      <dt className="text-[#8a94a3]">Potongan faktur</dt>
+                      <dt className="text-[#8a94a3]">Diskon faktur</dt>
                       <dd className="m-0 font-medium tabular-nums text-[#182230]">
                         − {formatIDR(receipt.discountAmount)}
                       </dd>
@@ -73,7 +73,7 @@ export function InboundReceiptDetailDialog({
                   )}
                   {receipt.freightCost > 0 && (
                     <div>
-                      <dt className="text-[#8a94a3]">Biaya angkut</dt>
+                      <dt className="text-[#8a94a3]">Ongkos kirim</dt>
                       <dd className="m-0 font-medium tabular-nums text-[#182230]">
                         + {formatIDR(receipt.freightCost)}
                       </dd>

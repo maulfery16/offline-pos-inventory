@@ -93,7 +93,7 @@ export function TabHargaJual({ control, errors, watch, setValue, units, customer
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <label className="text-[12px] font-medium text-[#5a6675]">
-            {priceScheme === 'SINGLE' ? 'Harga Jual' : 'Harga Jual Dasar (Fallback)'}{' '}
+            {priceScheme === 'SINGLE' ? 'Harga Jual' : 'Harga Jual Dasar'}{' '}
             <span className="text-[#a52b22]">*</span>
           </label>
           <Controller
@@ -128,7 +128,7 @@ export function TabHargaJual({ control, errors, watch, setValue, units, customer
           )}
           {priceScheme !== 'SINGLE' && (
             <p className="text-[11px] text-[#8a94a3]">
-              Digunakan sebagai harga fallback jika tidak ada tier yang cocok
+              Dipakai jika tidak ada harga khusus yang cocok.
             </p>
           )}
         </div>
@@ -194,7 +194,7 @@ export function TabHargaJual({ control, errors, watch, setValue, units, customer
               <span className="mt-0.5 block text-[11px] leading-snug text-[#5a6675]">
                 Setiap penerimaan barang yang menyimpan HPP baru akan menghitung ulang{' '}
                 {priceScheme === 'SINGLE' ? 'harga jual' : 'harga jual dasar (fallback)'}{' '}
-                dari margin di atas. Tier harga tidak diubah.
+                dari margin di atas. Harga per satuan, jumlah, atau level tidak diubah.
               </span>
             </span>
           </label>

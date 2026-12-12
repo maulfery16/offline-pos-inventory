@@ -333,7 +333,7 @@ export default function BarangMasukPage() {
     if (missing.length > 0) return { level: 'danger', text: `Belum lengkap: ${missing.join(', ')}` };
     if (expired) return { level: 'danger', text: 'Kedaluwarsa — perbarui tanggal' };
     if ((Number(line.discount) || 0) > (Number(line.qty) || 0) * (Number(line.cost) || 0)) {
-      return { level: 'danger', text: 'Potongan melebihi subtotal' };
+      return { level: 'danger', text: 'Diskon item melebihi subtotal' };
     }
     if (meta.perishable) return { level: 'warn', text: 'Perishable · FEFO' };
     return { level: 'ok', text: 'Siap disimpan' };
@@ -357,7 +357,7 @@ export default function BarangMasukPage() {
     if ((Number(data.discount) || 0) > receiptCosts.grossNet) {
       setError('discount', {
         type: 'manual',
-        message: 'Potongan faktur melebihi subtotal pembelian',
+        message: 'Diskon faktur melebihi subtotal pembelian',
       });
       hasError = true;
     }
@@ -365,7 +365,7 @@ export default function BarangMasukPage() {
       if ((Number(line.discount) || 0) > (Number(line.qty) || 0) * (Number(line.cost) || 0)) {
         setError(`lines.${i}.discount`, {
           type: 'manual',
-          message: 'Potongan melebihi subtotal baris',
+          message: 'Diskon item melebihi subtotal baris',
         });
         hasError = true;
       }
@@ -437,11 +437,11 @@ export default function BarangMasukPage() {
               <strong className="text-[#182230] tabular-nums">{formatIDR(receiptCosts.grossNet)}</strong>
             </li>
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
-              <span>Potongan faktur</span>
+              <span>Diskon faktur</span>
               <strong className="text-[#182230] tabular-nums">− {formatIDR(headerDiscount)}</strong>
             </li>
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
-              <span>Biaya angkut</span>
+              <span>Ongkos kirim</span>
               <strong className="text-[#182230] tabular-nums">+ {formatIDR(freightCost)}</strong>
             </li>
             <li className="pt-3 border-t border-[#e2e6ec] flex items-baseline justify-between gap-2 text-[15px] font-bold text-[#182230]">
@@ -478,7 +478,7 @@ export default function BarangMasukPage() {
 
       <div className="flex gap-2 p-3 rounded-[10px] bg-[#e8eef7] text-[#12507f] text-xs leading-snug">
         <Info className="w-4 h-4 flex-none mt-px shrink-0" />
-        <span>Simpan menambah stok batch dan memakai HPP ini sebagai dasar COGS FEFO saat terjual.</span>
+        <span>Simpan menambah stok. HPP bersih dipakai untuk menghitung laba saat barang terjual.</span>
       </div>
     </>
   );
@@ -639,7 +639,7 @@ export default function BarangMasukPage() {
               </div>
               <div>
                 <div className="grid gap-1.5">
-                  <label htmlFor="discount" className="text-xs font-medium text-[#5a6675]">Potongan faktur</label>
+                  <label htmlFor="discount" className="text-xs font-medium text-[#5a6675]">Diskon faktur (Rp)</label>
                   <Controller
                     name="discount"
                     control={control}
@@ -663,7 +663,7 @@ export default function BarangMasukPage() {
               </div>
               <div>
                 <div className="grid gap-1.5">
-                  <label htmlFor="freight" className="text-xs font-medium text-[#5a6675]">Biaya angkut</label>
+                  <label htmlFor="freight" className="text-xs font-medium text-[#5a6675]">Ongkos kirim</label>
                   <Controller
                     name="freight"
                     control={control}
@@ -853,7 +853,7 @@ export default function BarangMasukPage() {
                             <FieldError>{lineErrors?.batch?.message}</FieldError>
                           </div>
                           <div className="grid gap-1">
-                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`bonus-${field.id}`}>Bonus</label>
+                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`bonus-${field.id}`}>Bonus (qty)</label>
                             <input
                               id={`bonus-${field.id}`}
                               type="number"
@@ -864,7 +864,7 @@ export default function BarangMasukPage() {
                             <FieldError>{lineErrors?.bonusQty?.message}</FieldError>
                           </div>
                           <div className="grid gap-1">
-                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`discount-${field.id}`}>Potongan baris</label>
+                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`discount-${field.id}`}>Diskon item (Rp)</label>
                             <Controller
                               name={`lines.${index}.discount`}
                               control={control}
@@ -915,14 +915,14 @@ export default function BarangMasukPage() {
                           </div>
                           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
                             <span className="text-[#5a6675]">
-                              HPP netto / {meta?.baseUnitCode ?? 'satuan dasar'}
+                              HPP bersih / {meta?.baseUnitCode ?? 'satuan dasar'}
                             </span>
                             <strong className="tabular-nums text-[#182230]">
                               {formatIDR(costLine?.baseUnitCost ?? 0)}
                             </strong>
                           </div>
                           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
-                            <span className="text-[#5a6675]">Subtotal netto</span>
+                            <span className="text-[#5a6675]">Subtotal bersih</span>
                             <strong className="tabular-nums text-[#182230]">
                               {formatIDR((costLine?.baseQty ?? 0) * (costLine?.baseUnitCost ?? 0))}
                             </strong>
