@@ -17,7 +17,7 @@ import { checkProductExpiry } from '@/features/inventory/expiryGuard';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { toast } from 'sonner';
 import { usePrinter } from '@/features/pos/hooks/usePrinter';
-import { SearchableSelect } from '@/shared/components/ui/select';
+import { SearchableSelect, Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/components/ui/select';
 
 type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
 
@@ -834,18 +834,24 @@ export default function KasirPage() {
                         </button>
                       </div>
                       {unitOptions.length > 1 && (
-                        <select
+                        <Select
                           value={item.unitId}
-                          onChange={(e) => changeLineUnit(item, e.target.value)}
-                          aria-label={`Satuan ${item.name}`}
-                          className="h-8 px-2 text-xs border border-[#cbd2dc] rounded-[6px] bg-white focus:outline-none focus:border-[#0f6d5f]"
+                          onValueChange={(value) => changeLineUnit(item, value)}
                         >
-                          {unitOptions.map((u) => (
-                            <option key={u.unitId || 'base'} value={u.unitId}>
-                              {u.unitCode || 'Satuan'}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger
+                            aria-label={`Satuan ${item.name}`}
+                            className="h-8 min-h-0 w-auto gap-1 rounded-[6px] px-2 text-xs"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {unitOptions.map((u) => (
+                              <SelectItem key={u.unitId} value={u.unitId}>
+                                {u.unitCode || 'Satuan'}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       )}
                       <button
                         type="button"
