@@ -58,3 +58,6 @@ next-env.d.ts
 # Konfigurasi tool lokal per-mesin
 .mcp.json
 opencode.jsonc
+
+# Impeccable review artifacts
+.impeccable/review/
