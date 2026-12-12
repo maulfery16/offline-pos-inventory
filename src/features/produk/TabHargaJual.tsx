@@ -90,7 +90,7 @@ export function TabHargaJual({ control, errors, watch, setValue, units, customer
       </div>
 
       {/* Harga Jual Dasar + Margin */}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid items-start gap-4 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <label className="text-[12px] font-medium text-[#5a6675]">
             {priceScheme === 'SINGLE' ? 'Harga Jual' : 'Harga Jual Dasar (Fallback)'}{' '}
