@@ -94,6 +94,7 @@ const mainNavigationItems: NavigationItem[] = [
     children: [
       { label: 'Pelanggan',      href: '/pelanggan' },
       { label: 'Grup Pelanggan', href: '/grup-pelanggan' },
+      { label: 'Supplier',       href: '/supplier' },
     ],
   },
   { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['admin', 'owner'] },

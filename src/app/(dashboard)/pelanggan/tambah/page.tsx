@@ -15,7 +15,7 @@ import type { CustomerRow } from '@/features/customers/types';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { useDatabase } from '@/core/db/hooks';
 import { syncDatabase } from '@/core/sync/index';
-import { WilayahCascadeSearchable } from '@/features/customers/components/WilayahCascadeSearchable';
+import { WilayahCascadeSearchable } from '@/features/wilayah/components/WilayahCascadeSearchable';
 import { useCustomerGroups } from '@/features/customer-groups/hooks/useCustomerGroups';
 import {
   Select,

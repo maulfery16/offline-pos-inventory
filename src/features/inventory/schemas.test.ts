@@ -91,7 +91,7 @@ describe('Property 5: productFormSchema enforces non-negative price', () => {
 describe('Property 6: inboundHeaderSchema validates date format', () => {
   it('Valid: non-empty fields with valid date → parse succeeds', () => {
     const result = inboundHeaderSchema.safeParse({
-      supplier: 'PT Maju',
+      supplierId: 'PT Maju',
       invoice: 'INV-001',
       warehouse: 'Gudang Utama',
       date: '2024-01-15',
@@ -117,8 +117,8 @@ describe('Property 6: inboundHeaderSchema validates date format', () => {
         fc.string({ minLength: 1 }),
         fc.string({ minLength: 1 }),
         validDateArb,
-        (supplier, invoice, warehouse, date) => {
-          const result = inboundHeaderSchema.safeParse({ supplier, invoice, warehouse, date });
+        (supplierId, invoice, warehouse, date) => {
+          const result = inboundHeaderSchema.safeParse({ supplierId, invoice, warehouse, date });
           expect(result.success).toBe(true);
         }
       )
@@ -127,7 +127,7 @@ describe('Property 6: inboundHeaderSchema validates date format', () => {
 
   it('Invalid: date "not-a-date" → safeParse fails on date', () => {
     const result = inboundHeaderSchema.safeParse({
-      supplier: 'PT Maju',
+      supplierId: 'PT Maju',
       invoice: 'INV-001',
       warehouse: 'Gudang Utama',
       date: 'not-a-date',
@@ -141,7 +141,7 @@ describe('Property 6: inboundHeaderSchema validates date format', () => {
 
   it('Invalid: date "2024-13-01" (invalid month) → safeParse fails on date', () => {
     const result = inboundHeaderSchema.safeParse({
-      supplier: 'PT Maju',
+      supplierId: 'PT Maju',
       invoice: 'INV-001',
       warehouse: 'Gudang Utama',
       date: '2024-13-01',
@@ -155,7 +155,7 @@ describe('Property 6: inboundHeaderSchema validates date format', () => {
 
   it('Invalid: date "24-01-15" (wrong format) → safeParse fails on date', () => {
     const result = inboundHeaderSchema.safeParse({
-      supplier: 'PT Maju',
+      supplierId: 'PT Maju',
       invoice: 'INV-001',
       warehouse: 'Gudang Utama',
       date: '24-01-15',
@@ -169,7 +169,7 @@ describe('Property 6: inboundHeaderSchema validates date format', () => {
 
   it('Invalid: empty supplier → safeParse fails on supplier', () => {
     const result = inboundHeaderSchema.safeParse({
-      supplier: '',
+      supplierId: '',
       invoice: 'INV-001',
       warehouse: 'Gudang Utama',
       date: '2024-01-15',
@@ -177,7 +177,7 @@ describe('Property 6: inboundHeaderSchema validates date format', () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       const fields = result.error.issues.map((i) => i.path[0]);
-      expect(fields).toContain('supplier');
+      expect(fields).toContain('supplierId');
     }
   });
 });

@@ -17,7 +17,7 @@ export const productFormSchema = z.object({
 });
 
 export const inboundHeaderSchema = z.object({
-  supplier: z.string().min(1, 'Supplier wajib diisi'),
+  supplierId: z.string().min(1, 'Supplier wajib dipilih'),
   invoice: z.string().min(1, 'Nomor faktur wajib diisi'),
   date: dateStr,
   warehouse: z.string().min(1, 'Gudang tujuan wajib diisi'),

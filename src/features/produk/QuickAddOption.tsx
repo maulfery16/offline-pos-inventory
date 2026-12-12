@@ -8,6 +8,7 @@ import { syncDatabase } from '@/core/sync';
 import { newCategorySchema } from '@/features/categories/schemas';
 import { newBrandSchema } from '@/features/brands/schemas';
 import { newUnitSchema } from '@/features/units/schemas';
+import { newSupplierSchema } from '@/features/suppliers/schemas';
 import { Input } from '@/shared/components/ui/input';
 import {
   Dialog,
@@ -17,7 +18,7 @@ import {
 } from '@/shared/components/ui/dialog';
 import { cn } from '@/shared/utils';
 
-export type OptionKind = 'category' | 'brand' | 'unit';
+export type OptionKind = 'category' | 'brand' | 'unit' | 'supplier';
 
 export interface CreatedOption {
   id: string;
@@ -35,6 +36,8 @@ interface QuickAddConfig {
   primaryLabel: string;
   primaryPlaceholder: string;
   primaryMaxLength: number;
+  /** Master data stored in uppercase (unit/category/brand); suppliers keep their case. */
+  uppercase: boolean;
   secondaryLabel?: string;
   secondaryPlaceholder?: string;
   secondaryMaxLength?: number;
@@ -50,6 +53,7 @@ const CONFIG: Record<OptionKind, QuickAddConfig> = {
     primaryLabel: 'Nama Jenis',
     primaryPlaceholder: 'Contoh: MAKANAN INSTAN',
     primaryMaxLength: 100,
+    uppercase: true,
     success: (name) => `Jenis "${name}" berhasil ditambahkan`,
   },
   brand: {
@@ -60,6 +64,7 @@ const CONFIG: Record<OptionKind, QuickAddConfig> = {
     primaryLabel: 'Nama Merek',
     primaryPlaceholder: 'Contoh: INDOFOOD',
     primaryMaxLength: 100,
+    uppercase: true,
     success: (name) => `Merek "${name}" berhasil ditambahkan`,
   },
   unit: {
@@ -70,10 +75,25 @@ const CONFIG: Record<OptionKind, QuickAddConfig> = {
     primaryLabel: 'Kode Satuan',
     primaryPlaceholder: 'Contoh: PCS',
     primaryMaxLength: 50,
+    uppercase: true,
     secondaryLabel: 'Keterangan (opsional)',
     secondaryPlaceholder: 'Contoh: Pieces',
     secondaryMaxLength: 200,
     success: (code) => `Satuan "${code}" berhasil ditambahkan`,
+  },
+  supplier: {
+    endpoint: '/api/suppliers',
+    buttonLabel: 'Tambah supplier baru',
+    title: 'Tambah Supplier',
+    description: 'Supplier baru langsung dipilih pada penerimaan ini.',
+    primaryLabel: 'Nama Supplier',
+    primaryPlaceholder: 'Contoh: PT Sumber Makmur',
+    primaryMaxLength: 255,
+    uppercase: false,
+    secondaryLabel: 'Nomor Telepon (opsional)',
+    secondaryPlaceholder: 'Contoh: 0812 3456 7890',
+    secondaryMaxLength: 30,
+    success: (name) => `Supplier "${name}" berhasil ditambahkan`,
   },
 };
 
@@ -109,12 +129,17 @@ export function QuickAddOption({ kind, onCreated }: QuickAddOptionProps) {
     e.preventDefault();
     e.stopPropagation(); // jangan men-trigger submit form produk induk (portal React tetap bubble)
 
-    const normalized = primary.trim().toUpperCase();
+    const normalized = config.uppercase ? primary.trim().toUpperCase() : primary.trim();
     const parsed = isUnit
       ? newUnitSchema.safeParse({ code: normalized, name: secondary.trim() || undefined })
       : kind === 'category'
         ? newCategorySchema.safeParse({ name: normalized })
-        : newBrandSchema.safeParse({ name: normalized });
+        : kind === 'supplier'
+          ? newSupplierSchema.safeParse({
+              name: normalized,
+              phone: secondary.trim() || undefined,
+            })
+          : newBrandSchema.safeParse({ name: normalized });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Input tidak valid');
       return;
@@ -126,7 +151,11 @@ export function QuickAddOption({ kind, onCreated }: QuickAddOptionProps) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
-          isUnit ? { code: normalized, name: secondary.trim() || undefined } : { name: normalized },
+          isUnit
+            ? { code: normalized, name: secondary.trim() || undefined }
+            : kind === 'supplier'
+              ? { name: normalized, phone: secondary.trim() || undefined }
+              : { name: normalized },
         ),
       });
       if (!res.ok) {
@@ -136,7 +165,7 @@ export function QuickAddOption({ kind, onCreated }: QuickAddOptionProps) {
           return;
         }
         throw new Error(
-          err.error ?? `Gagal menyimpan ${isUnit ? 'satuan' : kind === 'category' ? 'jenis' : 'merek'}`,
+          err.error ?? `Gagal menyimpan ${isUnit ? 'satuan' : kind === 'category' ? 'jenis' : kind === 'supplier' ? 'supplier' : 'merek'}`,
         );
       }
 
@@ -195,7 +224,7 @@ export function QuickAddOption({ kind, onCreated }: QuickAddOptionProps) {
                 }}
                 placeholder={config.primaryPlaceholder}
                 error={error ?? undefined}
-                className="uppercase"
+                className={config.uppercase ? 'uppercase' : undefined}
                 fullWidth
               />
               {config.secondaryLabel && (

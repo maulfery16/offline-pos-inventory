@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SearchableSelect } from '@/shared/components/ui/select';
 import { NumericFormat } from 'react-number-format';
 import { useDatabase } from '@/core/db/hooks';
 import { apiFetch } from '@/core/auth/client';
@@ -21,6 +21,16 @@ import { useSyncContext } from '@/core/sync/SyncContext';
 import { inboundHeaderSchema, inboundLineSchema } from '@/features/inventory/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
 import { fieldBorder } from '@/shared/components/forms/fieldBorder';
+import { QuickAddOption } from '@/features/produk/QuickAddOption';
+
+/** Sentinel so the "no supplier selected" option can live in the Radix Select. */
+const NONE = '__none__';
+
+interface SupplierOption {
+  id: string;
+  code: string;
+  name: string;
+}
 
 // ─── Combined schema ───────────────────────────────────────────────────────────
 const inboundFormSchema = inboundHeaderSchema.extend({
@@ -86,7 +96,7 @@ export default function BarangMasukPage() {
     useForm<InboundFormValues>({
       resolver: zodResolver(inboundFormSchema),
       defaultValues: {
-        supplier: '',
+        supplierId: '',
         invoice: '',
         date: new Date().toISOString().split('T')[0],
         warehouse: '',
@@ -103,6 +113,8 @@ export default function BarangMasukPage() {
   const [showSaveDialog, setShowSaveDialog] = useState(false);
 
   const [warehouseOptions, setWarehouseOptions] = useState<{ value: string; label: string }[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
+  const [suppliersLoading, setSuppliersLoading] = useState(true);
 
   useEffect(() => {
     apiFetch('/api/branches')
@@ -114,6 +126,23 @@ export default function BarangMasukPage() {
         setWarehouseOptions([]);
       });
   }, []);
+
+  const loadSuppliers = useCallback(async () => {
+    setSuppliersLoading(true);
+    try {
+      const res = await apiFetch('/api/suppliers?pageSize=200&sort=name');
+      if (res.ok) {
+        const json = (await res.json()) as { data?: SupplierOption[] };
+        setSuppliers(json.data ?? []);
+      }
+    } catch {
+      // keep the current list when the refresh fails
+    } finally {
+      setSuppliersLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadSuppliers(); }, [loadSuppliers]);
 
   // ─── Derived totals ─────────────────────────────────────────────────────────
   const watchedLines = watch('lines') ?? [];
@@ -240,6 +269,7 @@ export default function BarangMasukPage() {
     try {
       const payload = {
         invoiceNumber: data.invoice,
+        supplierId: data.supplierId,
         branchId: data.warehouse,
         receivedDate: data.date,
         items: data.lines.map((line, i) => ({
@@ -371,7 +401,7 @@ export default function BarangMasukPage() {
             </div>
             <div className="hidden sm:block p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
               <span className="text-xs text-[#5a6675]">Supplier</span>
-              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{watch('supplier') || <span className="text-[#8a94a3] font-normal">—</span>}</p>
+              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{suppliers.find(s => s.id === watch('supplierId'))?.name || <span className="text-[#8a94a3] font-normal">—</span>}</p>
               <span className="text-xs text-[#5a6675]">Dari form</span>
             </div>
             <div className="hidden sm:block p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
@@ -394,15 +424,51 @@ export default function BarangMasukPage() {
               <div>
                 <div className="grid gap-1.5">
                   <label htmlFor="supplier" className="text-xs font-medium text-[#5a6675]">Supplier</label>
-                  <input
-                    id="supplier"
-                    type="text"
-                    placeholder="Nama supplier…"
-                    {...register('supplier')}
-                    className={inputCls(!!errors.supplier)}
+                  <Controller
+                    name="supplierId"
+                    control={control}
+                    render={({ field }) => (
+                      <div className="flex items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <SearchableSelect
+                            id="supplier"
+                            value={field.value || NONE}
+                            onValueChange={v => field.onChange(v === NONE ? '' : v)}
+                            options={[
+                              {
+                                value: NONE,
+                                label: suppliersLoading ? 'Memuat supplier…' : '-- Pilih Supplier --',
+                              },
+                              ...suppliers.map(s => ({ value: s.id, label: s.name })),
+                            ]}
+                            searchPlaceholder="Cari supplier…"
+                            emptyMessage="Supplier tidak ditemukan."
+                            disabled={suppliersLoading}
+                            ariaLabel="Supplier"
+                            className={inputCls(!!errors.supplierId)}
+                          />
+                        </div>
+                        <QuickAddOption
+                          kind="supplier"
+                          onCreated={option => {
+                            setSuppliers(prev =>
+                              prev.some(s => s.id === option.id)
+                                ? prev
+                                : [...prev, {
+                                    id: option.id,
+                                    code: option.code ?? '',
+                                    name: option.name ?? '',
+                                  }],
+                            );
+                            field.onChange(option.id);
+                            void loadSuppliers();
+                          }}
+                        />
+                      </div>
+                    )}
                   />
                 </div>
-                <FieldError>{errors.supplier?.message}</FieldError>
+                <FieldError>{errors.supplierId?.message}</FieldError>
               </div>
               <div>
                 <div className="grid gap-1.5">
