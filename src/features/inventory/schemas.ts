@@ -24,9 +24,9 @@ export const inboundHeaderSchema = z.object({
 });
 
 export const inboundLineSchema = z.object({
+  unitId: z.string().uuid('Satuan wajib dipilih'),
   qty: z.coerce.number().int().min(1, 'Qty minimal 1'),
   cost: z.coerce.number().min(0, 'HPP tidak boleh negatif'),
-  margin: z.coerce.number().min(0, 'Margin minimal 0').max(100, 'Margin maksimal 100'),
   batch: z.string().min(1, 'No. batch wajib diisi'),
   expiry: z
     .string()

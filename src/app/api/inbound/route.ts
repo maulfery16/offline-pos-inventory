@@ -4,16 +4,17 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import type { Prisma } from '@prisma/client';
+import { toBaseQuantity, toBaseUnitCost } from '@/features/inventory/receiving';
 
 
 import { requireRole } from '@/core/auth/requireRole';
 interface InboundItem {
   productId: string;
+  unitId: string;
   qty: number;
   unitCost: number;
   batchNumber?: string;
   expiryDate?: string;
-  sellingPrice: number;
 }
 
 interface InboundBody {
@@ -107,14 +108,21 @@ export async function POST(request: NextRequest) {
       for (const item of items) {
         const {
           productId,
+          unitId,
           batchNumber,
           expiryDate,
         } = item;
         const qty = Number(item.qty);
         const unitCost = Number(item.unitCost);
-        const sellingPrice = Number(item.sellingPrice);
 
-        if (!productId || qty <= 0 || unitCost < 0 || sellingPrice < 0) {
+        if (
+          !productId ||
+          !unitId ||
+          !Number.isInteger(qty) ||
+          qty <= 0 ||
+          !Number.isFinite(unitCost) ||
+          unitCost < 0
+        ) {
           throw new Error(`Invalid item data for productId: ${productId}`);
         }
 
@@ -130,6 +138,33 @@ export async function POST(request: NextRequest) {
         }
 
         const resolvedProductId = product.id;
+        const baseUnitId = product.baseUnitId ?? product.unitId;
+        if (!baseUnitId) {
+          throw new Error(`Satuan dasar produk belum diatur: ${productId}`);
+        }
+
+        // Batches always store base units + base-unit cost (same basis as FEFO/COGS).
+        let factor = 1;
+        let conversionId: string | null = null;
+        if (unitId !== baseUnitId) {
+          const conversion = await prismaTx.unitConversion.findFirst({
+            where: {
+              tenantId,
+              productId: resolvedProductId,
+              unitId,
+              deletedAt: null,
+            },
+            select: { id: true, conversionFactor: true },
+          });
+          if (!conversion) {
+            throw new Error(`Satuan tidak valid untuk produk: ${productId}`);
+          }
+          factor = conversion.conversionFactor;
+          conversionId = conversion.id;
+        }
+
+        const baseQty = toBaseQuantity(qty, factor);
+        const baseUnitCost = toBaseUnitCost(unitCost, factor);
 
         // Create inventory batch
         const batch = await prismaTx.inventoryBatch.create({
@@ -141,23 +176,24 @@ export async function POST(request: NextRequest) {
             batchNumber: batchNumber ?? null,
             receivedDate,
             expiryDate: expiryDate ? new Date(expiryDate) : null,
-            unitCost,
-            initialQty: qty,
-            currentQty: qty,
+            unitCost: baseUnitCost,
+            initialQty: baseQty,
+            currentQty: baseQty,
           },
         });
 
         createdBatches.push(batch.id);
-        totalHPP += qty * unitCost;
+        totalHPP += baseQty * baseUnitCost;
 
-        // Update product's selling price if changed — basePrice adalah sumber harga kasir
-        if (
-          Number(product.defaultPrice) !== sellingPrice ||
-          Number(product.basePrice) !== sellingPrice
-        ) {
-          await prismaTx.product.update({
-            where: { id: resolvedProductId },
-            data: { defaultPrice: sellingPrice, basePrice: sellingPrice },
+        // iPos-style: purchasing updates the item's HPP, never its selling price.
+        await prismaTx.product.update({
+          where: { id: resolvedProductId },
+          data: { baseCost: baseUnitCost },
+        });
+        if (conversionId) {
+          await prismaTx.unitConversion.update({
+            where: { id: conversionId },
+            data: { unitCost },
           });
         }
       }

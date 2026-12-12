@@ -20,6 +20,7 @@ import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
 import { useSyncContext } from '@/core/sync/SyncContext';
 import { inboundHeaderSchema, inboundLineSchema } from '@/features/inventory/schemas';
+import { toBaseQuantity, toBaseUnitCost } from '@/features/inventory/receiving';
 import { FieldError } from '@/shared/components/forms/FieldError';
 import { fieldBorder } from '@/shared/components/forms/fieldBorder';
 import { QuickAddOption } from '@/features/produk/QuickAddOption';
@@ -40,10 +41,21 @@ const inboundFormSchema = inboundHeaderSchema.extend({
 type InboundFormValues = z.infer<typeof inboundFormSchema>;
 
 // ─── Display-only metadata not tracked by zod ─────────────────────────────────
+interface ReceivingUnit {
+  unitId: string;
+  code: string;
+  /** Base units per this unit (1 for the base unit). */
+  factor: number;
+  /** HPP per this unit from the product master. */
+  unitCost: number;
+}
+
 interface LineMeta {
+  productId: string;
   sku: string;
   name: string;
-  unit: string;
+  baseUnitCode: string;
+  units: ReceivingUnit[];
   perishable: boolean;
 }
 
@@ -93,7 +105,7 @@ export default function BarangMasukPage() {
   }, []);
 
   // ─── RHF ────────────────────────────────────────────────────────────────────
-  const { register, handleSubmit, control, setError, watch, formState: { errors } } =
+  const { register, handleSubmit, control, setError, setValue, watch, formState: { errors } } =
     useForm<InboundFormValues>({
       resolver: zodResolver(inboundFormSchema),
       defaultValues: {
@@ -147,13 +159,65 @@ export default function BarangMasukPage() {
 
   // ─── Derived totals ─────────────────────────────────────────────────────────
   const watchedLines = watch('lines') ?? [];
-  const totalUnits  = watchedLines.reduce((s, l) => s + (Number(l?.qty)  || 0), 0);
-  const totalCost   = watchedLines.reduce((s, l) => s + (Number(l?.qty)  || 0) * (Number(l?.cost) || 0), 0);
-  const totalSales  = watchedLines.reduce((s, l) => s + (Number(l?.qty)  || 0) * (Number(l?.cost) || 0) * (1 + (Number(l?.margin) || 0) / 100), 0);
-  const totalProfit = totalSales - totalCost;
-  const avgMargin   = totalSales > 0 ? ((totalProfit / totalSales) * 100).toFixed(1).replace('.', ',') : '0,0';
+  const totalUnits  = watchedLines.reduce((s, line, i) => {
+    const meta = linesMeta[i];
+    const unit = meta?.units.find(u => u.unitId === line?.unitId) ?? meta?.units[0];
+    return s + (Number(line?.qty) || 0) * (unit?.factor ?? 1);
+  }, 0);
+  const totalCost   = watchedLines.reduce((s, l) => s + (Number(l?.qty) || 0) * (Number(l?.cost) || 0), 0);
 
   // ─── Scan ────────────────────────────────────────────────────────────────────
+  const fetchReceivingProduct = useCallback(async (productId: string): Promise<LineMeta | null> => {
+    const res = await apiFetch(`/api/products/${productId}`);
+    if (!res.ok) return null;
+
+    const p = (await res.json()) as {
+      id: string;
+      sku: string;
+      name: string;
+      baseUnitId?: string | null;
+      unitId?: string | null;
+      baseCost?: number | string;
+      baseUnit?: { id: string; code: string } | null;
+      unitRef?: { id: string; code: string } | null;
+      unitConversions?: Array<{
+        unitId: string;
+        conversionFactor: number;
+        unitCost: number | string;
+        unit: { id: string; code: string };
+      }>;
+    };
+
+    const baseUnit = p.baseUnit ?? p.unitRef ?? null;
+    const baseUnitId = p.baseUnitId ?? p.unitId ?? baseUnit?.id ?? null;
+    if (!baseUnitId) return null;
+
+    const baseCost = Number(p.baseCost ?? 0);
+    const units: ReceivingUnit[] = [
+      {
+        unitId: baseUnitId,
+        code: baseUnit?.code ?? 'SATUAN',
+        factor: 1,
+        unitCost: baseCost,
+      },
+      ...(p.unitConversions ?? []).map(c => ({
+        unitId: c.unitId,
+        code: c.unit.code,
+        factor: c.conversionFactor,
+        unitCost: Number(c.unitCost ?? 0),
+      })),
+    ];
+
+    return {
+      productId: p.id,
+      sku: p.sku,
+      name: p.name,
+      baseUnitCode: baseUnit?.code ?? 'SATUAN',
+      units,
+      perishable: true,
+    };
+  }, []);
+
   const handleScan = useCallback(async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -161,28 +225,34 @@ export default function BarangMasukPage() {
     if (!sku) return;
 
     // Helper: add line from a product record
-    const addLine = (name: string, unit: string, defaultPrice = 0) => {
-      const idx = linesMeta.findIndex(m => m.sku === sku);
+    const addLine = (product: LineMeta) => {
+      const idx = linesMeta.findIndex(m => m.sku === product.sku);
       if (idx !== -1) {
-        toast.info(`SKU ${sku} sudah ada di baris ${idx + 1}. Ubah qty langsung di baris.`);
+        toast.info(`SKU ${product.sku} sudah ada di baris ${idx + 1}. Ubah qty langsung di baris.`);
         setScanInput('');
         return;
       }
-      append({ qty: 1, cost: defaultPrice, margin: 20, batch: `B${new Date().getFullYear()}-${String(rowSeq).padStart(3, '0')}`, expiry: '' });
-      setLinesMeta(prev => [...prev, { sku, name, unit: unit || 'pcs', perishable: true }]);
+      const baseUnit = product.units[0];
+      append({
+        unitId: baseUnit.unitId,
+        qty: 1,
+        cost: baseUnit.unitCost,
+        batch: `B${new Date().getFullYear()}-${String(rowSeq).padStart(3, '0')}`,
+        expiry: '',
+      });
+      setLinesMeta(prev => [...prev, product]);
       setRowSeq(prev => prev + 1);
       setScanInput('');
     };
 
-    // 1. Try WatermelonDB (local, fast) first
+    // 1. Find the product locally first (fast, covers offline scanning)
+    let productId: string | null = null;
     if (db) {
       try {
         const Q = await import('@nozbe/watermelondb').then(m => m.Q);
         const products = await db.collections.get('products').query(Q.where('sku', sku)).fetch();
         if (products.length > 0) {
-          const p = products[0] as any;
-          addLine(p.name as string, p.unit as string, Number(p.defaultPrice) || 0);
-          return;
+          productId = (products[0] as any).id as string;
         }
       } catch (error){
         console.log('Error while fetching products from WatermelonDB: ', error)
@@ -190,30 +260,38 @@ export default function BarangMasukPage() {
     }
 
     // 2. Fallback: query backend API (covers cases where WatermelonDB not yet synced)
-    try {
-      const res = await apiFetch(`/api/products?search=${encodeURIComponent(sku)}`);
-      if (res.ok) {
-        const json = await res.json() as { data: Array<{ id: string; sku: string; name: string; unit?: string; defaultPrice?: number }> };
-        const match = (json.data ?? []).find(p => p.sku === sku);
-        if (match) {
-          addLine(match.name, match.unit ?? 'pcs', match.defaultPrice ?? 0);
-          return;
+    if (!productId) {
+      try {
+        const res = await apiFetch(`/api/products?search=${encodeURIComponent(sku)}&limit=10`);
+        if (res.ok) {
+          const json = await res.json() as { data: Array<{ id: string; sku: string }> };
+          productId = (json.data ?? []).find(p => p.sku === sku)?.id ?? null;
         }
+      } catch (error){
+        console.log('Error while fetching products from API: ', error)
       }
-    } catch (error){
-      console.log('Error while fetching products from API: ', error)
     }
 
-    toast.error(
-      <span>
-        Produk tidak ditemukan.{' '}
-        <a href="/pengaturan/produk" className="underline font-semibold">
-          Tambahkan di Pengaturan
-        </a>
-      </span>
-    );
-    setScanInput('');
-  }, [scanInput, linesMeta, rowSeq, append, db]);
+    if (!productId) {
+      toast.error(
+        <span>
+          Produk tidak ditemukan.{' '}
+          <a href="/produk" className="underline font-semibold">
+            Tambahkan di Master Produk
+          </a>
+        </span>
+      );
+      setScanInput('');
+      return;
+    }
+
+    const product = await fetchReceivingProduct(productId);
+    if (!product) {
+      toast.error('Gagal memuat HPP dan satuan produk. Periksa koneksi lalu coba lagi.');
+      return;
+    }
+    addLine(product);
+  }, [scanInput, linesMeta, rowSeq, append, db, fetchReceivingProduct]);
 
   // ─── Remove ──────────────────────────────────────────────────────────────────
   const handleRemoveLine = useCallback((index: number) => {
@@ -227,6 +305,7 @@ export default function BarangMasukPage() {
     const meta = linesMeta[index];
     if (!line || !meta) return { level: 'ok', text: 'Siap disimpan' };
     const missing: string[] = [];
+    if (!line.unitId) missing.push('satuan');
     if ((Number(line.qty)  || 0) <= 0) missing.push('qty');
     if ((Number(line.cost) || 0) <= 0) missing.push('HPP');
     if (!String(line.batch ?? '').trim()) missing.push('no. batch');
@@ -242,7 +321,7 @@ export default function BarangMasukPage() {
   const issues: { level: string; text: string }[] = [];
   if (fields.length === 0) issues.push({ level: 'warn', text: 'Belum ada baris penerimaan. Pindai SKU untuk menambah baris.' });
   const incompleteCount = fields.filter((_, i) => getLineStatus(i).level === 'danger').length;
-  if (incompleteCount > 0) issues.push({ level: 'danger', text: `${incompleteCount} baris belum lengkap. Lengkapi batch, kedaluwarsa, qty dan HPP.` });
+  if (incompleteCount > 0) issues.push({ level: 'danger', text: `${incompleteCount} baris belum lengkap. Lengkapi satuan, batch, kedaluwarsa, qty dan HPP.` });
   const soonExpiringCount = watchedLines.filter(l => {
     if (!l?.expiry) return false;
     return (new Date(l.expiry + 'T00:00:00').getTime() - TODAY.getTime()) / 86400000 <= 30;
@@ -274,12 +353,12 @@ export default function BarangMasukPage() {
         branchId: data.warehouse,
         receivedDate: data.date,
         items: data.lines.map((line, i) => ({
-          productId: linesMeta[i]?.sku ?? '',
+          productId: linesMeta[i]?.productId ?? '',
+          unitId: line.unitId,
           qty: line.qty,
           unitCost: line.cost,
           batchNumber: line.batch,
           expiryDate: line.expiry || null,
-          sellingPrice: Math.round(line.cost * (1 + line.margin / 100)),
         })),
       };
       const res = await apiFetch('/api/inbound', {
@@ -310,24 +389,16 @@ export default function BarangMasukPage() {
         <div className="p-4">
           <ul className="grid gap-2.5 list-none m-0 p-0 text-sm">
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
-              <span>Total unit</span>
+              <span>Total unit dasar</span>
               <strong className="text-[#182230] tabular-nums">{totalUnits}</strong>
             </li>
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
               <span>Total HPP</span>
               <strong className="text-[#182230] tabular-nums">{formatIDR(totalCost)}</strong>
             </li>
-            <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
-              <span>Est. penjualan</span>
-              <strong className="text-[#182230] tabular-nums">{formatIDR(totalSales)}</strong>
-            </li>
-            <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
-              <span>Est. laba kotor</span>
-              <strong className="text-[#182230] tabular-nums">{formatIDR(totalProfit)}</strong>
-            </li>
             <li className="pt-3 border-t border-[#e2e6ec] flex items-baseline justify-between gap-2 text-[15px] font-bold text-[#182230]">
-              <span>Margin rata-rata</span>
-              <strong className="text-lg tabular-nums">{avgMargin}%</strong>
+              <span>Baris</span>
+              <strong className="text-lg tabular-nums">{fields.length}</strong>
             </li>
           </ul>
         </div>
@@ -573,7 +644,8 @@ export default function BarangMasukPage() {
                     const status     = getLineStatus(index);
                     const meta       = linesMeta[index];
                     const watched    = watchedLines[index];
-                    const sellPrice  = (Number(watched?.cost) || 0) * (1 + (Number(watched?.margin) || 0) / 100);
+                    const selectedUnit = meta?.units.find(u => u.unitId === watched?.unitId) ?? meta?.units[0];
+                    const factor     = selectedUnit?.factor ?? 1;
                     const lineCost   = (Number(watched?.qty)  || 0) * (Number(watched?.cost) || 0);
                     const lineErrors = errors.lines?.[index];
                     const isDanger   = status.level === 'danger';
@@ -590,7 +662,7 @@ export default function BarangMasukPage() {
                         <div className="flex items-start justify-between gap-3 min-w-0">
                           <div className="min-w-0 flex-1">
                             <p className="m-0 text-[15px] font-semibold leading-tight truncate">{meta?.name ?? '—'}</p>
-                            <p className="m-0 mt-0.5 text-xs text-[#5a6675] font-mono">{meta?.sku}{meta?.unit ? ' · ' + meta.unit : ''}</p>
+                            <p className="m-0 mt-0.5 text-xs text-[#5a6675] font-mono">{meta?.sku}{meta ? ' · ' + meta.baseUnitCode : ''}</p>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <StatusBadge level={status.level} text={status.text} />
@@ -619,7 +691,40 @@ export default function BarangMasukPage() {
                             <FieldError>{lineErrors?.qty?.message}</FieldError>
                           </div>
                           <div className="grid gap-1">
-                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`cost-${field.id}`}>HPP / unit</label>
+                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`unit-${field.id}`}>Satuan</label>
+                            <Controller
+                              name={`lines.${index}.unitId`}
+                              control={control}
+                              render={({ field: unitField }) => (
+                                <Select
+                                  value={unitField.value}
+                                  onValueChange={value => {
+                                    const next = meta?.units.find(u => u.unitId === value);
+                                    unitField.onChange(value);
+                                    if (next) {
+                                      setValue(`lines.${index}.cost`, next.unitCost, { shouldValidate: false });
+                                    }
+                                  }}
+                                >
+                                  <SelectTrigger id={`unit-${field.id}`} className={fieldInputCls(!!lineErrors?.unitId)}>
+                                    <SelectValue placeholder="Pilih satuan…" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {meta?.units.map(u => (
+                                      <SelectItem key={u.unitId} value={u.unitId}>
+                                        {u.code}{u.factor > 1 ? ` (${u.factor} ${meta.baseUnitCode})` : ''}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            />
+                            <FieldError>{lineErrors?.unitId?.message}</FieldError>
+                          </div>
+                          <div className="grid gap-1">
+                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`cost-${field.id}`}>
+                              HPP / {selectedUnit?.code ?? 'unit'}
+                            </label>
                             <Controller
                               name={`lines.${index}.cost`}
                               control={control}
@@ -641,17 +746,6 @@ export default function BarangMasukPage() {
                             <FieldError>{lineErrors?.cost?.message}</FieldError>
                           </div>
                           <div className="grid gap-1">
-                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`margin-${field.id}`}>Margin %</label>
-                            <input
-                              id={`margin-${field.id}`}
-                              type="number"
-                              min={0}
-                              {...register(`lines.${index}.margin`)}
-                              className={fieldInputCls(!!lineErrors?.margin)}
-                            />
-                            <FieldError>{lineErrors?.margin?.message}</FieldError>
-                          </div>
-                          <div className="grid gap-1">
                             <label className="text-xs font-medium text-[#5a6675]" htmlFor={`batch-${field.id}`}>No. batch</label>
                             <input
                               id={`batch-${field.id}`}
@@ -662,6 +756,11 @@ export default function BarangMasukPage() {
                             <FieldError>{lineErrors?.batch?.message}</FieldError>
                           </div>
                         </div>
+                        {factor > 1 && meta && (
+                          <p className="m-0 text-[11px] text-[#8a94a3] tabular-nums">
+                            ≈ {formatIDR(toBaseUnitCost(Number(watched?.cost) || 0, factor))} / {meta.baseUnitCode}
+                          </p>
+                        )}
 
                         {/* ── Expiry — full width ── */}
                         <div className="grid gap-1">
@@ -684,8 +783,10 @@ export default function BarangMasukPage() {
                         {/* ── Derived totals strip ── */}
                         <div className="rounded-[10px] overflow-hidden border border-[#e2e6ec] bg-[#e2e6ec]">
                           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
-                            <span className="text-[#5a6675]">Harga jual</span>
-                            <strong className="tabular-nums text-[#182230]">{formatIDR(sellPrice)}</strong>
+                            <span className="text-[#5a6675]">Stok masuk</span>
+                            <strong className="tabular-nums text-[#182230]">
+                              {toBaseQuantity(Number(watched?.qty) || 0, factor)} {meta?.baseUnitCode ?? ''}
+                            </strong>
                           </div>
                           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
                             <span className="text-[#5a6675]">Subtotal HPP</span>

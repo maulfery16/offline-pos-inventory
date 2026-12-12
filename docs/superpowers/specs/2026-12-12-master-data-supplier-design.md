@@ -94,6 +94,26 @@ Add a minimal receipt header:
   page.
 - Existing batches without a receipt stay out of history (legacy data).
 
+## Receiving lines (iPos 4 alignment)
+
+Reference: iPos 4/5 keeps HPP and multi-price (margin/nominal) in the master
+item; purchasing only captures unit, quantity and HPP per unit, and iPos 4
+Mobile 2.1 "Update Harga Pokok ke Master Item ketika membuat Pembelian".
+Applying that here:
+
+- A receiving line holds: product, unit (base or conversion), qty, HPP per
+  selected unit, batch number, expiry. **Margin % and the derived selling
+  price are removed** — they belong to the product master (price scheme +
+  tiers). Receiving never rewrites `basePrice`/`defaultPrice`.
+- Batches store base units and base-unit cost (the FEFO/COGS basis). The API
+  resolves the unit factor server-side, validates that the unit belongs to the
+  product, and computes `qty × factor` and `unitCost ÷ factor`.
+- The scan fetches the full product for pricing/units, pre-fills HPP from
+  `baseCost` (or the conversion's `unitCost`), and shows the base-unit cost
+  hint when a conversion unit is selected.
+- Saving updates the master `baseCost` to the latest received base cost and,
+  when receiving in a conversion unit, that conversion row's `unitCost`.
+
 ## Verification
 
 - Unit: `generateNextCode` prefix cases, supplier schema validation.

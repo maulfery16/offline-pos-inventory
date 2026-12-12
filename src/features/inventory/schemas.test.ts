@@ -13,6 +13,8 @@ import {
   inboundLineSchema,
 } from './schemas';
 
+const UNIT_ID = '11111111-1111-4111-8111-111111111111';
+
 // ---------------------------------------------------------------------------
 // Property 5 — productFormSchema enforces non-negative price
 // Validates: Requirements 2.9
@@ -187,22 +189,22 @@ describe('Property 6: inboundHeaderSchema validates date format', () => {
 // Validates: Requirements 2.11
 // ---------------------------------------------------------------------------
 describe('Property 7: inboundLineSchema enforces ranges and optional expiry', () => {
-  it('Valid: qty=1, cost=0, margin=0, batch, expiry="" → parse succeeds', () => {
+  it('Valid: qty=1, cost=0, base unit, batch, expiry="" → parse succeeds', () => {
     const result = inboundLineSchema.safeParse({
+      unitId: UNIT_ID,
       qty: 1,
       cost: 0,
-      margin: 0,
       batch: 'B001',
       expiry: '',
     });
     expect(result.success).toBe(true);
   });
 
-  it('Valid: qty=5, cost=100, margin=50, batch, expiry="2025-12-31" → parse succeeds', () => {
+  it('Valid: qty=5, cost=100, base unit, batch, expiry="2025-12-31" → parse succeeds', () => {
     const result = inboundLineSchema.safeParse({
+      unitId: UNIT_ID,
       qty: 5,
       cost: 100,
-      margin: 50,
       batch: 'B001',
       expiry: '2025-12-31',
     });
@@ -223,11 +225,10 @@ describe('Property 7: inboundLineSchema enforces ranges and optional expiry', ()
       fc.property(
         fc.integer({ min: 1, max: 10_000 }),         // qty >= 1
         fc.float({ min: 0, max: Math.fround(1_000_000), noNaN: true }), // cost >= 0
-        fc.float({ min: 0, max: 100, noNaN: true }),        // margin 0-100
         fc.string({ minLength: 1 }),                        // batch non-empty
         validExpiryArb,
-        (qty, cost, margin, batch, expiry) => {
-          const result = inboundLineSchema.safeParse({ qty, cost, margin, batch, expiry });
+        (qty, cost, batch, expiry) => {
+          const result = inboundLineSchema.safeParse({ unitId: UNIT_ID, qty, cost, batch, expiry });
           expect(result.success).toBe(true);
         }
       )
@@ -236,9 +237,9 @@ describe('Property 7: inboundLineSchema enforces ranges and optional expiry', ()
 
   it('Invalid: qty=0 → safeParse fails on qty', () => {
     const result = inboundLineSchema.safeParse({
+      unitId: UNIT_ID,
       qty: 0,
       cost: 100,
-      margin: 10,
       batch: 'B001',
       expiry: '',
     });
@@ -255,9 +256,9 @@ describe('Property 7: inboundLineSchema enforces ranges and optional expiry', ()
         fc.integer({ min: -10_000, max: 0 }),
         (qty) => {
           const result = inboundLineSchema.safeParse({
+            unitId: UNIT_ID,
             qty,
             cost: 0,
-            margin: 0,
             batch: 'B001',
             expiry: '',
           });
@@ -273,9 +274,9 @@ describe('Property 7: inboundLineSchema enforces ranges and optional expiry', ()
 
   it('Invalid: cost=-1 → safeParse fails on cost', () => {
     const result = inboundLineSchema.safeParse({
+      unitId: UNIT_ID,
       qty: 1,
       cost: -1,
-      margin: 10,
       batch: 'B001',
       expiry: '',
     });
@@ -286,26 +287,25 @@ describe('Property 7: inboundLineSchema enforces ranges and optional expiry', ()
     }
   });
 
-  it('Invalid: margin=101 → safeParse fails on margin', () => {
+  it('Invalid: missing unit → safeParse fails on unitId', () => {
     const result = inboundLineSchema.safeParse({
       qty: 1,
       cost: 100,
-      margin: 101,
       batch: 'B001',
       expiry: '',
     });
     expect(result.success).toBe(false);
     if (!result.success) {
       const fields = result.error.issues.map((i) => i.path[0]);
-      expect(fields).toContain('margin');
+      expect(fields).toContain('unitId');
     }
   });
 
   it('Invalid: empty batch → safeParse fails on batch', () => {
     const result = inboundLineSchema.safeParse({
+      unitId: UNIT_ID,
       qty: 1,
       cost: 100,
-      margin: 10,
       batch: '',
       expiry: '',
     });
@@ -318,9 +318,9 @@ describe('Property 7: inboundLineSchema enforces ranges and optional expiry', ()
 
   it('Invalid: expiry="invalid-date" → safeParse fails on expiry', () => {
     const result = inboundLineSchema.safeParse({
+      unitId: UNIT_ID,
       qty: 1,
       cost: 100,
-      margin: 10,
       batch: 'B001',
       expiry: 'invalid-date',
     });
@@ -333,9 +333,9 @@ describe('Property 7: inboundLineSchema enforces ranges and optional expiry', ()
 
   it('Valid: expiry="" (empty string, not perishable) → parse succeeds', () => {
     const result = inboundLineSchema.safeParse({
+      unitId: UNIT_ID,
       qty: 2,
       cost: 50,
-      margin: 20,
       batch: 'B002',
       expiry: '',
     });
