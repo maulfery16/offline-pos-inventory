@@ -40,7 +40,7 @@
 **Interfaces:**
 - Produces: `parseCodeSuffix(code: string, prefix?: string): number | null`, `generateNextCode(existingCodes: string[], prefix?: string): string`
 
-- [ ] **Step 1: Add failing prefix tests**
+- [x] **Step 1: Add failing prefix tests**
 
 ```ts
 it('prefix "SP" → "SP0001"', () => {
@@ -54,9 +54,9 @@ it('codes from another prefix are ignored', () => {
 });
 ```
 
-- [ ] **Step 2: Run tests, expect failure** — `npx vitest run src/features/customers/__tests__/generateNextCode.test.ts`
-- [ ] **Step 3: Add optional `prefix = 'PL'` to both functions; build code as `prefix + digits`.**
-- [ ] **Step 4: Add `Supplier` model + `Tenant.suppliers`, then migration SQL**
+- [x] **Step 2: Run tests, expect failure** — `npx vitest run src/features/customers/__tests__/generateNextCode.test.ts`
+- [x] **Step 3: Add optional `prefix = 'PL'` to both functions; build code as `prefix + digits`.**
+- [x] **Step 4: Add `Supplier` model + `Tenant.suppliers`, then migration SQL**
 
 ```sql
 CREATE TABLE "suppliers" (
@@ -82,8 +82,8 @@ ALTER TABLE "suppliers" ADD CONSTRAINT "suppliers_tenantId_fkey"
   FOREIGN KEY ("tenantId") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ```
 
-- [ ] **Step 5: `npx prisma migrate deploy && npx prisma generate`; run tests.** Expected: PASS.
-- [ ] **Step 6: Commit.**
+- [x] **Step 5: `npx prisma migrate deploy && npx prisma generate`; run tests.** Expected: PASS.
+- [x] **Step 6: Commit.**
 
 ---
 
@@ -98,10 +98,10 @@ ALTER TABLE "suppliers" ADD CONSTRAINT "suppliers_tenantId_fkey"
 **Interfaces:**
 - Produces: `supplierSchema`, `supplierUpdateSchema`, `SupplierInput`, `SupplierRow`, `getNextCodePreview(tenantId)`, `createSupplier(tenantId, input)`, `updateSupplier(tenantId, id, input)`, `softDeleteSupplier(tenantId, id)`, `CodeConflictError`.
 
-- [ ] **Step 1: Failing schema tests** — name required; `{ name: 'Toko' }` valid with phone/email omitted; `phone: '0812-3456-7890'` valid; `phone: 'abc'` invalid; `kabupatenId` without `provinsiId` invalid; bad email invalid.
-- [ ] **Step 2: Implement schema** — `name: min(1).max(255)`; `phone: /^[0-9+()\-\s]{6,30}$/` optional; `email` optional; wilayah ids optional; `.superRefine(wilayahPrefixRule)`.
-- [ ] **Step 3: Implement handlers** — mirror `features/customers/handlers.ts` with prefix `SP`, fields sans group/discount.
-- [ ] **Step 4: Run tests; commit.**
+- [x] **Step 1: Failing schema tests** — name required; `{ name: 'Toko' }` valid with phone/email omitted; `phone: '0812-3456-7890'` valid; `phone: 'abc'` invalid; `kabupatenId` without `provinsiId` invalid; bad email invalid.
+- [x] **Step 2: Implement schema** — `name: min(1).max(255)`; `phone: /^[0-9+()\-\s]{6,30}$/` optional; `email` optional; wilayah ids optional; `.superRefine(wilayahPrefixRule)`.
+- [x] **Step 3: Implement handlers** — mirror `features/customers/handlers.ts` with prefix `SP`, fields sans group/discount.
+- [x] **Step 4: Run tests; commit.**
 
 ---
 
@@ -114,10 +114,10 @@ ALTER TABLE "suppliers" ADD CONSTRAINT "suppliers_tenantId_fkey"
 - Consumes: Task 2 handlers + schemas.
 - Produces: `GET /api/suppliers?q=&page=&pageSize=&sort=&order=` → `{ data, total, page, pageSize, totalPages }`; `POST` → supplier 201; `PATCH/DELETE /[id]`; `GET /next-code` → `{ code }`.
 
-- [ ] **Step 1: Implement list/create** — `VALID_PAGE_SIZES = [10, 25, 50, 200]` (200 serves the picker), `VALID_SORTS = ['code','name']`; strip `code`/`tenantId`; 409 on `CodeConflictError`.
-- [ ] **Step 2: Implement detail/update/delete** — strip `code`; 404 when missing; soft delete.
-- [ ] **Step 3: Implement next-code.**
-- [ ] **Step 4: `npm run typecheck`; commit.**
+- [x] **Step 1: Implement list/create** — `VALID_PAGE_SIZES = [10, 25, 50, 200]` (200 serves the picker), `VALID_SORTS = ['code','name']`; strip `code`/`tenantId`; 409 on `CodeConflictError`.
+- [x] **Step 2: Implement detail/update/delete** — strip `code`; 404 when missing; soft delete.
+- [x] **Step 3: Implement next-code.**
+- [x] **Step 4: `npm run typecheck`; commit.**
 
 ---
 
@@ -134,11 +134,11 @@ ALTER TABLE "suppliers" ADD CONSTRAINT "suppliers_tenantId_fkey"
 - Consumes: Task 3 API; `supplierSchema`.
 - Produces: `/supplier` route; `SupplierFormDialog({ mode, open, onOpenChange, record, onSuccess })`.
 
-- [ ] **Step 1: Move component; update three imports; typecheck.**
-- [ ] **Step 2: Build `SupplierFormDialog`** — RHF + zod; code preview from `/api/suppliers/next-code`; fields Nama*, Telepon, Email, Alamat, Wilayah; submit POST/PATCH; 400 field errors; full-screen mobile dialog shell (fixed header, scrolling body, fixed footer).
-- [ ] **Step 3: Build `/supplier` page** — role guard, search input (300ms debounce), pagination, table (Kode/Nama/Telepon/Email/Wilayah? show name only), edit/delete actions, empty/loading/error states; `+ Tambah Supplier`.
-- [ ] **Step 4: Build delete confirmation; nav child; typecheck.**
-- [ ] **Step 5: Commit.**
+- [x] **Step 1: Move component; update three imports; typecheck.**
+- [x] **Step 2: Build `SupplierFormDialog`** — RHF + zod; code preview from `/api/suppliers/next-code`; fields Nama*, Telepon, Email, Alamat, Wilayah; submit POST/PATCH; 400 field errors; full-screen mobile dialog shell (fixed header, scrolling body, fixed footer).
+- [x] **Step 3: Build `/supplier` page** — role guard, search input (300ms debounce), pagination, table (Kode/Nama/Telepon/Email/Wilayah? show name only), edit/delete actions, empty/loading/error states; `+ Tambah Supplier`.
+- [x] **Step 4: Build delete confirmation; nav child; typecheck.**
+- [x] **Step 5: Commit.**
 
 ---
 
@@ -154,18 +154,18 @@ ALTER TABLE "suppliers" ADD CONSTRAINT "suppliers_tenantId_fkey"
 - Consumes: `GET/POST /api/suppliers`, `QuickAddOption`, `SearchableSelect`.
 - Produces: form value `supplierId: string`; submitting sends `supplierId`.
 
-- [ ] **Step 1: Add `supplier` quick-add config** (name primary, phone optional, no forced uppercase) + schema parse branch.
-- [ ] **Step 2: Replace input with `SearchableSelect` + `QuickAddOption`** — load suppliers on mount (`pageSize=200`), `onCreated` updates list and selects id, refetch after create.
-- [ ] **Step 3: Update schema/defaults/sidebar summary and payload (`supplierId`).**
-- [ ] **Step 4: `npm run typecheck` + `npm test`; commit.**
+- [x] **Step 1: Add `supplier` quick-add config** (name primary, phone optional, no forced uppercase) + schema parse branch.
+- [x] **Step 2: Replace input with `SearchableSelect` + `QuickAddOption`** — load suppliers on mount (`pageSize=200`), `onCreated` updates list and selects id, refetch after create.
+- [x] **Step 3: Update schema/defaults/sidebar summary and payload (`supplierId`).**
+- [x] **Step 4: `npm run typecheck` + `npm test`; commit.**
 
 ---
 
 ### Task 6: Rendered verification
 
-- [ ] **Step 1:** Start dev server; log in as admin.
-- [ ] **Step 2:** `impeccable shot /supplier --viewport 1440x900,390x844 --full` — check table, empty state, dialog.
-- [ ] **Step 3:** Drive the dialog open at mobile width; confirm header/footer stay, body scrolls, no clipping/overlap.
-- [ ] **Step 4:** Check barang-masuk: picker lists suppliers; quick-add creates and selects; grid alignment of button.
-- [ ] **Step 5:** `npx impeccable detect --json --changed`; fix mechanical findings.
-- [ ] **Step 6:** `npm run typecheck && npm test`; commit.
+- [x] **Step 1:** Start dev server; log in as admin.
+- [x] **Step 2:** `impeccable shot /supplier --viewport 1440x900,390x844 --full` — check table, empty state, dialog.
+- [x] **Step 3:** Drive the dialog open at mobile width; confirm header/footer stay, body scrolls, no clipping/overlap.
+- [x] **Step 4:** Check barang-masuk: picker lists suppliers; quick-add creates and selects; grid alignment of button.
+- [x] **Step 5:** `npx impeccable detect --json --changed`; fix mechanical findings.
+- [x] **Step 6:** `npm run typecheck && npm test`; commit.
