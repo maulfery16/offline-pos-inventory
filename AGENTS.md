@@ -193,6 +193,8 @@ Required (`.env`):
 
 - `PRODUCT.md` — Product strategy, users, capabilities, principles
 - `DESIGN.md` — Full design system specification
+- `docs/superpowers/specs/` — design specs (requirements + design), migrated from Kiro on 2026-12-12
+- `docs/superpowers/plans/` — implementation plans; check `**Status:**` for open tasks
 - `src/core/sync/README.md` — Sync engine details
 - `components.json` — Shadcn config (CSS variables, aliases)
 - `prisma/schema.prisma` — Complete data model

@@ -46,19 +46,12 @@ next-env.d.ts
 
 # Prisma
 
-# Kiro AI session data (lokal, tidak perlu di-commit)
-.kiro/sessions/
-.agents/
-.kiro/specs/**/*.meta.json
-
 # CodeGraph index (generated locally)
 .codegraph/
 
 # Claude Code files (jika muncul)
 .claude/
 
-# Kiro skills (local copies, already tracked via .agents/skills)
-.kiro/skills/
 # VS Code MCP config (machine-specific absolute paths)
 .vscode/mcp.json
 
