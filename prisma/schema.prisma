@@ -273,6 +273,8 @@ model Supplier {
   updatedAt   DateTime  @updatedAt @map("updated_at")
   deletedAt   DateTime? @map("deleted_at")
 
+  inventoryBatches InventoryBatch[]
+
   @@unique([tenantId, code])
   @@index([tenantId, deletedAt])
   @@map("suppliers")
@@ -370,6 +372,7 @@ model InventoryBatch {
   tenantId               String                 @db.Uuid
   branchId               String                 @db.Uuid
   productId              String                 @db.Uuid
+  supplierId             String?                @db.Uuid
   batchNumber            String?                @db.VarChar(100)
   receivedDate           DateTime
   expiryDate             DateTime?
@@ -384,6 +387,7 @@ model InventoryBatch {
   tenant                 Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch                 Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
   product                Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  supplier               Supplier?              @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   transactionItemBatches TransactionItemBatch[]
 
   @@index([tenantId, branchId, productId, expiryDate(sort: Asc), receivedDate(sort: Asc)])

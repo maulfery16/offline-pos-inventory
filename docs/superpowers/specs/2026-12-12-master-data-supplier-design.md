@@ -22,8 +22,9 @@ pattern, without customer-group/discount concerns.
 
 - Supplier is not synced to WatermelonDB: receiving goods already requires an
   online connection (`POST /api/inbound`).
-- `POST /api/inbound` still does not persist the supplier; only the form value
-  changes. (It already accepts an ignored `supplierId`.)
+- `POST /api/inbound` stores `supplierId` on every inventory batch it creates.
+  Receipt header data (invoice number) remains unmodeled — a pre-existing gap,
+  out of scope here.
 - No supplier portal, purchase orders, or payable tracking.
 
 ## Constraints
@@ -66,7 +67,9 @@ pattern, without customer-group/discount concerns.
 - **Barang masuk:** supplier text input → `SearchableSelect` reading
   `/api/suppliers`, with `QuickAddOption` (kind `supplier`: name required, phone
   optional) on its right. After save the list refreshes and the new supplier is
-  selected. `inboundHeaderSchema.supplier` becomes `supplierId` (required).
+  selected. `inboundHeaderSchema.supplier` becomes `supplierId` (required), and
+  the API validates the supplier belongs to the tenant and stores it on each
+  created `InventoryBatch`.
 - **Navigation:** Mitra → Supplier.
 
 ## Verification

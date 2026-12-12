@@ -17,7 +17,7 @@ interface InboundItem {
 }
 
 interface InboundBody {
-  supplierId?: string;
+  supplierId: string;
   invoiceNumber: string;
   items: InboundItem[];
   /** Branch receiving the goods. Defaults to the device's branch. */
@@ -41,13 +41,31 @@ export async function POST(request: NextRequest) {
     }
 
     const body: InboundBody = await request.json();
-    const { invoiceNumber, items, branchId: requestedBranchId, receivedDate: receivedDateRaw } = body;
+    const {
+      invoiceNumber,
+      items,
+      branchId: requestedBranchId,
+      receivedDate: receivedDateRaw,
+      supplierId,
+    } = body;
 
     if (!invoiceNumber || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
         { error: 'Missing required fields: invoiceNumber, items' },
         { status: 400 }
       );
+    }
+
+    if (!supplierId || !UUID_RE.test(supplierId)) {
+      return NextResponse.json({ error: 'Supplier wajib dipilih' }, { status: 400 });
+    }
+
+    const supplier = await prisma.supplier.findFirst({
+      where: { id: supplierId, tenantId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!supplier) {
+      return NextResponse.json({ error: 'Supplier tidak ditemukan' }, { status: 400 });
     }
 
     let receiptBranchId = jwtBranchId;
@@ -107,6 +125,7 @@ export async function POST(request: NextRequest) {
             tenantId,
             branchId: receiptBranchId,
             productId: resolvedProductId,
+            supplierId,
             batchNumber: batchNumber ?? null,
             receivedDate,
             expiryDate: expiryDate ? new Date(expiryDate) : null,
