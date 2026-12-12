@@ -12,6 +12,14 @@ export function formatIDR(amount: number): string {
 }
 
 /**
+ * Round a rupiah amount to 2 decimals (the storage precision).
+ * @example roundMoney(100 / 3) => 33.33
+ */
+export function roundMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+/**
  * Parse a formatted IDR string back to a number.
  * @example parseIDR("Rp 15.000") => 15000
  */

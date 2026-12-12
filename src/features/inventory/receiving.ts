@@ -1,9 +1,7 @@
 /** Feature: master-supplier — receiving unit conversion helpers */
+import { roundMoney } from '@/shared/utils/currency';
 
-/** Rupiah has 2 decimals; keep base cost consistent between UI preview and API write. */
-export function roundMoney(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
+export { roundMoney };
 
 /** Quantity received in a sales unit → quantity in the product's base unit. */
 export function toBaseQuantity(qty: number, factor: number): number {

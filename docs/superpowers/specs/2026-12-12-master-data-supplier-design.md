@@ -113,6 +113,12 @@ Applying that here:
   hint when a conversion unit is selected.
 - Saving updates the master `baseCost` to the latest received base cost and,
   when receiving in a conversion unit, that conversion row's `unitCost`.
+- **Auto price from margin (iPos setting):** the product master stores `margin`
+  (%) and `autoUpdatePrice`. In the Harga Jual tab, editing the selling price
+  or the margin recalculates the other from `baseCost`. When `autoUpdatePrice`
+  is on, a receipt recomputes `basePrice` and `defaultPrice` from the new base
+  cost × (1 + margin); price tiers are left untouched because they are
+  deliberately independent per unit/qty/level.
 
 ## Verification
 

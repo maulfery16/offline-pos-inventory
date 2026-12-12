@@ -67,6 +67,12 @@ export const productHargaJualSchema = z.object({
     .number()
     .min(0.01, 'Harga jual minimal Rp 1')
     .max(999_999_999.99, 'Harga jual terlalu besar'),
+  margin: z.coerce
+    .number()
+    .min(0, 'Margin tidak boleh negatif')
+    .max(999.99, 'Margin maksimal 999,99%')
+    .default(0),
+  autoUpdatePrice: z.boolean().default(false),
   priceTiers: z.array(priceTierRowSchema),
 });
 

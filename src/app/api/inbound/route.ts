@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import type { Prisma } from '@prisma/client';
 import { toBaseQuantity, toBaseUnitCost } from '@/features/inventory/receiving';
+import { sellingPriceFromMargin } from '@/shared/utils/pricing';
 
 
 import { requireRole } from '@/core/auth/requireRole';
@@ -185,10 +186,19 @@ export async function POST(request: NextRequest) {
         createdBatches.push(batch.id);
         totalHPP += baseQty * baseUnitCost;
 
-        // iPos-style: purchasing updates the item's HPP, never its selling price.
+        // iPos-style: purchasing updates the item's HPP. When the item opts in,
+        // its selling price is recalculated from the master margin.
         await prismaTx.product.update({
           where: { id: resolvedProductId },
-          data: { baseCost: baseUnitCost },
+          data: {
+            baseCost: baseUnitCost,
+            ...(product.autoUpdatePrice
+              ? {
+                  basePrice: sellingPriceFromMargin(baseUnitCost, Number(product.margin)),
+                  defaultPrice: sellingPriceFromMargin(baseUnitCost, Number(product.margin)),
+                }
+              : {}),
+          },
         });
         if (conversionId) {
           await prismaTx.unitConversion.update({

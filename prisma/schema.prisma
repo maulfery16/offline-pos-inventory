@@ -323,6 +323,8 @@ model Product {
   rack             String?           @db.VarChar(100)
   priceScheme      String            @default("SINGLE") @db.VarChar(20)
   basePrice        Decimal           @default(0) @db.Decimal(12, 2)
+  margin           Decimal           @default(0) @db.Decimal(5, 2)
+  autoUpdatePrice  Boolean           @default(false)
   baseUnitId       String?           @db.Uuid
   baseUnit         Unit?             @relation("ProductBaseUnit", fields: [baseUnitId], references: [id], onDelete: SetNull)
   createdAt        DateTime          @default(now())

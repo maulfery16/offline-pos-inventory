@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "products" ADD COLUMN "margin" DECIMAL(5,2) NOT NULL DEFAULT 0,
+ADD COLUMN "autoUpdatePrice" BOOLEAN NOT NULL DEFAULT false;

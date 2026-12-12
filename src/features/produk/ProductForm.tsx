@@ -49,7 +49,7 @@ const TAB_FIELDS: Array<{ value: string; label: string; fields: (keyof ProductFo
     label: 'Satuan',
     fields: ['baseUnitId', 'baseCost', 'baseBarcode', 'conversions'],
   },
-  { value: 'harga-jual', label: 'Harga Jual', fields: ['priceScheme', 'basePrice', 'priceTiers'] },
+  { value: 'harga-jual', label: 'Harga Jual', fields: ['priceScheme', 'basePrice', 'margin', 'autoUpdatePrice', 'priceTiers'] },
 ];
 
 const DEFAULT_VALUES: ProductFormValues = {
@@ -66,6 +66,8 @@ const DEFAULT_VALUES: ProductFormValues = {
   conversions: [],
   priceScheme: 'SINGLE',
   basePrice: 0,
+  margin: 0,
+  autoUpdatePrice: false,
   priceTiers: [],
 };
 
@@ -189,6 +191,8 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
           }>;
           priceScheme?: string;
           basePrice?: number;
+          margin?: number | string;
+          autoUpdatePrice?: boolean;
           priceTiers?: Array<{
             unitId: string;
             qtyFrom: number | null;
@@ -216,6 +220,8 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
           })),
           priceScheme: (p.priceScheme ?? 'SINGLE') as ProductFormValues['priceScheme'],
           basePrice: Number(p.basePrice ?? 0),
+          margin: Number(p.margin ?? 0),
+          autoUpdatePrice: Boolean(p.autoUpdatePrice ?? false),
           // SINGLE tidak memakai baris harga — jangan bawa baris lama yang tak terlihat
           priceTiers:
             (p.priceScheme ?? 'SINGLE') === 'SINGLE'
@@ -352,6 +358,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
                 control={control}
                 errors={errors}
                 watch={watch}
+                setValue={setValue}
                 units={productUnits}
                 customerGroups={customerGroups}
               />

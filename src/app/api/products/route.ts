@@ -128,6 +128,8 @@ export async function POST(request: NextRequest) {
       conversions,
       priceScheme,
       basePrice,
+      margin,
+      autoUpdatePrice,
       priceTiers,
     } = parsed.data;
 
@@ -188,6 +190,8 @@ export async function POST(request: NextRequest) {
           rack: rack ?? null,
           priceScheme,
           basePrice,
+          margin,
+          autoUpdatePrice,
           baseUnitId: baseUnitId ?? null,
           categoryId: categoryId ?? null,
           brandId: brandId ?? null,
