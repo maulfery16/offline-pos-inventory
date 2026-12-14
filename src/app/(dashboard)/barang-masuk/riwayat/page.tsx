@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, History, Loader2, PackageSearch } from 'lucide-react';
 
-import { apiFetch, decodeSessionRole, decodeSessionToken, getSessionToken } from '@/core/auth/client';
+import { apiFetch, decodeSessionRole, getSessionInfo } from '@/core/auth/client';
 import { InboundReceiptDetailDialog } from '@/features/inventory/components/InboundReceiptDetailDialog';
 import type { InboundReceipt } from '@/features/inventory/types';
 import {
@@ -35,7 +35,7 @@ export default function RiwayatBarangMasukPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const currentBranchId =
-    decodeSessionToken<{ branchId?: string }>(getSessionToken() ?? '')?.branchId ?? '';
+    getSessionInfo()?.branchId ?? '';
   const [branches, setBranches] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [scopeBranch, setScopeBranch] = useState(currentBranchId);
 

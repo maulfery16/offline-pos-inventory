@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, Download, Loader2, RefreshCw } from 'lucide-react';
 
 import {
-  apiFetch, decodeSessionRole, decodeSessionToken, getSessionToken,
+  apiFetch, decodeSessionRole, getSessionInfo,
 } from '@/core/auth/client';
 import { useOnlineStatus } from '@/shared/hooks';
 import { formatIDR } from '@/shared/utils';
@@ -57,7 +57,7 @@ export default function LaporanPersediaanPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const currentBranchId =
-    decodeSessionToken<{ branchId?: string }>(getSessionToken() ?? '')?.branchId ?? '';
+    getSessionInfo()?.branchId ?? '';
   const [branches, setBranches] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [scopeBranch, setScopeBranch] = useState(currentBranchId);
   useEffect(() => {

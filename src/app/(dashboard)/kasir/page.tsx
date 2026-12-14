@@ -5,7 +5,7 @@ import { ScanBarcode, Sparkles, Wifi, WifiOff, Pause, Trash2, Check, Banknote, Q
 import { NumericFormat } from 'react-number-format';
 import { cn } from '@/shared/utils';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
-import { decodeSessionToken, getSessionToken, getAuthHeaders, getTenantInfo } from '@/core/auth/client';
+import { getSessionInfo, getDeviceAuthHeaders, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { useDatabase, useProducts, useInventoryBatches, usePosMasterData } from '@/core/db/hooks';
 import { useCartStore, cartKey, type CartItem } from '@/features/pos/store';
@@ -65,8 +65,8 @@ const discount = 0;
 export default function KasirPage() {
   useRequireAuth(['kasir']);
 
-  const sessionPayload = decodeSessionToken<{ userName?: string; userId?: string }>(getSessionToken() ?? '');
-  const userName = sessionPayload?.userName ?? 'Kasir';
+  const sessionInfo = getSessionInfo();
+  const userName = sessionInfo?.userName ?? 'Kasir';
   const storeName = getTenantInfo()?.tenantName ?? 'Kasir POS';
   const branchName = getTenantInfo()?.branchName ?? 'Cabang';
 
@@ -378,12 +378,7 @@ export default function KasirPage() {
   };
 
   const confirmVoid = async () => {
-    const token = getSessionToken();
-    if (!token) {
-      setVoidError(true);
-      return;
-    }
-    const session = decodeSessionToken<{ userId: string; role: string }>(token);
+    const session = getSessionInfo();
     if (!session?.userId) {
       setVoidError(true);
       return;
@@ -392,7 +387,7 @@ export default function KasirPage() {
     try {
       const res = await fetch('/api/auth/pin-verify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json', ...getDeviceAuthHeaders() },
         body: JSON.stringify({ userId: session.userId, pin: voidPin }),
       });
       if (res.ok) {
@@ -445,7 +440,7 @@ export default function KasirPage() {
           await txCollection.create((tx: any) => {
             tx._raw.id = txRef;
             tx.branchId = 'local'; // will be overwritten by sync with real branchId from JWT
-            tx.cashierId = sessionPayload?.userId ?? 'local';
+            tx.cashierId = sessionInfo?.userId ?? 'local';
             tx.paymentMethod = paymentMethod.toLowerCase();
             tx.totalAmount = total;
             tx.cashReceived = actualCash;

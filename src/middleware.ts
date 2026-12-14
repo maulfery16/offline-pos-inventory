@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyJWT } from '@/core/auth';
+import type { JWTPayload } from '@/core/auth/types';
+import { SESSION_COOKIE } from '@/core/auth/session';
 
 // NOTE: Middleware runs on the Edge runtime (default) so it can mutate
 // request headers via NextResponse.next({ request: { headers } }).
@@ -20,17 +22,33 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Verify JWT for all other /api/* routes
+  // Verify the HttpOnly session cookie first; fall back to a Bearer token for
+  // device registration/sync and for clients from before the cookie rollout.
+  const cookieToken = request.cookies.get(SESSION_COOKIE)?.value;
   const authHeader = request.headers.get('authorization');
-  if (!authHeader?.startsWith('Bearer ')) {
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+
+  let payload: JWTPayload | null = null;
+  if (cookieToken) {
+    try {
+      payload = await verifyJWT(cookieToken);
+    } catch {
+      // Expired cookie: allow the Bearer fallback below.
+    }
+  }
+  if (!payload && bearerToken) {
+    try {
+      payload = await verifyJWT(bearerToken);
+    } catch {
+      payload = null;
+    }
+  }
+
+  if (!payload) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const token = authHeader.slice(7);
-
   try {
-    const payload = await verifyJWT(token);
-
     // Inject tenant/branch/device context into request headers for route handlers
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set('x-tenant-id', payload.tenantId);

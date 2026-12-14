@@ -6,7 +6,7 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Store, Wifi, WifiOff, Eye, EyeOff, Check, AlertCircle, CloudOff, Tablet } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
-import { getDeviceToken, setSessionToken, setDeviceToken, clearDeviceToken, getAuthHeaders, setTenantInfo, getTenantInfo } from '@/core/auth/client';
+import { getDeviceToken, setDeviceToken, clearDeviceToken, getDeviceAuthHeaders, clearSessionToken, setSessionInfo, setTenantInfo, getTenantInfo } from '@/core/auth/client';
 import { usePendingSyncCount } from '@/core/sync/usePendingSyncCount';
 import { deviceRegistrationSchema, kasirLoginSchema, adminLoginSchema, type DeviceRegistrationForm, type AdminLoginForm } from '@/core/auth/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
@@ -129,7 +129,7 @@ export default function MasukPage() {
   useEffect(() => {
     if (!deviceToken) return;
     setCabangLoading(true);
-    fetch('/api/branches', { headers: getAuthHeaders() })
+    fetch('/api/branches', { headers: getDeviceAuthHeaders() })
       .then((r) => {
         if (r.status === 401) {
           clearDeviceToken();
@@ -197,6 +197,22 @@ export default function MasukPage() {
   const pinInputRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
+  const persistSession = (data: {
+    role: string;
+    userName?: string;
+    userId?: string;
+    branchId?: string;
+    tenantId?: string;
+    deviceId?: string;
+    expiresAt?: number;
+  }) => {
+    clearSessionToken();
+    setSessionInfo({
+      ...data,
+      expiresAt: data.expiresAt ?? Date.now() + 8 * 60 * 60 * 1000,
+    });
+  };
+
   const onKasirSubmit = handleSubmitKasir(async (data) => {
     const currentPin = pinRef.current;
     if (currentPin.length < 4) {
@@ -211,7 +227,7 @@ export default function MasukPage() {
     try {
       const res = await fetch('/api/auth/pin-verify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json', ...getDeviceAuthHeaders() },
         body: JSON.stringify({ userId: data.kasirId, pin: currentPin }),
       });
       if (!res.ok) {
@@ -220,7 +236,7 @@ export default function MasukPage() {
         return;
       }
       const resData = await res.json();
-      setSessionToken(resData.sessionToken);
+      persistSession(resData);
       router.push('/kasir');
     } catch {
       setKasirError('pin', { type: 'manual', message: 'Koneksi gagal. Periksa jaringan internet.' });
@@ -278,7 +294,7 @@ export default function MasukPage() {
       try {
         const res = await fetch('/api/auth/pin-verify', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          headers: { 'Content-Type': 'application/json', ...getDeviceAuthHeaders() },
           body: JSON.stringify({ userId: selectedKasir, pin }),
         });
         if (!res.ok) {
@@ -287,7 +303,7 @@ export default function MasukPage() {
           return;
         }
         const data = await res.json();
-        setSessionToken(data.sessionToken);
+        persistSession(data);
         router.push('/kasir');
       } catch {
         setError('Koneksi gagal. Periksa jaringan internet.');
@@ -302,7 +318,7 @@ export default function MasukPage() {
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json', ...getDeviceAuthHeaders() },
         body: JSON.stringify({ email: data.email, password: data.password }),
       });
       if (!res.ok) {
@@ -311,7 +327,7 @@ export default function MasukPage() {
         return;
       }
       const resData = await res.json();
-      setSessionToken(resData.sessionToken);
+      persistSession(resData);
       router.push(selectedRole === 'owner' ? '/laporan' : '/inventaris');
     } catch {
       setError('Koneksi gagal. Periksa jaringan internet.');

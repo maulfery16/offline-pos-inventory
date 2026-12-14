@@ -25,8 +25,7 @@ import {
 import {
   clearSessionToken,
   clearAllTokens,
-  getSessionToken,
-  decodeSessionToken,
+  getSessionInfo,
   decodeSessionRole,
   getTenantInfo,
 } from '@/core/auth/client';
@@ -150,8 +149,8 @@ function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
   const navContentRef = useRef<HTMLDivElement>(null);
   const [navEdges, setNavEdges] = useState({ top: false, bottom: false });
 
-  const sessionPayload = decodeSessionToken<{ userName?: string; role?: string }>(getSessionToken() ?? '');
-  const userName = sessionPayload?.userName ?? 'Pengguna';
+  const sessionInfo = getSessionInfo();
+  const userName = sessionInfo?.userName ?? 'Pengguna';
   const role = decodeSessionRole() ?? 'kasir';
 
   const initials = (() => {
@@ -183,19 +182,27 @@ function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
     };
   }, [isSignoutOpen]);
 
-  const handleSignOut = () => {
-    clearSessionToken();
-    router.replace('/masuk');
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      clearSessionToken();
+      router.replace('/masuk');
+    }
   };
 
-  const handleEjectDevice = () => {
-    clearAllTokens();
-    // Sync state belongs to the device being removed — don't carry it into the
-    // next tenant's session on this browser.
-    localStorage.removeItem('lastSyncAt');
-    localStorage.removeItem('pendingSyncCount');
-    setIsEjectOpen(false);
-    router.replace('/masuk');
+  const handleEjectDevice = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      clearAllTokens();
+      // Sync state belongs to the device being removed — don't carry it into the
+      // next tenant's session on this browser.
+      localStorage.removeItem('lastSyncAt');
+      localStorage.removeItem('pendingSyncCount');
+      setIsEjectOpen(false);
+      router.replace('/masuk');
+    }
   };
 
   // Fade the scrollable list at whichever edge has content behind it.

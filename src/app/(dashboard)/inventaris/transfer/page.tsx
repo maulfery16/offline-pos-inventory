@@ -12,7 +12,7 @@ import Product from '@/core/db/models/Product';
 import InventoryBatch from '@/core/db/models/InventoryBatch';
 import { useInventoryBatches, usePosMasterData, useProducts } from '@/core/db/hooks';
 import { useSyncContext } from '@/core/sync/SyncContext';
-import { apiFetch, decodeSessionRole, decodeSessionToken, getSessionToken } from '@/core/auth/client';
+import { apiFetch, decodeSessionRole, getSessionInfo } from '@/core/auth/client';
 import { useOnlineStatus } from '@/shared/hooks';
 import { cn, formatDate } from '@/shared/utils';
 import {
@@ -134,7 +134,7 @@ export default function TransferGudangPage() {
   const [voidError, setVoidError] = useState('');
 
   const currentBranchId =
-    decodeSessionToken<{ branchId?: string }>(getSessionToken() ?? '')?.branchId ?? '';
+    getSessionInfo()?.branchId ?? '';
 
   useEffect(() => {
     apiFetch('/api/branches')

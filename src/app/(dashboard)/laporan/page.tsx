@@ -5,7 +5,7 @@ import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, Chevr
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
-import { apiFetch, decodeSessionToken, getSessionToken, getTenantInfo } from '@/core/auth/client';
+import { apiFetch, getSessionInfo, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 
 type Period = 'today' | 'week' | 'month';
@@ -68,7 +68,7 @@ function periodLabel(period: Period) {
 }
 
 export default function LaporanPage() {
-  const sessionPayload = decodeSessionToken<{ userName?: string }>(getSessionToken() ?? '');
+  const sessionInfo = getSessionInfo();
   const [period, setPeriod] = useState<Period>('week');
   const [shiftCash, setShiftCash] = useState<number | ''>('');
   const [shiftNote, setShiftNote] = useState('');
@@ -421,7 +421,7 @@ export default function LaporanPage() {
             <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">Shift terbuka</span>
           </div>
           <div className="p-4 lg:p-5">
-            <p className="text-[13px] text-[#5a6675]">{sessionPayload?.userName ?? 'Kasir'} · {getTenantInfo()?.branchName ?? 'Cabang'} · {trxCount} transaksi</p>
+            <p className="text-[13px] text-[#5a6675]">{sessionInfo?.userName ?? 'Kasir'} · {getTenantInfo()?.branchName ?? 'Cabang'} · {trxCount} transaksi</p>
             <ul className="mt-3 grid gap-2 list-none m-0 p-0 text-[13px]">
               <li className="flex items-baseline justify-between text-[#5a6675]">
                 <span>Kas seharusnya (tunai)</span>

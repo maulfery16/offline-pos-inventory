@@ -18,6 +18,8 @@ import { POST as opnameVoid } from '../opname/[id]/void/route';
 import { GET as reportGet } from '../../reports/inventory/route';
 import { POST as inboundPost } from '../../inbound/route';
 import { GET as receiptsGet } from '../../inbound/receipts/route';
+import { POST as loginPost } from '../../auth/login/route';
+import { POST as logoutPost } from '../../auth/logout/route';
 
 const run = process.env.RUN_DB_TESTS === '1';
 
@@ -31,6 +33,7 @@ interface Fixture {
   ownerToken: string;
   kasirToken: string;
   adminName: string;
+  adminEmail: string;
   unitId: string;
   productA: string;
   productB: string;
@@ -105,7 +108,7 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
     if (!device) throw new Error('test:db needs an active seeded device');
     const admin = await prisma.user.findFirst({
       where: { tenantId: device.tenantId, role: 'admin', deletedAt: null, isActive: true },
-      select: { id: true, name: true },
+      select: { id: true, name: true, email: true },
     });
     if (!admin) throw new Error('test:db needs an active admin user');
     const owner = await prisma.user.findFirst({
@@ -221,6 +224,7 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
       ownerToken,
       kasirToken,
       adminName: admin.name,
+      adminEmail: admin.email ?? '',
       unitId: unit.id,
       productA: productA.id,
       productB: productB.id,
@@ -472,6 +476,39 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
     expect(voidedAgain.status).toBe(200);
     const restored = await prisma.inventoryBatch.findUnique({ where: { id: fx.batchD }, select: { currentQty: true } });
     expect(restored?.currentQty).toBe(10);
+  });
+
+  it('sets an HttpOnly cookie that authenticates without a bearer token', async () => {
+    const login = await loginPost(new NextRequest('http://localhost/api/auth/login', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${fx.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: fx.adminEmail, password: 'admin123' }),
+    }));
+    expect(login.status).toBe(200);
+    const body = await login.json();
+    expect(body.sessionToken).toBeUndefined();
+    const setCookie = login.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain('pos_session=');
+    expect(setCookie.toLowerCase()).toContain('httponly');
+    expect(setCookie.toLowerCase()).toContain('samesite=lax');
+
+    const cookie = setCookie.split(';')[0];
+    const reportRequest = new NextRequest(
+      'http://localhost/api/reports/inventory?from=2026-12-01&to=2026-12-31',
+      {
+        headers: {
+          cookie,
+          'x-tenant-id': fx.tenantId,
+          'x-branch-id': fx.branchId,
+          'x-device-id': fx.deviceId,
+        },
+      },
+    );
+    const report = await reportGet(reportRequest);
+    expect(report.status).toBe(200);
+
+    const logout = await logoutPost();
+    expect((logout.headers.get('set-cookie') ?? '').toLowerCase()).toContain('max-age=0');
   });
 
   it('limits all-branch inventory reports to owner', async () => {

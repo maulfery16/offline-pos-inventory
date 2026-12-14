@@ -1,6 +1,7 @@
 'use client'
 const DEVICE_TOKEN_KEY = 'deviceToken'
 const SESSION_TOKEN_KEY = 'sessionToken'
+const SESSION_INFO_KEY = 'sessionInfo'
 function isBrowser(): boolean {
   return typeof window !== 'undefined'
 }
@@ -13,7 +14,8 @@ export function setDeviceToken(token: string): void {
   if (!isBrowser()) return
   localStorage.setItem(DEVICE_TOKEN_KEY, token)
 }
-// Session token (8h) — issued on cashier PIN verify
+// Legacy session token (pre-HttpOnly). New sessions are cookie-only; this
+// remains only so an in-flight old session keeps working until re-login.
 export function getSessionToken(): string | null {
   if (!isBrowser()) return null
   return localStorage.getItem(SESSION_TOKEN_KEY)
@@ -22,6 +24,35 @@ export function setSessionToken(token: string): void {
   if (!isBrowser()) return
   localStorage.setItem(SESSION_TOKEN_KEY, token)
 }
+export interface SessionInfo {
+  role: string
+  userId?: string
+  userName?: string
+  branchId?: string
+  tenantId?: string
+  deviceId?: string
+  /** Epoch ms. UI-only guard; the server enforces the HttpOnly cookie. */
+  expiresAt?: number
+}
+export function getSessionInfo(): SessionInfo | null {
+  if (!isBrowser()) return null
+  try {
+    const raw = localStorage.getItem(SESSION_INFO_KEY)
+    if (!raw) return null
+    const info = JSON.parse(raw) as SessionInfo
+    if (typeof info.expiresAt === 'number' && info.expiresAt <= Date.now()) {
+      localStorage.removeItem(SESSION_INFO_KEY)
+      return null
+    }
+    return info
+  } catch {
+    return null
+  }
+}
+export function setSessionInfo(info: SessionInfo): void {
+  if (!isBrowser()) return
+  localStorage.setItem(SESSION_INFO_KEY, JSON.stringify(info))
+}
 export function clearDeviceToken(): void {
   if (!isBrowser()) return
   localStorage.removeItem(DEVICE_TOKEN_KEY)
@@ -29,11 +60,13 @@ export function clearDeviceToken(): void {
 export function clearSessionToken(): void {
   if (!isBrowser()) return
   localStorage.removeItem(SESSION_TOKEN_KEY)
+  localStorage.removeItem(SESSION_INFO_KEY)
 }
 export function clearAllTokens(): void {
   if (!isBrowser()) return
   localStorage.removeItem(DEVICE_TOKEN_KEY)
   localStorage.removeItem(SESSION_TOKEN_KEY)
+  localStorage.removeItem(SESSION_INFO_KEY)
   clearTenantInfo()
 }
 export interface TenantInfo { tenantName: string; branchName: string }
@@ -75,7 +108,13 @@ export function isDeviceTokenLikelyValid(): boolean {
     return false
   }
 }
-// Returns Authorization header — prefers session token, falls back to device token
+// Authorization for auth/re-registration calls that need the device JWT.
+export function getDeviceAuthHeaders(): Record<string, string> {
+  const token = getDeviceToken()
+  if (!token) return {}
+  return { Authorization: `Bearer ${token}` }
+}
+// Backward-compatible helper: legacy session token, then device token.
 export function getAuthHeaders(): Record<string, string> {
   const token = getSessionToken() || getDeviceToken()
   if (!token) return {}
@@ -96,9 +135,11 @@ export async function apiFetch(
   init: RequestInit = {},
 ): Promise<Response> {
   const headers = new Headers(init.headers)
-  const authHeaders = getAuthHeaders()
-  if (authHeaders.Authorization) {
-    headers.set('Authorization', authHeaders.Authorization)
+  // New sessions live in an HttpOnly cookie and are sent automatically.
+  // Keep sending a legacy localStorage session only during the transition.
+  const legacySession = getSessionToken()
+  if (legacySession) {
+    headers.set('Authorization', `Bearer ${legacySession}`)
   }
 
   const response = await fetch(input, { ...init, headers })
@@ -117,6 +158,8 @@ export async function apiFetch(
  * Returns null if no session token exists or the payload cannot be parsed.
  */
 export function decodeSessionRole(): string | null {
+  const info = getSessionInfo()
+  if (info?.role) return info.role
   const token = getSessionToken()
   if (!token) return null
   try {

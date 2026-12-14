@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { getSessionToken, getDeviceToken, decodeSessionToken } from './client';
+import { getSessionToken, getDeviceToken, getSessionInfo, decodeSessionToken } from './client';
 import type { JWTPayload } from './types';
 
 /**
@@ -29,13 +29,10 @@ export function useRequireAuth(allowedRoles?: string[]) {
       return;
     }
 
-    const sessionToken = getSessionToken();
-    if (!sessionToken) {
-      router.replace('/masuk');
-      return;
-    }
-
-    const payload = decodeSessionToken<JWTPayload>(sessionToken);
+    const sessionInfo = getSessionInfo();
+    const legacyToken = getSessionToken();
+    const legacyPayload = legacyToken ? decodeSessionToken<JWTPayload>(legacyToken) : null;
+    const payload = (sessionInfo as JWTPayload | null) ?? legacyPayload;
     if (!payload) {
       router.replace('/masuk');
       return;

@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SearchableSelect } from '@/shared/components/ui/select';
 import { NumericFormat } from 'react-number-format';
 import { useDatabase } from '@/core/db/hooks';
-import { apiFetch, decodeSessionRole, decodeSessionToken, getSessionToken } from '@/core/auth/client';
+import { apiFetch, decodeSessionRole, getSessionInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
 import { useSyncContext } from '@/core/sync/SyncContext';
@@ -104,7 +104,7 @@ export default function BarangMasukPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const currentBranchId =
-    decodeSessionToken<{ branchId?: string }>(getSessionToken() ?? '')?.branchId ?? '';
+    getSessionInfo()?.branchId ?? '';
   const requestIdRef = useRef(crypto.randomUUID());
   const [isOnline, setIsOnline] = useState(true);
   const [showMobileSummary, setShowMobileSummary] = useState(false);

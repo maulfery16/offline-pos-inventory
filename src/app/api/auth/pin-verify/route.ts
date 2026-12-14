@@ -13,6 +13,7 @@ import {
   rateLimitedResponse,
   recordRateLimitFailure,
 } from '@/core/auth/rateLimit';
+import { setSessionCookie, SESSION_MAX_AGE_SECONDS } from '@/core/auth/session';
 
 
 export async function POST(request: NextRequest) {
@@ -93,11 +94,16 @@ export async function POST(request: NextRequest) {
       '8h'
     );
 
-    return NextResponse.json({
-      sessionToken,
+    const response = NextResponse.json({
       userName: user.name,
       role: user.role,
+      userId: user.id,
+      branchId,
+      tenantId,
+      deviceId,
+      expiresAt: Date.now() + SESSION_MAX_AGE_SECONDS * 1000,
     });
+    return setSessionCookie(response, sessionToken);
   } catch (error) {
     console.error('[POST /api/auth/pin-verify]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

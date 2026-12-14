@@ -13,13 +13,15 @@ import {
   rateLimitedResponse,
   recordRateLimitFailure,
 } from '@/core/auth/rateLimit';
+import { setSessionCookie, SESSION_MAX_AGE_SECONDS } from '@/core/auth/session';
 
 /**
  * POST /api/auth/login
  * Email + password login for admin / owner roles.
  * Requires a valid device token in the Authorization header (same as pin-verify).
  * Body: { email: string; password: string }
- * Returns: { sessionToken, userName, role }
+ * Returns: { userName, role, userId, branchId, tenantId, deviceId, expiresAt }
+ * and sets the session JWT as an HttpOnly cookie.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -115,11 +117,16 @@ export async function POST(request: NextRequest) {
       '8h',
     );
 
-    return NextResponse.json({
-      sessionToken,
+    const response = NextResponse.json({
       userName: user.name,
       role: user.role,
+      userId: user.id,
+      branchId,
+      tenantId,
+      deviceId,
+      expiresAt: Date.now() + SESSION_MAX_AGE_SECONDS * 1000,
     });
+    return setSessionCookie(response, sessionToken);
   } catch (error) {
     console.error('[POST /api/auth/login]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

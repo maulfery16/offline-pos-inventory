@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyJWT } from './index';
 import { prisma } from '@/core/db/prisma';
+import { SESSION_COOKIE } from './session';
 import type { JWTPayload, UserRole } from './types';
 
 type AuthResult =
@@ -20,14 +21,25 @@ function unauthorized(message = 'Unauthorized') {
  */
 export async function authenticateRequest(request: NextRequest): Promise<AuthResult> {
   const authHeader = request.headers.get('authorization');
-  if (!authHeader?.startsWith('Bearer ')) {
-    return { ok: false, response: unauthorized() };
-  }
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const cookieToken = request.cookies.get(SESSION_COOKIE)?.value;
 
-  let payload: JWTPayload;
-  try {
-    payload = await verifyJWT(authHeader.slice(7));
-  } catch {
+  let payload: JWTPayload | null = null;
+  if (cookieToken) {
+    try {
+      payload = await verifyJWT(cookieToken);
+    } catch {
+      // Expired session cookie: try the device Bearer below.
+    }
+  }
+  if (!payload && bearerToken) {
+    try {
+      payload = await verifyJWT(bearerToken);
+    } catch {
+      payload = null;
+    }
+  }
+  if (!payload) {
     return { ok: false, response: unauthorized() };
   }
 
