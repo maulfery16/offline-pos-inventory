@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import type { Prisma } from '@prisma/client';
 import { applyFefoDeduction } from '@/features/inventory/fefoDeduction';
+import { recordMovement } from '@/features/inventory/movements';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { countUnitReferences } from '@/features/units/lib/unitReferences';
 
@@ -43,14 +44,19 @@ export async function GET(request: NextRequest) {
     const conversionsWatermark = newTables.has('unit_conversions') ? new Date(0) : lastPulledAt;
     const priceTiersSince = newTables.has('price_tiers') ? new Date(0) : pullSince;
     const priceTiersWatermark = newTables.has('price_tiers') ? new Date(0) : lastPulledAt;
-    // Pull products for this tenant
+    // Pull products for this tenant. A refill (new local columns) must send
+    // every product, not only rows touched since the last pull.
     const products = await prisma.product.findMany({
       where: {
         tenantId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-        ],
+        ...(refillTables.has('products')
+          ? {}
+          : {
+              OR: [
+                { createdAt: { gt: pullSince } },
+                { updatedAt: { gt: pullSince } },
+              ],
+            }),
       },
     });
     const createdProducts = products.filter(
@@ -232,6 +238,9 @@ export async function GET(request: NextRequest) {
       base_price: Number(p.basePrice ?? 0),
       base_unit_id: p.baseUnitId ?? null,
       base_barcode: p.baseBarcode ?? null,
+      category_id: p.categoryId ?? null,
+      rack: p.rack ?? null,
+      track_expiry: p.trackExpiry ?? false,
     });
     const mapUnit = (u: typeof units[number]) => ({
       id: u.id,
@@ -605,15 +614,20 @@ export async function POST(request: NextRequest) {
                 id: string;
                 currentQty: number;
                 unitCost: string;
+                batchNumber: string | null;
               }>
             >`
-              SELECT id, "currentQty", "unitCost"
+              SELECT id, "currentQty", "unitCost", "batchNumber"
               FROM inventory_batches
               WHERE "tenantId" = ${tenantId}::uuid
                 AND "branchId" = ${branchId}::uuid
                 AND "productId" = ${resolvedProductId}::uuid
                 AND "deletedAt" IS NULL
                 AND "isBlocked" = false
+                AND (
+                  "expiryDate" IS NULL
+                  OR "expiryDate"::date >= (NOW() AT TIME ZONE 'Asia/Jakarta')::date
+                )
               ORDER BY
                 "expiryDate" ASC NULLS LAST,
                 "receivedDate" ASC
@@ -621,6 +635,7 @@ export async function POST(request: NextRequest) {
             `;
             // SRV/NON-INV produce no deductions (see applyFefoDeduction)
             const currentQtyById = new Map(batches.map(b => [b.id, Number(b.currentQty)]));
+            const batchNumberById = new Map(batches.map(b => [b.id, b.batchNumber]));
             const deductions = applyFefoDeduction(
               product,
               baseQty,
@@ -648,6 +663,20 @@ export async function POST(request: NextRequest) {
                     "updatedAt" = NOW()
                 WHERE id = ${d.batchId}::uuid
               `;
+              await recordMovement(prismaTx, {
+                tenantId,
+                branchId,
+                productId: resolvedProductId,
+                batchId: d.batchId,
+                batchNumber: batchNumberById.get(d.batchId) ?? null,
+                type: 'sale',
+                qtyDelta: -d.qtyDeducted,
+                unitCost: d.costApplied,
+                referenceType: 'transaction',
+                referenceId: tx.id,
+                referenceNumber: receiptNumber,
+                createdAt: transactionDate,
+              });
               applied += d.qtyDeducted;
             }
             // If stock was insufficient, record the missing units as a negative
@@ -657,7 +686,7 @@ export async function POST(request: NextRequest) {
               const lastCost = deductions.length > 0
                 ? deductions[deductions.length - 1].costApplied
                 : Number(product.baseCost ?? 0);
-              await prismaTx.inventoryBatch.create({
+              const anomalyBatch = await prismaTx.inventoryBatch.create({
                 data: {
                   tenantId,
                   branchId,
@@ -670,6 +699,21 @@ export async function POST(request: NextRequest) {
                   currentQty: -remaining,
                   hasAnomalyFlag: true,
                 },
+              });
+              await recordMovement(prismaTx, {
+                tenantId,
+                branchId,
+                productId: resolvedProductId,
+                batchId: anomalyBatch.id,
+                batchNumber: anomalyBatch.batchNumber,
+                type: 'anomaly',
+                qtyDelta: -remaining,
+                unitCost: lastCost,
+                referenceType: 'transaction',
+                referenceId: tx.id,
+                referenceNumber: receiptNumber,
+                note: 'Stok kurang saat sinkronisasi',
+                createdAt: transactionDate,
               });
               txAnomalies.push({
                 transactionId: tx.id,

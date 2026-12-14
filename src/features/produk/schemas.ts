@@ -6,6 +6,7 @@ export const productDataUmumSchema = z.object({
     required_error: 'Tipe item wajib dipilih',
     invalid_type_error: 'Tipe item tidak valid',
   }),
+  trackExpiry: z.boolean().default(false),
   sku: z.string().min(1, 'Kode item wajib diisi').max(50, 'Kode item maksimal 50 karakter'),
   name: z.string().min(1, 'Nama item wajib diisi').max(200, 'Nama item maksimal 200 karakter'),
   categoryId: z.string().uuid().optional().nullable(),

@@ -116,6 +116,7 @@ export async function POST(request: NextRequest) {
 
     const {
       itemType,
+      trackExpiry,
       sku,
       name,
       categoryId,
@@ -184,6 +185,7 @@ export async function POST(request: NextRequest) {
           sku,
           name,
           itemType,
+          trackExpiry,
           note: note ?? null,
           baseCost,
           baseBarcode: baseBarcode ?? null,

@@ -66,17 +66,26 @@ export async function requireActiveDevice(request: NextRequest): Promise<NextRes
 /**
  * Role guard. The role comes from the verified JWT, never from the
  * client-supplied `x-user-role` header. `owner` is a superset of `admin`.
+ * Returns the verified payload when the route also needs the acting user.
  */
+export async function authenticateRole(
+  request: NextRequest,
+  roles: UserRole[],
+): Promise<AuthResult> {
+  const result = await authenticateRequest(request);
+  if (!result.ok) return result;
+  const role = result.payload.role;
+  const allowed = roles.includes(role) || (role === 'owner' && roles.includes('admin'));
+  if (!allowed) {
+    return { ok: false, response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
+  }
+  return result;
+}
+
 export async function requireRole(
   request: NextRequest,
   roles: UserRole[],
 ): Promise<NextResponse | null> {
-  const result = await authenticateRequest(request);
-  if (!result.ok) return result.response;
-  const role = result.payload.role;
-  const allowed = roles.includes(role) || (role === 'owner' && roles.includes('admin'));
-  if (!allowed) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
-  return null;
+  const result = await authenticateRole(request, roles);
+  return result.ok ? null : result.response;
 }

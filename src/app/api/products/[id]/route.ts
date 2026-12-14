@@ -247,6 +247,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
           sku:         data.sku,
           name:        data.name,
           itemType:    data.itemType,
+          trackExpiry: data.trackExpiry,
           note:        data.note ?? null,
           baseCost:    data.baseCost,
           baseBarcode: data.baseBarcode ?? null,

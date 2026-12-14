@@ -194,6 +194,7 @@ export default function BarangMasukPage() {
       id: string;
       sku: string;
       name: string;
+      trackExpiry?: boolean;
       baseUnitId?: string | null;
       unitId?: string | null;
       baseCost?: number | string;
@@ -233,7 +234,7 @@ export default function BarangMasukPage() {
       name: p.name,
       baseUnitCode: baseUnit?.code ?? 'SATUAN',
       units,
-      perishable: true,
+      perishable: Boolean(p.trackExpiry),
     };
   }, []);
 

@@ -13,6 +13,14 @@ const BACKFILLS: Record<number, { newTables: string[]; refillTables: string[] }>
     newTables: ['unit_conversions', 'price_tiers'],
     refillTables: ['products'],
   },
+  8: {
+    newTables: [],
+    refillTables: ['products'],
+  },
+  9: {
+    newTables: [],
+    refillTables: ['products'],
+  },
 };
 const BACKFILL_KEY = 'syncBackfillVersion';
 

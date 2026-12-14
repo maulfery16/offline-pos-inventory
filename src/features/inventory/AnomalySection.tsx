@@ -246,6 +246,7 @@ function AnomalySectionInner() {
               id="corrected-qty"
               type="number"
               step="1"
+              min={0}
               value={correctedQty}
               onChange={(e) =>
                 setCorrectedQty(e.target.value === '' ? '' : Number(e.target.value))

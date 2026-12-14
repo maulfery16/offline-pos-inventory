@@ -175,6 +175,12 @@ export default function KasirPage() {
 
   // Map WatermelonDB products to the Product interface used by the UI
   const now = Date.now();
+  const wibDay = (ms: number) => {
+    if (!Number.isFinite(ms)) return ''
+    const shifted = ms + 7 * 60 * 60 * 1000
+    return shifted > 8.64e15 ? '9999-12-31' : new Date(shifted).toISOString().slice(0, 10)
+  };
+  const todayWib = wibDay(now);
   const products: Product[] = rawProducts.map(p => {
     const allProductBatches = allBatches.filter(b => b.productId === p.id);
     const productBatches = allProductBatches.filter(b => !b.isBlocked);
@@ -187,11 +193,11 @@ export default function KasirPage() {
         return aT - bT;
       })[0];
     const daysToExpiry = nearestBatch
-      ? Math.floor(((nearestBatch.expiryDate instanceof Date ? nearestBatch.expiryDate.getTime() : Number(nearestBatch.expiryDate)) - now) / 86400000)
+      ? Math.ceil(((nearestBatch.expiryDate instanceof Date ? nearestBatch.expiryDate.getTime() : Number(nearestBatch.expiryDate)) - now) / 86400000)
       : 999;
     const allExpired = productBatches.length > 0 && productBatches.every(b => {
       const expT = b.expiryDate instanceof Date ? b.expiryDate.getTime() : Number(b.expiryDate);
-      return expT < now;
+      return wibDay(expT) < todayWib;
     });
     const allBlocked = allProductBatches.length > 0 && productBatches.length === 0;
     const itemType = p.itemType ?? ITEM_TYPE.INV;
@@ -262,6 +268,24 @@ export default function KasirPage() {
     setTimeout(() => scanInputRef.current?.focus(), 0);
   }, [cartItems, storeAddItem, unitOptionsFor, priceFor]);
 
+  // One gate for every way of adding to the cart: scan, suggestion, or card.
+  const addWithExpiryCheck = useCallback(async (product: Product, unitId?: string) => {
+    if (product.blocked) return;
+    if (!db) {
+      addToCart(product, unitId);
+      return;
+    }
+    const result = await checkProductExpiry(product.id, db, product.itemType);
+    if (result.status === 'blocked') {
+      setExpiryBlockedMessage(result.message);
+      return;
+    }
+    if (result.status === 'warning') {
+      toast.warning(result.message);
+    }
+    addToCart(product, unitId);
+  }, [addToCart, db]);
+
   const scanCode = scanInput.trim();
   const visibleProducts = scanInput.length >= 2
     ? products.filter((p) =>
@@ -285,19 +309,7 @@ export default function KasirPage() {
         conversion ? products.find((p) => p.id === conversion.productId) : undefined
       );
       if (exactMatch) {
-        // Req 6.1–6.5: check expiry before adding to cart (WatermelonDB only, no network)
-        if (db) {
-          const result = await checkProductExpiry(exactMatch.id, db, exactMatch.itemType);
-          if (result.status === 'blocked') {
-            setExpiryBlockedMessage(result.message);
-            setScanInput('');
-            return;
-          }
-          if (result.status === 'warning') {
-            toast.warning(result.message);
-          }
-        }
-        addToCart(exactMatch, conversion?.unitId);
+        await addWithExpiryCheck(exactMatch, conversion?.unitId);
         setScanInput('');
         setScanError('');
       } else if (scanInput.trim().length > 0) {
@@ -666,9 +678,8 @@ export default function KasirPage() {
                         setExpiryBlockedMessage('Produk tidak dapat dijual — batch kedaluwarsa atau diblokir.');
                         return;
                       }
-                      addToCart(item);
-                      setScanInput('');
-                      setTimeout(() => scanInputRef.current?.focus(), 0);
+                      void addWithExpiryCheck(item);
+                      setScanInput('');                      setTimeout(() => scanInputRef.current?.focus(), 0);
                     }}
                     className="flex w-full items-center justify-between gap-3 px-3 py-2.5 border border-transparent rounded-[10px] bg-[#f7f8fa] text-left cursor-pointer hover:border-[#0f6d5f] hover:bg-[#e2f2ee] disabled:opacity-60 disabled:cursor-not-allowed"
                   >
@@ -698,7 +709,7 @@ export default function KasirPage() {
                 <li key={product.sku}>
                   <button
                     type="button"
-                    onClick={() => { addToCart(product); setTimeout(() => scanInputRef.current?.focus(), 0); }}
+                    onClick={() => { void addWithExpiryCheck(product); setTimeout(() => scanInputRef.current?.focus(), 0); }}
                     disabled={product.blocked}
                     className={cn(
                       'w-full h-full grid gap-2 content-start p-3 text-left border rounded-[10px] transition-all cursor-pointer',

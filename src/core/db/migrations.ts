@@ -154,6 +154,29 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+    // Migration version 7 → 8: kategori & rak untuk opname dan daftar stok
+    {
+      toVersion: 8,
+      steps: [
+        addColumns({
+          table: 'products',
+          columns: [
+            { name: 'category_id', type: 'string', isOptional: true },
+            { name: 'rack', type: 'string', isOptional: true },
+          ],
+        }),
+      ],
+    },
+    // Migration version 8 → 9: produk yang wajib batch/expiry
+    {
+      toVersion: 9,
+      steps: [
+        addColumns({
+          table: 'products',
+          columns: [{ name: 'track_expiry', type: 'boolean', isOptional: true }],
+        }),
+      ],
+    },
   ],
 })
 

@@ -1,104 +1,347 @@
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/core/db/prisma';
-import { requireRole } from '@/core/auth/requireRole';
+import { authenticateRole } from '@/core/auth/requireRole';
+import { ITEM_TYPE } from '@/shared/constants/itemType';
+import {
+  countedAtFromDate,
+  makeDocumentNumber,
+  opnamePayloadSchema,
+  OPNAME_REASON_LABELS,
+} from '@/features/inventory/opname';
+import { isDocumentBeforeReceipt } from '@/features/inventory/documents';
+import { recordMovement } from '@/features/inventory/movements';
 
-interface OpnameAdjustment {
+interface LockedBatch {
+  id: string;
   productId: string;
-  physicalQty: number;
+  currentQty: number;
+  unitCost: string;
+  batchNumber: string | null;
+  expiryDate: Date | null;
+  receivedDate: Date;
 }
 
-const MAX_ADJUSTMENTS = 2000;
+class OpnameError extends Error {
+  readonly status: number;
+  readonly details?: unknown;
+
+  constructor(status: number, message: string, details?: unknown) {
+    super(message);
+    this.status = status;
+    this.details = details;
+  }
+}
+
+// GET /api/inventory/opname — recent posted counts for this branch.
+export async function GET(request: NextRequest) {
+  const auth = await authenticateRole(request, ['admin']);
+  if (!auth.ok) return auth.response;
+  const tenantId = request.headers.get('x-tenant-id');
+  const branchId = request.headers.get('x-branch-id');
+  if (!tenantId || !branchId) {
+    return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
+  }
+
+  try {
+    const opnames = await prisma.stockOpname.findMany({
+      where: { tenantId, branchId },
+      orderBy: { countedAt: 'desc' },
+      take: 20,
+      select: {
+        id: true,
+        documentNumber: true,
+        countedAt: true,
+        userName: true,
+        notes: true,
+        status: true,
+        voidedAt: true,
+        voidedBy: true,
+        voidReason: true,
+        items: { select: { delta: true } },
+      },
+    });
+
+    return NextResponse.json(
+      opnames.map((opname) => ({
+        id: opname.id,
+        documentNumber: opname.documentNumber,
+        countedAt: opname.countedAt,
+        userName: opname.userName,
+        notes: opname.notes,
+        status: opname.status,
+        voidedAt: opname.voidedAt,
+        voidedBy: opname.voidedBy,
+        voidReason: opname.voidReason,
+        countedRows: opname.items.length,
+        adjustedRows: opname.items.filter((item) => item.delta !== 0).length,
+        totalDelta: opname.items.reduce((sum, item) => sum + item.delta, 0),
+      })),
+    );
+  } catch (error) {
+    console.error('[GET /api/inventory/opname]', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}
 
 // POST /api/inventory/opname
-// Body: { adjustments: [{ productId, physicalQty }] }
+// Body: { countedDate?, notes?, rows: [{ productId, batchId, systemQty, physicalQty, reason?, note? }] }
 //
-// Records the difference between the counted physical stock and the system
-// stock as one adjustment batch. A batch keeps the FEFO ledger intact instead
-// of rewriting historical batch quantities.
+// Posts a per-batch physical count. Existing batches are locked and checked
+// against the qty the counter saw, so a sale that happened mid-count cannot be
+// swallowed by a stale opname. A batch found without a system record is added
+// only when the counter enters a positive qty.
 export async function POST(request: NextRequest) {
+  const auth = await authenticateRole(request, ['admin']);
+  if (!auth.ok) return auth.response;
+
+  const tenantId = request.headers.get('x-tenant-id');
+  const branchId = request.headers.get('x-branch-id');
+  if (!tenantId || !branchId) {
+    return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
+  }
+
+  let body: unknown;
   try {
-    const denied = await requireRole(request, ['admin']);
-    if (denied) return denied;
-    const tenantId = request.headers.get('x-tenant-id');
-    const branchId = request.headers.get('x-branch-id');
-    if (!tenantId || !branchId) {
-      return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
-    }
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Format permintaan tidak valid' }, { status: 400 });
+  }
 
-    const body = await request.json();
-    const raw = body?.adjustments;
-    if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_ADJUSTMENTS) {
-      return NextResponse.json(
-        { error: `adjustments harus berisi 1-${MAX_ADJUSTMENTS} baris` },
-        { status: 400 },
-      );
-    }
+  const parsed = opnamePayloadSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? 'Data opname tidak valid' },
+      { status: 400 },
+    );
+  }
 
-    // Last value wins if the client sends the same product twice.
-    const byProduct = new Map<string, number>();
-    for (const row of raw as OpnameAdjustment[]) {
-      if (
-        !row ||
-        typeof row.productId !== 'string' ||
-        !row.productId ||
-        !Number.isInteger(row.physicalQty) ||
-        row.physicalQty < 0
-      ) {
-        return NextResponse.json({ error: 'Data opname tidak valid' }, { status: 400 });
-      }
-      byProduct.set(row.productId, row.physicalQty);
-    }
+  const { rows, notes, countedDate } = parsed.data;
+  const countedAt = countedDate ? countedAtFromDate(countedDate) : new Date();
+  const documentNumber = makeDocumentNumber(countedAt, randomUUID().slice(0, 6));
 
-    const batchDate = new Date().toISOString().slice(0, 10);
-    let adjusted = 0;
-    let totalDelta = 0;
-
-    await prisma.$transaction(async (tx) => {
-      for (const [productId, physicalQty] of Array.from(byProduct.entries())) {
-        const product = await tx.product.findFirst({
-          where: { id: productId, tenantId, deletedAt: null },
-          select: { id: true, baseCost: true },
+  try {
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const productIds = Array.from(new Set(rows.map((row) => row.productId)));
+        const products = await tx.product.findMany({
+          where: { id: { in: productIds }, tenantId, deletedAt: null },
+          select: { id: true, name: true, sku: true, baseCost: true, itemType: true },
         });
-        if (!product) {
-          throw new Error(`Produk tidak ditemukan: ${productId}`);
+        const productById = new Map(products.map((product) => [product.id, product]));
+
+        for (const row of rows) {
+          const product = productById.get(row.productId);
+          if (!product) {
+            throw new OpnameError(400, 'Produk tidak ditemukan');
+          }
+          if (product.itemType === ITEM_TYPE.SRV || product.itemType === ITEM_TYPE.NON_INV) {
+            throw new OpnameError(400, `Produk ${product.name} bukan barang berstok`);
+          }
         }
 
-        const sum = await tx.inventoryBatch.aggregate({
-          where: { productId, tenantId, branchId, deletedAt: null, isBlocked: false },
-          _sum: { currentQty: true },
-        });
-        const delta = physicalQty - (sum._sum.currentQty ?? 0);
-        if (delta === 0) continue;
+        const batchIds = Array.from(
+          new Set(rows.flatMap((row) => (row.batchId ? [row.batchId] : []))),
+        );
+        const lockedBatches = batchIds.length
+          ? await tx.$queryRaw<LockedBatch[]>`
+              SELECT id, "productId", "currentQty", "unitCost", "batchNumber", "expiryDate", "receivedDate"
+              FROM inventory_batches
+              WHERE "tenantId" = ${tenantId}::uuid
+                AND "branchId" = ${branchId}::uuid
+                AND "deletedAt" IS NULL
+                AND id IN (${Prisma.join(batchIds.map((id) => Prisma.sql`${id}::uuid`))})
+              ORDER BY id
+              FOR UPDATE
+            `
+          : [];
+        const batchById = new Map(lockedBatches.map((batch) => [batch.id, batch]));
 
-        await tx.inventoryBatch.create({
+        const conflicts: Array<{
+          batchId: string;
+          productName: string;
+          sku: string;
+          batchNumber: string | null;
+          expectedQty: number;
+          actualQty: number;
+        }> = [];
+
+        for (const row of rows) {
+          if (!row.batchId) continue;
+          const batch = batchById.get(row.batchId);
+          if (!batch) {
+            throw new OpnameError(400, 'Batch tidak ditemukan di cabang ini');
+          }
+          if (batch.productId !== row.productId) {
+            throw new OpnameError(400, 'Batch tidak cocok dengan produk yang dihitung');
+          }
+          if (isDocumentBeforeReceipt(countedAt, batch.receivedDate)) {
+            const product = productById.get(row.productId);
+            throw new OpnameError(
+              409,
+              `Tanggal hitung sebelum batch ${product?.name ?? row.productId} diterima`,
+            );
+          }
+          const actualQty = Number(batch.currentQty);
+          if (actualQty !== row.systemQty) {
+            const product = productById.get(row.productId);
+            conflicts.push({
+              batchId: batch.id,
+              productName: product?.name ?? row.productId,
+              sku: product?.sku ?? '',
+              batchNumber: batch.batchNumber,
+              expectedQty: row.systemQty,
+              actualQty,
+            });
+          }
+        }
+
+        if (conflicts.length > 0) {
+          throw new OpnameError(
+            409,
+            'Stok berubah sejak dihitung. Muat ulang data lalu hitung ulang.',
+            conflicts,
+          );
+        }
+
+        const opname = await tx.stockOpname.create({
           data: {
             tenantId,
             branchId,
-            productId,
-            batchNumber: `OPNAME-${batchDate}`,
-            receivedDate: new Date(),
-            expiryDate: null,
-            unitCost: Number(product.baseCost ?? 0),
-            initialQty: 0,
-            currentQty: delta,
+            userId: auth.payload.userId ?? null,
+            userName: auth.payload.userName ?? null,
+            documentNumber,
+            countedAt,
+            notes: notes ?? null,
           },
+          select: { id: true },
         });
-        adjusted++;
-        totalDelta += delta;
-      }
-    }, { maxWait: 5_000, timeout: 30_000 });
 
-    return NextResponse.json({ adjusted, totalDelta });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Internal server error';
-    console.error('[POST /api/inventory/opname]', error);
-    const isClientError = message.startsWith('Produk tidak ditemukan');
-    return NextResponse.json(
-      { error: isClientError ? message : 'Internal server error' },
-      { status: isClientError ? 400 : 500 },
+        const itemData: Prisma.StockOpnameItemCreateManyInput[] = [];
+
+        for (const row of rows) {
+          const product = productById.get(row.productId)!;
+          const batch = row.batchId ? batchById.get(row.batchId) : null;
+          const delta = row.physicalQty - row.systemQty;
+
+          if (batch) {
+            if (delta !== 0) {
+              await tx.inventoryBatch.update({
+                where: { id: batch.id },
+                data: { currentQty: row.physicalQty },
+              });
+              await recordMovement(tx, {
+                tenantId,
+                branchId,
+                productId: product.id,
+                batchId: batch.id,
+                batchNumber: batch.batchNumber,
+                type: 'opname',
+                qtyDelta: delta,
+                unitCost: Number(batch.unitCost),
+                referenceType: 'opname',
+                referenceId: opname.id,
+                referenceNumber: documentNumber,
+                note: row.note ?? (row.reason ? OPNAME_REASON_LABELS[row.reason] : null),
+                userName: auth.payload.userName ?? null,
+                createdAt: countedAt,
+              });
+            }
+            itemData.push({
+              opnameId: opname.id,
+              productId: product.id,
+              productName: product.name,
+              sku: product.sku,
+              batchId: batch.id,
+              batchNumber: batch.batchNumber,
+              expiryDate: batch.expiryDate,
+              systemQty: row.systemQty,
+              physicalQty: row.physicalQty,
+              delta,
+              reason: delta !== 0 ? (row.reason ?? null) : null,
+              note: row.note ?? null,
+              createdBatch: false,
+            });
+            continue;
+          }
+
+          // No system batch: only a positive find creates stock. A zero find is
+          // not a batch, so it is not written.
+          if (row.physicalQty === 0) continue;
+
+          const created = await tx.inventoryBatch.create({
+            data: {
+              tenantId,
+              branchId,
+              productId: product.id,
+              batchNumber: row.batchNumber?.trim() || `OPN-${documentNumber}`,
+              receivedDate: countedAt,
+              expiryDate: row.expiryDate ? new Date(`${row.expiryDate}T00:00:00.000Z`) : null,
+              unitCost: Number(product.baseCost),
+              initialQty: 0,
+              currentQty: row.physicalQty,
+            },
+            select: { id: true, batchNumber: true, expiryDate: true },
+          });
+
+          await recordMovement(tx, {
+            tenantId,
+            branchId,
+            productId: product.id,
+            batchId: created.id,
+            batchNumber: created.batchNumber,
+            type: 'opname',
+            qtyDelta: row.physicalQty,
+            unitCost: Number(product.baseCost),
+            referenceType: 'opname',
+            referenceId: opname.id,
+            referenceNumber: documentNumber,
+            note: row.note ?? (row.reason ? OPNAME_REASON_LABELS[row.reason] : null),
+            userName: auth.payload.userName ?? null,
+            createdAt: countedAt,
+          });
+
+          itemData.push({
+            opnameId: opname.id,
+            productId: product.id,
+            productName: product.name,
+            sku: product.sku,
+            batchId: created.id,
+            batchNumber: created.batchNumber,
+            expiryDate: created.expiryDate,
+            systemQty: 0,
+            physicalQty: row.physicalQty,
+            delta: row.physicalQty,
+            reason: row.reason ?? null,
+            note: row.note ?? null,
+            createdBatch: true,
+          });
+        }
+
+        await tx.stockOpnameItem.createMany({ data: itemData });
+
+        return {
+          documentNumber,
+          adjusted: itemData.filter((item) => item.delta !== 0).length,
+          totalDelta: itemData.reduce((sum, item) => sum + item.delta, 0),
+        };
+      },
+      { maxWait: 5_000, timeout: 60_000 },
     );
+
+    return NextResponse.json(result, { status: 201 });
+  } catch (error) {
+    if (error instanceof OpnameError) {
+      return NextResponse.json(
+        { error: error.message, conflicts: error.details },
+        { status: error.status },
+      );
+    }
+    console.error('[POST /api/inventory/opname]', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

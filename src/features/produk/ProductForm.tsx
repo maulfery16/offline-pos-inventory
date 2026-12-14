@@ -42,7 +42,7 @@ const TAB_FIELDS: Array<{ value: string; label: string; fields: (keyof ProductFo
   {
     value: 'data-umum',
     label: 'Data Umum',
-    fields: ['itemType', 'sku', 'name', 'categoryId', 'brandId', 'rack', 'note'],
+    fields: ['itemType', 'trackExpiry', 'sku', 'name', 'categoryId', 'brandId', 'rack', 'note'],
   },
   {
     value: 'satuan',
@@ -54,6 +54,7 @@ const TAB_FIELDS: Array<{ value: string; label: string; fields: (keyof ProductFo
 
 const DEFAULT_VALUES: ProductFormValues = {
   itemType: 'INV',
+  trackExpiry: false,
   sku: '',
   name: '',
   categoryId: null,
@@ -174,6 +175,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
         if (!res.ok) throw new Error('Produk tidak ditemukan');
         const p = (await res.json()) as {
           itemType?: string;
+          trackExpiry?: boolean;
           sku?: string;
           name?: string;
           categoryId?: string | null;
@@ -203,6 +205,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
         };
         reset({
           itemType: (p.itemType ?? 'INV') as ProductFormValues['itemType'],
+          trackExpiry: Boolean(p.trackExpiry),
           sku: p.sku ?? '',
           name: p.name ?? '',
           categoryId: p.categoryId ?? null,

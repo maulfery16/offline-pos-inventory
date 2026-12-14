@@ -43,13 +43,13 @@ const now = new Date()
 
 /** A batch that is definitively expired (past date, not blocked) */
 const expiredByDateBatch = fc.record({
-  expiryDate: fc.date({ min: new Date('2000-01-01'), max: new Date(now.getTime() - 60_000) }),
+  expiryDate: fc.date({ min: new Date('2000-01-01'), max: new Date(now.getTime() - 24 * 60 * 60 * 1000), noInvalidDate: true }),
   isBlocked: fc.constant(false),
 })
 
 /** A batch that is blocked (regardless of date) */
 const blockedBatch = fc.record({
-  expiryDate: fc.option(fc.date(), { nil: null }),
+  expiryDate: fc.option(fc.date({ noInvalidDate: true }), { nil: null }),
   isBlocked: fc.constant(true),
 })
 
@@ -63,7 +63,7 @@ const expiredOrBlockedBatch = fc.oneof(expiredByDateBatch, blockedBatch)
  * into the past before the property body runs.
  */
 const validBatch = fc.record({
-  expiryDate: fc.date({ min: new Date(now.getTime() + 60 * 60 * 1000), max: new Date('2099-12-31') }),
+  expiryDate: fc.date({ min: new Date(now.getTime() + 60 * 60 * 1000), max: new Date('2099-12-31'), noInvalidDate: true }),
   isBlocked: fc.constant(false),
 })
 
@@ -181,6 +181,34 @@ describe('Property 3: Expiry guard allows products with no batches', () => {
     const db = makeMockDb([{ expiryDate: new Date('2000-01-01'), isBlocked: true }])
     expect((await checkProductExpiry('any-product-id', db, 'SRV')).status).toBe('ok')
     expect((await checkProductExpiry('any-product-id', db, 'NON-INV')).status).toBe('ok')
+  })
+})
+
+describe('Invalid expiry date', () => {
+  it('fails safe by treating an unreadable date as expired', async () => {
+    const db = makeMockDb([{ expiryDate: new Date(Number.NaN), isBlocked: false }])
+    const result = await checkProductExpiry('any-product-id', db)
+    expect(result.status).toBe('blocked')
+  })
+})
+
+describe('Expiry day boundary', () => {
+  it('still sells a batch whose expiry day is today', async () => {
+    const today = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    const db = makeMockDb([
+      { expiryDate: new Date(`${today}T00:00:00+07:00`), isBlocked: false },
+    ])
+    const result = await checkProductExpiry('any-product-id', db)
+    expect(result.status).toBe('ok')
+  })
+
+  it('does not crash on a max-date batch', async () => {
+    const db = makeMockDb([
+      { expiryDate: new Date('2026-12-20T00:00:00.000Z'), isBlocked: false },
+      { expiryDate: new Date('+275760-09-12T17:00:00.001Z'), isBlocked: true },
+    ])
+    const result = await checkProductExpiry('any-product-id', db)
+    expect(result.status).not.toBe('blocked')
   })
 })
 

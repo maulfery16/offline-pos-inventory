@@ -81,6 +81,30 @@ export function TabDataUmum({
         )}
       </div>
 
+      {/* Lacak batch & kedaluwarsa */}
+      <Controller
+        control={control}
+        name="trackExpiry"
+        render={({ field: f }) => (
+          <label className="flex cursor-pointer items-start gap-3 rounded-[10px] border border-[#e2e6ec] bg-[#f7f8fa] px-3 py-3">
+            <input
+              type="checkbox"
+              checked={Boolean(f.value)}
+              onChange={(event) => f.onChange(event.target.checked)}
+              className="mt-0.5 h-4 w-4 flex-none accent-[#0f6d5f]"
+            />
+            <span>
+              <span className="block text-[13px] font-medium text-[#182230]">
+                Lacak batch &amp; kedaluwarsa
+              </span>
+              <span className="mt-0.5 block text-xs text-[#5a6675]">
+                Barang masuk wajib mengisi nomor batch dan tanggal kedaluwarsa. FEFO memakai tanggal ini.
+              </span>
+            </span>
+          </label>
+        )}
+      />
+
       {/* Kode Item */}
       <Controller
         control={control}

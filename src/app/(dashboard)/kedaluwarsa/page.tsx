@@ -1,11 +1,14 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { ShieldAlert, ArrowDownNarrowWide, Lock, Bell, Calculator, History } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { cn } from '@/shared/utils';
 import { useDatabase, useInventoryBatches, useProducts } from '@/core/db/hooks';
-import { getTenantInfo } from '@/core/auth/client';
+import { apiFetch, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
+import { useOnlineStatus } from '@/shared/hooks';
+import { toast } from 'sonner';
 import type InventoryBatch from '@/core/db/models/InventoryBatch';
 interface Batch {
   id: string;
@@ -19,27 +22,36 @@ interface Batch {
   blocked: boolean;
   action: string | null;
 }
-const TODAY = new Date(); // TODO: replace with WatermelonDB server-synced timestamp for testability
-
-const daysLeft = (iso: string) => Math.round((new Date(iso + 'T00:00:00').getTime() - TODAY.getTime()) / 86400000);
+const daysLeftAt = (iso: string, now: number) =>
+  Math.round((new Date(iso + 'T00:00:00').getTime() - now) / 86400000);
 type Range = '7' | '14' | '30' | 'all';
 type Sort = 'fefo' | 'latest' | 'value';
 export default function KedaluwarsaPage() {
+  const router = useRouter();
+  const isOnline = useOnlineStatus();
   const { batches: rawBatches, isLoading } = useInventoryBatches();
   const { products } = useProducts();
+  const db = useDatabase();
   const productMap: Record<string, string> = {};
   const skuMap: Record<string, string> = {};
   for (const p of products) {
     productMap[p.id] = p.name;
     skuMap[p.id] = p.sku;
   }
-  const db = useDatabase();
 
   // Branch name from device registration — all batches on this device belong
   // to the same branch, so a single lookup is sufficient.
   const branchName = getTenantInfo()?.branchName ?? 'Cabang';
 
-  const batches: Batch[] = rawBatches.map(b => ({
+  // Expiry status must advance on a device left open for days.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const interval = setInterval(() => setNow(Date.now()), 60 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, []);
+  const daysLeft = (iso: string) => daysLeftAt(iso, now);
+
+  const batches: Batch[] = rawBatches.filter((b) => b.expiryDate != null).map(b => ({
     id: b.id,
     sku: skuMap[b.productId] ?? b.productId,
     name: productMap[b.productId] ?? b.batchNumber,
@@ -55,15 +67,11 @@ export default function KedaluwarsaPage() {
   }));
   const [range, setRange] = useState<Range>('30');
   const [sort, setSort] = useState<Sort>('fefo');
-  const [blockedBatches, setBlockedBatches] = useState<Set<string>>(new Set());
-  const [returnRequested, setReturnRequested] = useState<Set<string>>(new Set());
+  const [pendingBlock, setPendingBlock] = useState<Set<string>>(new Set());
   const [log, setLog] = useState<string[]>([]);
-  useEffect(() => {
-    setBlockedBatches(new Set(rawBatches.filter(b => b.isBlocked).map(b => b.id)));
-  }, [rawBatches]);
   const bucketDefs = [
-    { key: 'expired', label: 'Kedaluwarsa', tone: 'danger', test: (d: number) => d <= 0 },
-    { key: '7', label: '≤7 hari', tone: 'danger', test: (d: number) => d > 0 && d <= 7 },
+    { key: 'expired', label: 'Kedaluwarsa', tone: 'danger', test: (d: number) => d < 0 },
+    { key: '7', label: '≤7 hari', tone: 'danger', test: (d: number) => d >= 0 && d <= 7 },
     { key: '14', label: '8–14 hari', tone: 'warn', test: (d: number) => d > 7 && d <= 14 },
     { key: '30', label: '15–30 hari', tone: 'warn', test: (d: number) => d > 14 && d <= 30 },
     { key: 'later', label: '>30 hari', tone: 'calm', test: (d: number) => d > 30 },
@@ -75,8 +83,9 @@ export default function KedaluwarsaPage() {
   };
   const getStatus = (batch: Batch) => {
     const days = daysLeft(batch.expiry);
-    if (blockedBatches.has(batch.id)) return { chip: 'bg-[#101828] text-white', text: 'Diblokir' };
-    if (days <= 0) return { chip: 'bg-[#fbe8e5] text-[#a52b22]', text: 'Kritis' };
+    if (batch.blocked) return { chip: 'bg-[#101828] text-white', text: 'Diblokir' };
+    if (days < 0) return { chip: 'bg-[#fbe8e5] text-[#a52b22]', text: 'Kritis' };
+    if (days === 0) return { chip: 'bg-[#fbe8e5] text-[#a52b22]', text: 'Hari terakhir' };
     if (days <= 7) return { chip: 'bg-[#fbe8e5] text-[#a52b22]', text: 'Prioritas' };
     if (days <= 30) return { chip: 'bg-[#fdf0da] text-[#8a5300]', text: 'Perhatian' };
     return { chip: 'bg-[#e3f4e9] text-[#136b3f]', text: 'Normal' };
@@ -86,66 +95,91 @@ export default function KedaluwarsaPage() {
     if (sort === 'value') return (b.qty * b.cost) - (a.qty * a.cost);
     return daysLeft(a.expiry) - daysLeft(b.expiry);
   });
-  const handleBlock = async (id: string) => {
-    // Optimistic UI update
-    setBlockedBatches((prev) => { const next = new Set(prev); next.add(id); return next; });
-    const batch = batches.find((b) => b.id === id);
-    if (batch) {
-      setLog((prev) => [`${batch.name} batch ${batch.batch} diblokir.`, ...prev.slice(0, 3)]);
+  const setBatchBlocked = async (id: string, blocked: boolean) => {
+    if (!isOnline) {
+      toast.error('Blokir batch membutuhkan koneksi internet.');
+      return;
     }
-    // Persist to WatermelonDB
-    if (db) {
-      try {
-        const collection = db.collections.get<InventoryBatch>('inventory_batches');
-        const record = await collection.find(id);
-        await db.write(async () => {
-          await record.update(b => { (b as any).isBlocked = true; });
-        });
-      } catch (err) {
-        console.error('Failed to block batch in WatermelonDB:', err);
+    if (pendingBlock.has(id)) return;
+    setPendingBlock((prev) => new Set(prev).add(id));
+    try {
+      const res = await apiFetch(`/api/inventory/batches/${id}/block`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ blocked }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? 'Gagal mengubah status blokir');
       }
+
+      // Mirror the server decision locally so the list updates immediately.
+      if (db) {
+        try {
+          const collection = db.collections.get<InventoryBatch>('inventory_batches');
+          const record = await collection.find(id);
+          await db.write(async () => {
+            await record.update((b) => {
+              (b as any).isBlocked = blocked;
+            });
+          });
+        } catch {
+          // The next sync pull carries the server value anyway.
+        }
+      }
+
+      const batch = batches.find((b) => b.id === id);
+      if (batch) {
+        setLog((prev) => [
+          `${batch.name} batch ${batch.batch} ${blocked ? 'diblokir' : 'dibuka kembali'}.`,
+          ...prev.slice(0, 3),
+        ]);
+      }
+      toast.success(blocked ? 'Batch diblokir dari kasir.' : 'Blokir batch dibuka.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Gagal mengubah status blokir');
+    } finally {
+      setPendingBlock((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
-  const handleUnblock = async (id: string) => {
-    setBlockedBatches((prev) => { const next = new Set(prev); next.delete(id); return next; });
-    const batch = batches.find((b) => b.id === id);
-    if (batch) {
-      setLog((prev) => [`${batch.name} batch ${batch.batch} dibuka kembali.`, ...prev.slice(0, 3)]);
-    }
-    if (db) {
-      try {
-        const collection = db.collections.get<InventoryBatch>('inventory_batches');
-        const record = await collection.find(id);
-        await db.write(async () => {
-          await record.update(b => { (b as any).isBlocked = false; });
-        });
-      } catch (err) {
-        console.error('Failed to unblock batch in WatermelonDB:', err);
-      }
-    }
-  };
+
+  const handleBlock = (id: string) => void setBatchBlocked(id, true);
+  const handleUnblock = (id: string) => void setBatchBlocked(id, false);
   const handleReturn = (id: string) => {
-    setReturnRequested((prev) => {
-      const next = new Set(prev);
-      next.add(id);
-      return next;
-    });
-    const batch = batches.find((b) => b.id === id);
-    if (batch) {
-      setLog((prev) => [`Retur supplier diajukan untuk ${batch.name} batch ${batch.batch}.`, ...prev.slice(0, 3)]);
-    }
+    // The write-off form owns supplier returns; send the batch there.
+    router.push(`/inventaris/barang-keluar?batch=${encodeURIComponent(id)}&reason=return_supplier`);
   };
   const chartData = [
-    { label: 'Kedaluwarsa', tone: 'danger', count: batches.filter((b) => daysLeft(b.expiry) <= 0).length },
-    { label: '≤7 hari', tone: 'danger', count: batches.filter((b) => { const d = daysLeft(b.expiry); return d > 0 && d <= 7; }).length },
+    { label: 'Kedaluwarsa', tone: 'danger', count: batches.filter((b) => daysLeft(b.expiry) < 0).length },
+    { label: '≤7 hari', tone: 'danger', count: batches.filter((b) => { const d = daysLeft(b.expiry); return d >= 0 && d <= 7; }).length },
     { label: '8–14 hari', tone: 'warn', count: batches.filter((b) => { const d = daysLeft(b.expiry); return d > 7 && d <= 14; }).length },
     { label: '15–30 hari', tone: 'warn', count: batches.filter((b) => { const d = daysLeft(b.expiry); return d > 14 && d <= 30; }).length },
     { label: '>30 hari', tone: 'calm', count: batches.filter((b) => daysLeft(b.expiry) > 30).length },
   ];
   const maxCount = Math.max(1, ...chartData.map((d) => d.count));
-  const blockedList = batches.filter((b) => blockedBatches.has(b.id));
+  const blockedList = rawBatches
+    .filter((b) => b.isBlocked)
+    .map((b) => ({
+      id: b.id,
+      name: productMap[b.productId] ?? b.batchNumber,
+      batch: b.batchNumber,
+      qty: b.currentQty,
+    }));
   return (
     <div className="grid gap-6">
+      {!isOnline && (
+        <div
+          role="alert"
+          className="rounded-[14px] border border-[#f0d9b3] bg-[#fdf0da] px-4 py-3 text-[13px] text-[#8a5300]"
+        >
+          Anda sedang offline. Daftar batch tetap bisa dilihat, tetapi blokir/buka blokir membutuhkan koneksi ke server.
+        </div>
+      )}
+
       {/* Bucket Cards + Notice */}
       <section className="grid gap-3">
         <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
@@ -286,8 +320,8 @@ export default function KedaluwarsaPage() {
                     {sortedBatches.map((batch) => {
                       const days = daysLeft(batch.expiry);
                       const status = getStatus(batch);
-                      const isBlocked = blockedBatches.has(batch.id);
-                      const isReturnRequested = returnRequested.has(batch.id);
+                      const isBlocked = batch.blocked;
+                      const isPending = pendingBlock.has(batch.id);
                       return (
                         <tr key={batch.id} className="border-b border-[#e2e6ec]">
                           <td className="p-2.5">
@@ -299,7 +333,7 @@ export default function KedaluwarsaPage() {
                             {new Date(batch.expiry + 'T00:00:00').toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}
                           </td>
                           <td className={cn('p-2.5 text-right tabular-nums', days <= 7 ? 'text-[#a52b22] font-semibold' : '')}>
-                            {days <= 0 ? `Lewat ${Math.abs(days)} hari` : `${days} hari`}
+                            {days < 0 ? `Lewat ${Math.abs(days)} hari` : days === 0 ? 'Hari ini' : `${days} hari`}
                           </td>
                           <td className="p-2.5">{batch.branch}</td>
                           <td className="p-2.5 text-right tabular-nums">{batch.qty}</td>
@@ -314,22 +348,23 @@ export default function KedaluwarsaPage() {
                               <button
                                 type="button"
                                 onClick={() => handleReturn(batch.id)}
-                                disabled={isReturnRequested}
-                                className="min-h-[36px] px-2 text-xs font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="min-h-[36px] px-2 text-xs font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer"
                               >
-                                {isReturnRequested ? 'Retur diajukan' : 'Retur'}
+                                Retur
                               </button>
                               <button
                                 type="button"
                                 onClick={() => isBlocked ? handleUnblock(batch.id) : handleBlock(batch.id)}
+                                disabled={isPending || !isOnline}
+                                title={!isOnline ? 'Membutuhkan koneksi internet' : undefined}
                                 className={cn(
-                                  'min-h-[36px] px-2 text-xs font-semibold rounded-[10px] cursor-pointer',
+                                  'min-h-[36px] px-2 text-xs font-semibold rounded-[10px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed',
                                   isBlocked
                                     ? 'bg-white border border-[#cbd2dc] hover:border-[#0f6d5f]'
                                     : 'bg-white border border-[#e0aca6] text-[#a52b22] hover:bg-[#fbe8e5]'
                                 )}
                               >
-                                {isBlocked ? 'Buka blokir' : 'Blokir'}
+                                {isPending ? 'Menyimpan…' : isBlocked ? 'Buka blokir' : 'Blokir'}
                               </button>
                             </div>
                           </td>
@@ -355,7 +390,7 @@ export default function KedaluwarsaPage() {
               <ul className="grid gap-2 list-none m-0 p-0">
                 {[
                   { icon: <ArrowDownNarrowWide className="w-4 h-4" />, text: 'Batch dengan tanggal kedaluwarsa paling dekat dipotong lebih dulu saat penjualan.' },
-                  { icon: <Lock className="w-4 h-4" />, text: 'Batch melewati tanggal kedaluwarsa otomatis diblokir dari kasir.' },
+                  { icon: <Lock className="w-4 h-4" />, text: 'Batch kedaluwarsa tidak dipotong FEFO. Blokir manual juga menolak batch di kasir dan server.' },
                   { icon: <Bell className="w-4 h-4" />, text: 'Peringatan dikirim pada 7, 14 dan 30 hari sebelum kedaluwarsa.' },
                   { icon: <Calculator className="w-4 h-4" />, text: 'Laba kotor dihitung dari HPP batch yang benar-benar terjual.' },
                 ].map((rule, i) => (
@@ -386,9 +421,10 @@ export default function KedaluwarsaPage() {
                       <button
                         type="button"
                         onClick={() => handleUnblock(batch.id)}
-                        className="min-h-[36px] px-2 text-xs font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer"
+                        disabled={pendingBlock.has(batch.id) || !isOnline}
+                        className="min-h-[36px] px-2 text-xs font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        Buka
+                        {pendingBlock.has(batch.id) ? 'Menyimpan…' : 'Buka'}
                       </button>
                     </li>
                   ))}

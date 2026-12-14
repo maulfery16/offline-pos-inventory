@@ -32,6 +32,14 @@ describe('productDataUmumSchema', () => {
     expect(productDataUmumSchema.safeParse({ itemType, sku, name }).success).toBe(true);
   });
 
+  it('defaults batch/expiry tracking off and accepts an explicit opt-in', () => {
+    const base = { itemType: 'INV' as const, sku: 'X', name: 'Y' };
+    const off = productDataUmumSchema.safeParse(base);
+    expect(off.success && off.data.trackExpiry).toBe(false);
+    const on = productDataUmumSchema.safeParse({ ...base, trackExpiry: true });
+    expect(on.success && on.data.trackExpiry).toBe(true);
+  });
+
   it('rejects a missing itemType', () => {
     expect(productDataUmumSchema.safeParse({ sku: 'X', name: 'Y' }).success).toBe(false);
   });

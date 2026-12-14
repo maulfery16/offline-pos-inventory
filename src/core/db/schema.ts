@@ -3,7 +3,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb/Schema'
 
 const schema = appSchema({
-  version: 7,
+  version: 9,
   tables: [
     tableSchema({
       name: 'products',
@@ -22,6 +22,11 @@ const schema = appSchema({
         { name: 'base_unit_id', type: 'string', isOptional: true },
         // v7 — barcode satuan dasar untuk pemindaian di kasir
         { name: 'base_barcode', type: 'string', isOptional: true },
+        // v8 — kategori & rak untuk opname dan daftar stok
+        { name: 'category_id', type: 'string', isOptional: true },
+        { name: 'rack', type: 'string', isOptional: true },
+        // v9 — produk yang wajib batch/expiry saat barang masuk
+        { name: 'track_expiry', type: 'boolean', isOptional: true },
       ],
     }),
     tableSchema({

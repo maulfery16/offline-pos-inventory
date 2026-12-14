@@ -44,12 +44,25 @@ export async function checkProductExpiry(
     }
 
     const now = new Date()
+    const wibDay = (date: Date) => {
+      const ms = date.getTime()
+      if (!Number.isFinite(ms)) return ''
+      // +07:00 can overflow JS's maximum Date; saturate to a far-future day.
+      const shifted = ms + 7 * 60 * 60 * 1000
+      return shifted > 8.64e15 ? '9999-12-31' : new Date(shifted).toISOString().slice(0, 10)
+    }
+    const today = wibDay(now)
 
-    // 6.2 — A batch is expired if its expiryDate is in the past OR it is explicitly blocked.
+    // 6.2 — A batch is expired when its Jakarta expiry day is before today, OR
+    //        it is explicitly blocked. Expiry day itself is still sellable.
     //        Null expiryDate means non-perishable → treated as non-expired.
     const expiredBatches = batches.filter((batch) => {
+      // An unreadable expiry date fails safe: the batch is treated as expired
+      // rather than silently selling stock with corrupt expiry data.
+      const expiryDate = batch.expiryDate
       const isExpiredByDate =
-        batch.expiryDate != null && batch.expiryDate < now
+        expiryDate != null &&
+        (Number.isNaN(expiryDate.getTime()) || wibDay(expiryDate) < today)
       return isExpiredByDate || batch.isBlocked === true
     })
 

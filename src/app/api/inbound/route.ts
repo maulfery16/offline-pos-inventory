@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import type { Prisma } from '@prisma/client';
 import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving';
+import { recordMovement } from '@/features/inventory/movements';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
 import { requireRole } from '@/core/auth/requireRole';
 
@@ -165,10 +166,32 @@ export async function POST(request: NextRequest) {
           unitId: true,
           autoUpdatePrice: true,
           margin: true,
+          trackExpiry: true,
         },
       });
       if (!product) {
         return NextResponse.json({ error: `Product not found: ${productId}` }, { status: 400 });
+      }
+
+      if (product.trackExpiry) {
+        if (!item.expiryDate) {
+          return NextResponse.json(
+            { error: `Tanggal kedaluwarsa wajib untuk produk: ${productId}` },
+            { status: 400 }
+          );
+        }
+        if (!item.batchNumber?.trim()) {
+          return NextResponse.json(
+            { error: `Nomor batch wajib untuk produk: ${productId}` },
+            { status: 400 }
+          );
+        }
+      }
+      if (item.expiryDate && Number.isNaN(new Date(item.expiryDate).getTime())) {
+        return NextResponse.json(
+          { error: `Tanggal kedaluwarsa tidak valid untuk produk: ${productId}` },
+          { status: 400 }
+        );
       }
 
       const baseUnitId = product.baseUnitId ?? product.unitId;
@@ -273,6 +296,21 @@ export async function POST(request: NextRequest) {
 
         createdBatches.push(batch.id);
         totalHPP += cost.baseQty * cost.baseUnitCost;
+
+        await recordMovement(prismaTx, {
+          tenantId,
+          branchId: receiptBranchId,
+          productId: line.productId,
+          batchId: batch.id,
+          batchNumber: line.item.batchNumber ?? null,
+          type: 'in',
+          qtyDelta: cost.baseQty,
+          unitCost: cost.baseUnitCost,
+          referenceType: 'inbound',
+          referenceId: receipt.id,
+          referenceNumber: invoiceNumber,
+          createdAt: receivedDate,
+        });
 
         // iPos-style: purchasing updates the item's HPP. When the item opts in,
         // its selling price is recalculated from the master margin.

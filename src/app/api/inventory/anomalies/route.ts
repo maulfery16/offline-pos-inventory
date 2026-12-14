@@ -13,8 +13,9 @@ export async function GET(request: NextRequest) {
     const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
 
-    if (!tenantId) {
+    if (!tenantId || !branchId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
@@ -22,6 +23,9 @@ export async function GET(request: NextRequest) {
       where: {
         hasAnomalyFlag: true,
         tenantId,
+        branchId,
+        deletedAt: null,
+        product: { deletedAt: null },
       },
       include: {
         product: true,
