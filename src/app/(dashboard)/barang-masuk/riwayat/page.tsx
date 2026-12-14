@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, History, Loader2, PackageSearch } from 'lucide-react';
 
-import { apiFetch, decodeSessionRole } from '@/core/auth/client';
+import { apiFetch, decodeSessionRole, decodeSessionToken, getSessionToken } from '@/core/auth/client';
 import { InboundReceiptDetailDialog } from '@/features/inventory/components/InboundReceiptDetailDialog';
 import type { InboundReceipt } from '@/features/inventory/types';
 import {
@@ -33,16 +33,32 @@ export default function RiwayatBarangMasukPage() {
   // --- Role guard -----------------------------------------------------------
   const [roleChecked, setRoleChecked] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+  const currentBranchId =
+    decodeSessionToken<{ branchId?: string }>(getSessionToken() ?? '')?.branchId ?? '';
+  const [branches, setBranches] = useState<Array<{ id: string; name: string; code: string }>>([]);
+  const [scopeBranch, setScopeBranch] = useState(currentBranchId);
 
   useEffect(() => {
     const role = decodeSessionRole();
-    if (role !== 'admin') {
-      router.replace('/');
-    } else {
+    if (role === 'admin' || role === 'owner') {
       setIsAdmin(true);
+      setIsOwner(role === 'owner');
+    } else {
+      router.replace('/');
     }
     setRoleChecked(true);
   }, [router]);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    apiFetch('/api/branches')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('failed'))))
+      .then((json: { data?: Array<{ id: string; name: string; code: string }> }) =>
+        setBranches(json.data ?? []),
+      )
+      .catch(() => setBranches([]));
+  }, [isOwner]);
 
   // --- List state -----------------------------------------------------------
   const [q, setQ] = useState('');
@@ -73,6 +89,7 @@ export default function RiwayatBarangMasukPage() {
       page: String(page),
       pageSize: String(pageSize),
     });
+    if (isOwner && scopeBranch) qs.set('branchId', scopeBranch);
 
     apiFetch(`/api/inbound/receipts?${qs.toString()}`)
       .then((res) => {
@@ -103,7 +120,7 @@ export default function RiwayatBarangMasukPage() {
     return () => {
       cancelled = true;
     };
-  }, [debouncedQ, page, pageSize, isAdmin]);
+  }, [debouncedQ, page, pageSize, isAdmin, isOwner, scopeBranch]);
 
   const startRow = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const endRow = Math.min(page * pageSize, total);
@@ -136,20 +153,40 @@ export default function RiwayatBarangMasukPage() {
         </div>
 
         <div className="grid gap-4">
-          {/* Search */}
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Cari nomor faktur atau supplier…"
-            className={cn(
-              'h-9 w-full max-w-xs rounded-[8px] border border-[#e2e6ec] px-3 text-[13px] text-[#182230]',
-              'placeholder:text-[#8a94a3] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
+          {/* Search + branch filter */}
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Cari nomor faktur atau supplier…"
+              className={cn(
+                'h-9 w-full max-w-xs rounded-[8px] border border-[#e2e6ec] px-3 text-[13px] text-[#182230]',
+                'placeholder:text-[#8a94a3] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
+              )}
+            />
+            {isOwner && (
+              <Select
+                value={scopeBranch || 'all'}
+                onValueChange={(value) => { setScopeBranch(value); setPage(1); }}
+              >
+                <SelectTrigger aria-label="Filter cabang" className="h-9 w-[220px] text-[13px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Semua cabang</SelectItem>
+                  {branches.map((branch) => (
+                    <SelectItem key={branch.id} value={branch.id}>
+                      {branch.name} · {branch.code}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
-          />
+          </div>
 
           {isLoading && (
             <div className="flex items-center justify-center py-12 text-[#5a6675]">
@@ -230,6 +267,7 @@ export default function RiwayatBarangMasukPage() {
                         </TableCell>
                         <TableCell className="text-[13px] text-[#5a6675]">
                           {receipt.branch.name}
+                          <span className="block text-[11px]">{receipt.userName ?? 'Admin'}</span>
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-[13px] tabular-nums text-[#5a6675]">
                           {receipt.lineCount} baris · {receipt.totalQty} unit
@@ -264,7 +302,7 @@ export default function RiwayatBarangMasukPage() {
                         {receipt.supplier.name}
                       </p>
                       <p className="text-[12px] text-[#5a6675]">
-                        {formatDate(receipt.receivedDate)} · {receipt.branch.name}
+                        {formatDate(receipt.receivedDate)} · {receipt.branch.name} · {receipt.userName ?? 'Admin'}
                       </p>
                       <p className="text-[12px] tabular-nums text-[#5a6675]">
                         {receipt.lineCount} baris · {receipt.totalQty} unit ·{' '}

@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, BookOpen, Loader2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, Download, Loader2 } from 'lucide-react';
 
 import { useProducts } from '@/core/db/hooks';
 import { useCategories } from '@/features/categories/hooks/useCategories';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { useOnlineStatus } from '@/shared/hooks';
 import { cn, formatDateTime } from '@/shared/utils';
+import { escapeCsvCell } from '@/shared/utils/csv';
 import { SearchableSelect } from '@/shared/components/ui/select';
 import { MOVEMENT_TYPE_LABELS } from '@/features/inventory/movements';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
@@ -32,6 +33,8 @@ interface CardData {
   product: { id: string; name: string; sku: string };
   openingBalance: number;
   hasMore: boolean;
+  from: string | null;
+  to: string | null;
   movements: Movement[];
 }
 
@@ -49,6 +52,8 @@ export default function KartuStokPage() {
   }, [router]);
 
   const [productId, setProductId] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [data, setData] = useState<CardData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -85,7 +90,10 @@ export default function KartuStokPage() {
     let cancelled = false;
     setIsLoading(true);
     setError('');
-    apiFetch(`/api/inventory/movements?productId=${encodeURIComponent(productId)}`)
+    const params = new URLSearchParams({ productId });
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    apiFetch(`/api/inventory/movements?${params.toString()}`)
       .then((res) => {
         if (!res.ok) throw new Error('failed');
         return res.json() as Promise<CardData>;
@@ -109,7 +117,7 @@ export default function KartuStokPage() {
     return () => {
       cancelled = true;
     };
-  }, [productId, isOnline]);
+  }, [productId, isOnline, from, to]);
 
   const totals = useMemo(() => {
     if (!data) return { in: 0, out: 0 };
@@ -122,6 +130,31 @@ export default function KartuStokPage() {
       { in: 0, out: 0 },
     );
   }, [data]);
+
+  const exportMovements = () => {
+    if (!data) return;
+    const header = ['Waktu', 'Tipe', 'Referensi', 'Batch', 'Masuk', 'Keluar', 'Saldo', 'HPP', 'Catatan'];
+    const lines = data.movements.map((movement) =>
+      [
+        formatDateTime(movement.createdAt),
+        MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type,
+        movement.referenceNumber ?? '',
+        movement.batchNumber ?? '',
+        movement.qtyDelta > 0 ? movement.qtyDelta : '',
+        movement.qtyDelta < 0 ? Math.abs(movement.qtyDelta) : '',
+        movement.balance,
+        movement.unitCost,
+        movement.note ?? movement.userName ?? '',
+      ].map(escapeCsvCell).join(','),
+    );
+    const csv = `\uFEFF${[header.join(','), ...lines].join('\n')}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `kartu-stok-${data.product.sku}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
 
   if (!isAdmin) return null;
 
@@ -152,18 +185,47 @@ export default function KartuStokPage() {
       </section>
 
       <section className="rounded-[14px] border border-[#e2e6ec] bg-white p-4 lg:p-5">
-        <label className="grid max-w-[460px] gap-1.5 text-xs font-medium text-[#5a6675]">
-          Pilih produk
-          <SearchableSelect
-            value={productId}
-            onValueChange={setProductId}
-            options={options}
-            placeholder="Cari nama atau SKU…"
-            searchPlaceholder="Ketik nama atau SKU…"
-            emptyMessage="Produk tidak ditemukan."
-            ariaLabel="Pilih produk untuk kartu stok"
-          />
-        </label>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="grid flex-1 min-w-[240px] max-w-[460px] gap-1.5 text-xs font-medium text-[#5a6675]">
+            Pilih produk
+            <SearchableSelect
+              value={productId}
+              onValueChange={setProductId}
+              options={options}
+              placeholder="Cari nama atau SKU…"
+              searchPlaceholder="Ketik nama atau SKU…"
+              emptyMessage="Produk tidak ditemukan."
+              ariaLabel="Pilih produk untuk kartu stok"
+            />
+          </label>
+          <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">
+            Dari tanggal
+            <input
+              type="date"
+              value={from}
+              onChange={(event) => setFrom(event.target.value)}
+              className="min-h-[40px] rounded-[10px] border border-[#cbd2dc] px-3 text-[14px] text-[#182230] focus:border-[#0f6d5f] focus:outline-none"
+            />
+          </label>
+          <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">
+            Sampai tanggal
+            <input
+              type="date"
+              value={to}
+              onChange={(event) => setTo(event.target.value)}
+              className="min-h-[40px] rounded-[10px] border border-[#cbd2dc] px-3 text-[14px] text-[#182230] focus:border-[#0f6d5f] focus:outline-none"
+            />
+          </label>
+          {(from || to) && (
+            <button
+              type="button"
+              onClick={() => { setFrom(''); setTo(''); }}
+              className="min-h-[40px] rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
+            >
+              Semua tanggal
+            </button>
+          )}
+        </div>
       </section>
 
       {error ? (
@@ -196,11 +258,22 @@ export default function KartuStokPage() {
                   {selected?.rack ? ` · Rak ${selected.rack}` : ''}
                 </p>
               </div>
-              <p className="m-0 text-xs text-[#5a6675]">
-                {data.hasMore
-                  ? 'Menampilkan 300 mutasi terbaru; saldo awal mencakup mutasi lama.'
-                  : `${data.movements.length} mutasi`}
-              </p>
+              <div className="flex flex-col items-end gap-2">
+                <p className="m-0 text-xs text-[#5a6675]">
+                  {data.hasMore
+                    ? 'Menampilkan 300 mutasi terbaru; saldo awal mencakup mutasi lama.'
+                    : `${data.movements.length} mutasi`}
+                </p>
+                <button
+                  type="button"
+                  onClick={exportMovements}
+                  disabled={data.movements.length === 0}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[8px] border border-[#cbd2dc] bg-white px-2.5 text-xs font-semibold text-[#0f6d5f] hover:border-[#0f6d5f] disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Ekspor CSV
+                </button>
+              </div>
             </div>
             <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-[10px] border border-[#e2e6ec] bg-[#f7f8fa] px-3 py-2.5">

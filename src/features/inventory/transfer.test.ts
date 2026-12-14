@@ -6,6 +6,7 @@ const BATCH_B = '33333333-3333-4333-8333-333333333333';
 const BRANCH = '44444444-4444-4444-8444-444444444444';
 
 const payload = (rows: unknown[] = [{ batchId: BATCH_A, qty: 2 }]) => ({
+  requestId: '99999999-9999-4999-8999-999999999999',
   toBranchId: BRANCH,
   rows,
 });

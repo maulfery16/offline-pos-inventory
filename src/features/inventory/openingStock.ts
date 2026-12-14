@@ -14,6 +14,7 @@ export const openingStockRowSchema = z.object({
 
 export const openingStockPayloadSchema = z
   .object({
+    requestId: z.string().uuid('Permintaan tidak valid'),
     stockDate: dateOnlySchema.optional(),
     notes: z.string().max(1000).optional(),
     rows: z

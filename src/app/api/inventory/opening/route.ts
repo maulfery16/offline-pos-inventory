@@ -9,6 +9,9 @@ import { openingStockPayloadSchema } from '@/features/inventory/openingStock';
 import { dateFromInput, makeDocNumber } from '@/features/inventory/documents';
 import { recordMovement } from '@/features/inventory/movements';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
+import { isRequestIdConflict } from '@/features/inventory/idempotency';
+import { roundMoney } from '@/features/inventory/receiving';
+import { sellingPriceFromMargin } from '@/shared/utils/pricing';
 
 class OpeningError extends Error {
   readonly status: number;
@@ -40,6 +43,10 @@ export async function GET(request: NextRequest) {
         stockDate: true,
         userName: true,
         notes: true,
+        status: true,
+        voidedAt: true,
+        voidedBy: true,
+        voidReason: true,
         items: { select: { qty: true, unitCost: true } },
       },
     });
@@ -51,6 +58,10 @@ export async function GET(request: NextRequest) {
         stockDate: doc.stockDate,
         userName: doc.userName,
         notes: doc.notes,
+        status: doc.status,
+        voidedAt: doc.voidedAt,
+        voidedBy: doc.voidedBy,
+        voidReason: doc.voidReason,
         rows: doc.items.length,
         totalQty: doc.items.reduce((sum, item) => sum + item.qty, 0),
         totalCost: doc.items.reduce((sum, item) => sum + item.qty * Number(item.unitCost), 0),
@@ -87,17 +98,45 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { stockDate, notes, rows } = parsed.data;
+  const { stockDate, notes, rows, requestId } = parsed.data;
   const occurredAt = stockDate ? dateFromInput(stockDate) : new Date();
   const documentNumber = makeDocNumber('SA', occurredAt, randomUUID().slice(0, 6));
 
   try {
     const result = await prisma.$transaction(
       async (tx) => {
+        const replay = await tx.openingStock.findUnique({
+          where: { tenantId_requestId: { tenantId, requestId } },
+          select: {
+            documentNumber: true,
+            items: { select: { qty: true, unitCost: true } },
+          },
+        });
+        if (replay) {
+          return {
+            documentNumber: replay.documentNumber,
+            totalQty: replay.items.reduce((sum, item) => sum + item.qty, 0),
+            totalCost: replay.items.reduce(
+              (sum, item) => sum + item.qty * Number(item.unitCost),
+              0,
+            ),
+            rows: replay.items.length,
+            replayed: true,
+          };
+        }
+
         const productIds = Array.from(new Set(rows.map((row) => row.productId)));
         const products = await tx.product.findMany({
           where: { id: { in: productIds }, tenantId, deletedAt: null },
-          select: { id: true, name: true, sku: true, itemType: true, trackExpiry: true },
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            itemType: true,
+            trackExpiry: true,
+            autoUpdatePrice: true,
+            margin: true,
+          },
         });
         const productById = new Map(products.map((product) => [product.id, product]));
 
@@ -119,6 +158,7 @@ export async function POST(request: NextRequest) {
             userId: auth.payload.userId ?? null,
             userName: auth.payload.userName ?? null,
             documentNumber,
+            requestId,
             stockDate: occurredAt,
             notes: notes ?? null,
           },
@@ -183,13 +223,75 @@ export async function POST(request: NextRequest) {
           totalCost += row.qty * row.unitCost;
         }
 
+        // Opening stock sets the product HPP to the current weighted average of
+        // its batches, matching what purchasing does for the master item.
+        for (const productId of productIds) {
+          const product = productById.get(productId)!;
+          const batches = await tx.inventoryBatch.findMany({
+            where: { tenantId, productId, deletedAt: null },
+            select: { currentQty: true, unitCost: true },
+          });
+          const stockQty = batches.reduce(
+            (sum, batch) => sum + Math.max(0, batch.currentQty),
+            0,
+          );
+          if (stockQty <= 0) continue;
+          const stockValue = batches.reduce(
+            (sum, batch) => sum + Math.max(0, batch.currentQty) * Number(batch.unitCost),
+            0,
+          );
+          const baseCost = roundMoney(stockValue / stockQty);
+          const priceData = product.autoUpdatePrice
+            ? {
+                basePrice: sellingPriceFromMargin(baseCost, Number(product.margin)),
+                defaultPrice: sellingPriceFromMargin(baseCost, Number(product.margin)),
+              }
+            : {};
+          await tx.product.update({
+            where: { id: productId },
+            data: { baseCost, ...priceData },
+          });
+
+          const conversions = await tx.unitConversion.findMany({
+            where: { tenantId, productId, deletedAt: null },
+            select: { id: true, conversionFactor: true },
+          });
+          for (const conversion of conversions) {
+            await tx.unitConversion.update({
+              where: { id: conversion.id },
+              data: { unitCost: roundMoney(baseCost * conversion.conversionFactor) },
+            });
+          }
+        }
+
         return { documentNumber, totalQty, totalCost, rows: rows.length };
       },
       { maxWait: 5_000, timeout: 30_000 },
     );
 
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json(result, { status: result.replayed ? 200 : 201 });
   } catch (error) {
+    if (isRequestIdConflict(error)) {
+      const replay = await prisma.openingStock.findUnique({
+        where: { tenantId_requestId: { tenantId, requestId } },
+        select: {
+          documentNumber: true,
+          items: { select: { qty: true, unitCost: true } },
+        },
+      });
+      if (replay) {
+        return NextResponse.json({
+          documentNumber: replay.documentNumber,
+          totalQty: replay.items.reduce((sum, item) => sum + item.qty, 0),
+          totalCost: replay.items.reduce(
+            (sum, item) => sum + item.qty * Number(item.unitCost),
+            0,
+          ),
+          rows: replay.items.length,
+          replayed: true,
+        });
+      }
+    }
     if (error instanceof OpeningError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }

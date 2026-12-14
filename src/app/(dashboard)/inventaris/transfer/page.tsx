@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowLeft, ArrowRightLeft, CheckCircle2, Loader2, RotateCcw, Search, TriangleAlert,
+  ArrowLeft, ArrowRightLeft, Ban, CheckCircle2, Loader2, RotateCcw, Search, TriangleAlert,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -42,6 +42,10 @@ interface HistoryEntry {
   direction: 'in' | 'out';
   userName: string | null;
   notes: string | null;
+  status: string;
+  voidedAt: string | null;
+  voidedBy: string | null;
+  voidReason: string | null;
   rows: number;
   totalQty: number;
 }
@@ -98,10 +102,13 @@ export default function TransferGudangPage() {
   const { units } = usePosMasterData();
 
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
   useEffect(() => {
     const role = decodeSessionRole();
-    if (role === 'admin' || role === 'owner') setIsAdmin(true);
-    else router.replace('/inventaris');
+    if (role === 'admin' || role === 'owner') {
+      setIsAdmin(true);
+      setIsOwner(role === 'owner');
+    } else router.replace('/inventaris');
   }, [router]);
 
   const [branches, setBranches] = useState<BranchOption[]>([]);
@@ -114,12 +121,17 @@ export default function TransferGudangPage() {
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
+  const requestIdRef = useRef(crypto.randomUUID());
   const [result, setResult] = useState<{ documentNumber: string; totalQty: number; rows: number; toBranch: string } | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null);
   const [conflictMessage, setConflictMessage] = useState('');
 
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [historyError, setHistoryError] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<HistoryEntry | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [isVoiding, setIsVoiding] = useState(false);
+  const [voidError, setVoidError] = useState('');
 
   const currentBranchId =
     decodeSessionToken<{ branchId?: string }>(getSessionToken() ?? '')?.branchId ?? '';
@@ -204,6 +216,10 @@ export default function TransferGudangPage() {
   })();
 
   const requestPosting = () => {
+    if (!isOwner) {
+      toast.error('Transfer antar cabang hanya dapat dilakukan owner.');
+      return;
+    }
     setAttempted(true);
     if (validationMessage) return;
     setConfirmOpen(true);
@@ -221,6 +237,7 @@ export default function TransferGudangPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          requestId: requestIdRef.current,
           toBranchId,
           transferDate,
           notes: notes.trim() || undefined,
@@ -256,6 +273,7 @@ export default function TransferGudangPage() {
       setConfirmOpen(false);
       setQty({});
       setAttempted(false);
+      requestIdRef.current = crypto.randomUUID();
       toast.success(`Transfer ${data.documentNumber} tersimpan.`);
       void triggerSync();
       void loadHistory();
@@ -263,6 +281,37 @@ export default function TransferGudangPage() {
       toast.error(error instanceof Error ? error.message : 'Gagal menyimpan transfer');
     } finally {
       setIsPosting(false);
+    }
+  };
+
+  const submitVoid = async () => {
+    if (!voidTarget) return;
+    if (!voidReason.trim()) {
+      setVoidError('Alasan pembatalan wajib diisi.');
+      return;
+    }
+    setIsVoiding(true);
+    setVoidError('');
+    try {
+      const res = await apiFetch(`/api/inventory/transfer/${voidTarget.id}/void`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: voidReason.trim() }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? 'Gagal membatalkan transfer');
+      }
+      toast.success(`Transfer ${voidTarget.documentNumber} dibatalkan.`);
+      setVoidTarget(null);
+      setVoidReason('');
+      setHistory(null);
+      await loadHistory();
+      void triggerSync();
+    } catch (error) {
+      setVoidError(error instanceof Error ? error.message : 'Gagal membatalkan transfer');
+    } finally {
+      setIsVoiding(false);
     }
   };
 
@@ -301,6 +350,12 @@ export default function TransferGudangPage() {
           Muat ulang
         </button>
       </section>
+
+      {!isOwner && (
+        <div role="alert" className="rounded-[14px] border border-[#f0d9b3] bg-[#fdf0da] px-4 py-3 text-[13px] text-[#8a5300]">
+          Transfer antar cabang hanya dapat dilakukan owner. Anda tetap dapat melihat riwayat transfer cabang ini.
+        </div>
+      )}
 
       {blockedBySync && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#f0d9b3] bg-[#fdf0da] px-4 py-3 text-[13px] text-[#8a5300]">
@@ -466,7 +521,7 @@ export default function TransferGudangPage() {
             <button
               type="button"
               onClick={requestPosting}
-              disabled={isPosting || blockedBySync}
+              disabled={isPosting || blockedBySync || !isOwner}
               className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] bg-[#0f6d5f] px-4 text-[13px] font-semibold text-white hover:bg-[#0b564a] disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2"
             >
               {isPosting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />}
@@ -495,22 +550,116 @@ export default function TransferGudangPage() {
           ) : (
             <ul className="m-0 grid list-none gap-2 p-0">
               {history.map((entry) => (
-                <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#e2e6ec] px-3 py-2.5">
+                <li
+                  key={entry.id}
+                  className={cn(
+                    'flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#e2e6ec] px-3 py-2.5',
+                    entry.status === 'void' && 'bg-[#f7f8fa]',
+                  )}
+                >
                   <div>
-                    <strong className="text-[13px] tabular-nums text-[#182230]">{entry.documentNumber}</strong>
+                    <div className="flex items-center gap-2">
+                      <strong className="text-[13px] tabular-nums text-[#182230]">{entry.documentNumber}</strong>
+                      <span className={cn(
+                        'rounded-full px-2 py-0.5 text-[11px] font-medium',
+                        entry.status === 'void' ? 'bg-[#e2e6ec] text-[#5a6675]' : 'bg-[#e3f4e9] text-[#136b3f]',
+                      )}>
+                        {entry.status === 'void' ? 'Dibatalkan' : 'Posted'}
+                      </span>
+                    </div>
                     <p className="m-0 mt-0.5 text-xs text-[#5a6675]">
                       {formatDate(entry.transferDate)} · {entry.fromName} → {entry.toName} · {entry.userName ?? 'Admin'}
                     </p>
+                    {entry.status === 'void' && (
+                      <p className="m-0 mt-0.5 text-xs text-[#5a6675]">
+                        Dibatalkan {entry.voidedAt ? formatDate(entry.voidedAt) : ''} oleh {entry.voidedBy ?? 'Admin'}
+                        {entry.voidReason ? ` · ${entry.voidReason}` : ''}
+                      </p>
+                    )}
                   </div>
-                  <span className="text-xs tabular-nums text-[#5a6675]">
-                    {entry.direction === 'out' ? 'Keluar' : 'Masuk'} · {entry.rows} batch · {entry.totalQty} unit
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs tabular-nums text-[#5a6675]">
+                      {entry.direction === 'out' ? 'Keluar' : 'Masuk'} · {entry.rows} batch · {entry.totalQty} unit
+                    </span>
+                    {entry.status === 'posted' && isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => { setVoidTarget(entry); setVoidReason(''); setVoidError(''); }}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[8px] border border-[#e8b4ae] bg-white px-2.5 text-xs font-semibold text-[#a52b22] hover:bg-[#fbe8e5] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a52b22]"
+                      >
+                        <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                        Batalkan
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
           )}
         </div>
       </section>
+
+      {/* Void confirmation */}
+      <Dialog
+        open={!!voidTarget}
+        onOpenChange={(open) => {
+          if (!open && !isVoiding) {
+            setVoidTarget(null);
+            setVoidError('');
+          }
+        }}
+      >
+        <DialogContent className="w-[min(520px,92vw)] max-w-none gap-0 rounded-[14px] border-[#e2e6ec] bg-white p-0 shadow-none">
+          {voidTarget && (
+            <>
+              <div className="grid gap-3 p-5">
+                <div className="flex items-center gap-2 text-[#a52b22]">
+                  <TriangleAlert className="h-5 w-5" aria-hidden="true" />
+                  <DialogTitle className="m-0 text-lg font-bold text-[#182230]">Batalkan transfer?</DialogTitle>
+                </div>
+                <DialogDescription className="m-0 text-[13px] text-[#5a6675]">
+                  {voidTarget.rows} batch ({voidTarget.totalQty} unit) akan dikembalikan dari {voidTarget.toName} ke {voidTarget.fromName}.
+                  Pembatalan ditolak bila stok tujuan sudah berkurang.
+                </DialogDescription>
+                <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">
+                  Alasan pembatalan
+                  <textarea
+                    value={voidReason}
+                    maxLength={500}
+                    onChange={(event) => setVoidReason(event.target.value)}
+                    placeholder="Misal: salah pilih cabang tujuan"
+                    className="min-h-[84px] rounded-[10px] border border-[#cbd2dc] px-3 py-2 text-[14px] text-[#182230] placeholder:text-[#5a6675] focus:border-[#0f6d5f] focus:outline-none"
+                  />
+                </label>
+                {voidError && (
+                  <p role="alert" className="m-0 rounded-[8px] border border-[#e8b4ae] bg-[#fbe8e5] px-3 py-2 text-[13px] text-[#a52b22]">
+                    {voidError}
+                  </p>
+                )}
+              </div>
+              <DialogFooter className="flex-row justify-end gap-2 border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
+                <button
+                  type="button"
+                  onClick={() => { setVoidTarget(null); setVoidError(''); }}
+                  disabled={isVoiding}
+                  className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] bg-white px-4 text-[13px] font-semibold text-[#475569] hover:border-[#0f6d5f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
+                >
+                  Tidak
+                </button>
+                <button
+                  type="button"
+                  onClick={submitVoid}
+                  disabled={isVoiding}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] bg-[#a52b22] px-4 text-[13px] font-semibold text-white hover:bg-[#8b241c] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a52b22] focus-visible:ring-offset-2"
+                >
+                  {isVoiding && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {isVoiding ? 'Membatalkan…' : 'Batalkan transfer'}
+                </button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Confirm */}
       <Dialog open={confirmOpen} onOpenChange={(open) => !isPosting && setConfirmOpen(open)}>

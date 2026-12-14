@@ -3,11 +3,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Download, Loader2, RefreshCw } from 'lucide-react';
 
-import { apiFetch, decodeSessionRole } from '@/core/auth/client';
+import {
+  apiFetch, decodeSessionRole, decodeSessionToken, getSessionToken,
+} from '@/core/auth/client';
 import { useOnlineStatus } from '@/shared/hooks';
 import { formatIDR } from '@/shared/utils';
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/shared/components/ui/select';
+import { buildInventoryReportCsv } from '@/features/inventory/report';
 
 interface ReportRow {
   productId: string;
@@ -24,6 +30,7 @@ interface ReportRow {
 interface ReportData {
   from: string;
   to: string;
+  branchId: string | null;
   summary: {
     inQty: number;
     outQty: number;
@@ -48,11 +55,30 @@ export default function LaporanPersediaanPage() {
   const router = useRouter();
   const isOnline = useOnlineStatus();
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+  const currentBranchId =
+    decodeSessionToken<{ branchId?: string }>(getSessionToken() ?? '')?.branchId ?? '';
+  const [branches, setBranches] = useState<Array<{ id: string; name: string; code: string }>>([]);
+  const [scopeBranch, setScopeBranch] = useState(currentBranchId);
   useEffect(() => {
     const role = decodeSessionRole();
-    if (role === 'admin' || role === 'owner') setIsAdmin(true);
-    else router.replace('/inventaris');
+    if (role === 'admin' || role === 'owner') {
+      setIsAdmin(true);
+      setIsOwner(role === 'owner');
+    } else {
+      router.replace('/inventaris');
+    }
   }, [router]);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    apiFetch('/api/branches')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('failed'))))
+      .then((json: { data?: Array<{ id: string; name: string; code: string }> }) =>
+        setBranches(json.data ?? []),
+      )
+      .catch(() => setBranches([]));
+  }, [isOwner]);
 
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(todayInput);
@@ -65,7 +91,7 @@ export default function LaporanPersediaanPage() {
     setError('');
     try {
       const res = await apiFetch(
-        `/api/reports/inventory?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+        `/api/reports/inventory?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${scopeBranch ? `&branchId=${encodeURIComponent(scopeBranch)}` : ''}`,
       );
       if (!res.ok) throw new Error('failed');
       setData((await res.json()) as ReportData);
@@ -79,11 +105,22 @@ export default function LaporanPersediaanPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [from, to, isOnline]);
+  }, [from, to, isOnline, scopeBranch]);
 
   useEffect(() => {
     if (isAdmin) void load();
   }, [isAdmin, load]);
+
+  const exportCsv = () => {
+    if (!data) return;
+    const csv = buildInventoryReportCsv(data.rows, { from: data.from, to: data.to });
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `laporan-persediaan-${data.from}-${data.to}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
 
   if (!isAdmin) return null;
 
@@ -105,6 +142,15 @@ export default function LaporanPersediaanPage() {
         </div>
         <button
           type="button"
+          onClick={exportCsv}
+          disabled={!data || data.rows.length === 0}
+          className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
+        >
+          <Download className="h-4 w-4" aria-hidden="true" />
+          Ekspor CSV
+        </button>
+        <button
+          type="button"
           onClick={() => void load()}
           disabled={isLoading}
           className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
@@ -116,6 +162,24 @@ export default function LaporanPersediaanPage() {
 
       <section className="rounded-[14px] border border-[#e2e6ec] bg-white p-4 lg:p-5">
         <div className="flex flex-wrap items-end gap-3">
+          {isOwner && (
+            <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">
+              Cabang
+              <Select value={scopeBranch} onValueChange={setScopeBranch}>
+                <SelectTrigger aria-label="Pilih cabang laporan" className="min-h-[40px] w-[220px] text-[13px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Semua cabang</SelectItem>
+                  {branches.map((branch) => (
+                    <SelectItem key={branch.id} value={branch.id}>
+                      {branch.name} · {branch.code}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+          )}
           <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">
             Dari tanggal
             <input

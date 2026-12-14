@@ -91,8 +91,11 @@ export async function POST(
         if (!opname) {
           throw new VoidError(404, 'Dokumen tidak ditemukan');
         }
+        if (opname.status === 'void') {
+          return { documentNumber: opname.documentNumber, status: 'void', replayed: true };
+        }
         if (opname.status !== 'posted') {
-          throw new VoidError(409, 'Dokumen ini sudah dibatalkan');
+          throw new VoidError(409, 'Status dokumen tidak valid');
         }
 
         const batchIds = Array.from(

@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowLeft, CheckCircle2, ClipboardList, Loader2, Plus, RotateCcw, Trash2,
+  ArrowLeft, Ban, CheckCircle2, ClipboardList, Loader2, Plus, RotateCcw, Trash2, TriangleAlert,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -35,6 +35,10 @@ interface HistoryEntry {
   stockDate: string;
   userName: string | null;
   notes: string | null;
+  status: string;
+  voidedAt: string | null;
+  voidedBy: string | null;
+  voidReason: string | null;
   rows: number;
   totalQty: number;
   totalCost: number;
@@ -76,10 +80,15 @@ export default function SaldoAwalPage() {
   const [rows, setRows] = useState<OpeningRow[]>([newRow()]);
   const [attempted, setAttempted] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
+  const requestIdRef = useRef(crypto.randomUUID());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [result, setResult] = useState<{ documentNumber: string; totalQty: number; totalCost: number; rows: number } | null>(null);
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [historyError, setHistoryError] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<HistoryEntry | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [isVoiding, setIsVoiding] = useState(false);
+  const [voidError, setVoidError] = useState('');
 
   const stockProducts = useMemo(
     () => products.filter((product) => product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV),
@@ -175,6 +184,7 @@ export default function SaldoAwalPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          requestId: requestIdRef.current,
           stockDate,
           notes: notes.trim() || undefined,
           rows: filledRows.map((row) => ({
@@ -202,6 +212,7 @@ export default function SaldoAwalPage() {
       setRows([newRow()]);
       setNotes('');
       setAttempted(false);
+      requestIdRef.current = crypto.randomUUID();
       toast.success(`Saldo awal ${data.documentNumber} tersimpan.`);
       void triggerSync();
       void loadHistory();
@@ -209,6 +220,37 @@ export default function SaldoAwalPage() {
       toast.error(error instanceof Error ? error.message : 'Gagal menyimpan saldo awal');
     } finally {
       setIsPosting(false);
+    }
+  };
+
+  const submitVoid = async () => {
+    if (!voidTarget) return;
+    if (!voidReason.trim()) {
+      setVoidError('Alasan pembatalan wajib diisi.');
+      return;
+    }
+    setIsVoiding(true);
+    setVoidError('');
+    try {
+      const res = await apiFetch(`/api/inventory/opening/${voidTarget.id}/void`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: voidReason.trim() }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? 'Gagal membatalkan saldo awal');
+      }
+      toast.success(`Saldo awal ${voidTarget.documentNumber} dibatalkan.`);
+      setVoidTarget(null);
+      setVoidReason('');
+      setHistory(null);
+      await loadHistory();
+      void triggerSync();
+    } catch (error) {
+      setVoidError(error instanceof Error ? error.message : 'Gagal membatalkan saldo awal');
+    } finally {
+      setIsVoiding(false);
     }
   };
 
@@ -446,23 +488,117 @@ export default function SaldoAwalPage() {
           ) : (
             <ul className="m-0 grid list-none gap-2 p-0">
               {history.map((entry) => (
-                <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#e2e6ec] px-3 py-2.5">
+                <li
+                  key={entry.id}
+                  className={cn(
+                    'flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#e2e6ec] px-3 py-2.5',
+                    entry.status === 'void' && 'bg-[#f7f8fa]',
+                  )}
+                >
                   <div>
-                    <strong className="text-[13px] tabular-nums text-[#182230]">{entry.documentNumber}</strong>
+                    <div className="flex items-center gap-2">
+                      <strong className="text-[13px] tabular-nums text-[#182230]">{entry.documentNumber}</strong>
+                      <span className={cn(
+                        'rounded-full px-2 py-0.5 text-[11px] font-medium',
+                        entry.status === 'void' ? 'bg-[#e2e6ec] text-[#5a6675]' : 'bg-[#e3f4e9] text-[#136b3f]',
+                      )}>
+                        {entry.status === 'void' ? 'Dibatalkan' : 'Posted'}
+                      </span>
+                    </div>
                     <p className="m-0 mt-0.5 text-xs text-[#5a6675]">
                       {formatDate(entry.stockDate)} · {entry.userName ?? 'Admin'}
                       {entry.notes ? ` · ${entry.notes}` : ''}
                     </p>
+                    {entry.status === 'void' && (
+                      <p className="m-0 mt-0.5 text-xs text-[#5a6675]">
+                        Dibatalkan {entry.voidedAt ? formatDate(entry.voidedAt) : ''} oleh {entry.voidedBy ?? 'Admin'}
+                        {entry.voidReason ? ` · ${entry.voidReason}` : ''}
+                      </p>
+                    )}
                   </div>
-                  <span className="text-xs tabular-nums text-[#5a6675]">
-                    {entry.rows} baris · {entry.totalQty} unit · {formatIDR(entry.totalCost)}
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs tabular-nums text-[#5a6675]">
+                      {entry.rows} baris · {entry.totalQty} unit · {formatIDR(entry.totalCost)}
+                    </span>
+                    {entry.status === 'posted' && (
+                      <button
+                        type="button"
+                        onClick={() => { setVoidTarget(entry); setVoidReason(''); setVoidError(''); }}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[8px] border border-[#e8b4ae] bg-white px-2.5 text-xs font-semibold text-[#a52b22] hover:bg-[#fbe8e5] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a52b22]"
+                      >
+                        <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                        Batalkan
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
           )}
         </div>
       </section>
+
+      {/* Void confirmation */}
+      <Dialog
+        open={!!voidTarget}
+        onOpenChange={(open) => {
+          if (!open && !isVoiding) {
+            setVoidTarget(null);
+            setVoidError('');
+          }
+        }}
+      >
+        <DialogContent className="w-[min(520px,92vw)] max-w-none gap-0 rounded-[14px] border-[#e2e6ec] bg-white p-0 shadow-none">
+          {voidTarget && (
+            <>
+              <div className="grid gap-3 p-5">
+                <div className="flex items-center gap-2 text-[#a52b22]">
+                  <TriangleAlert className="h-5 w-5" aria-hidden="true" />
+                  <DialogTitle className="m-0 text-lg font-bold text-[#182230]">Batalkan saldo awal?</DialogTitle>
+                </div>
+                <DialogDescription className="m-0 text-[13px] text-[#5a6675]">
+                  {voidTarget.rows} baris ({voidTarget.totalQty} unit) akan dihapus dari stok. Pembatalan hanya bisa
+                  jika batch belum dipakai penjualan atau dokumen lain.
+                </DialogDescription>
+                <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">
+                  Alasan pembatalan
+                  <textarea
+                    value={voidReason}
+                    maxLength={500}
+                    onChange={(event) => setVoidReason(event.target.value)}
+                    placeholder="Misal: qty saldo awal salah"
+                    className="min-h-[84px] rounded-[10px] border border-[#cbd2dc] px-3 py-2 text-[14px] text-[#182230] placeholder:text-[#5a6675] focus:border-[#0f6d5f] focus:outline-none"
+                  />
+                </label>
+                {voidError && (
+                  <p role="alert" className="m-0 rounded-[8px] border border-[#e8b4ae] bg-[#fbe8e5] px-3 py-2 text-[13px] text-[#a52b22]">
+                    {voidError}
+                  </p>
+                )}
+              </div>
+              <DialogFooter className="flex-row justify-end gap-2 border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
+                <button
+                  type="button"
+                  onClick={() => { setVoidTarget(null); setVoidError(''); }}
+                  disabled={isVoiding}
+                  className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] bg-white px-4 text-[13px] font-semibold text-[#475569] hover:border-[#0f6d5f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
+                >
+                  Tidak
+                </button>
+                <button
+                  type="button"
+                  onClick={submitVoid}
+                  disabled={isVoiding}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] bg-[#a52b22] px-4 text-[13px] font-semibold text-white hover:bg-[#8b241c] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a52b22] focus-visible:ring-offset-2"
+                >
+                  {isVoiding && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {isVoiding ? 'Membatalkan…' : 'Batalkan saldo awal'}
+                </button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Confirm */}
       <Dialog open={confirmOpen} onOpenChange={(open) => !isPosting && setConfirmOpen(open)}>

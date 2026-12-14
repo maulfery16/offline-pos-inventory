@@ -96,6 +96,24 @@ interface StockOutDetail {
   items: StockOutDetailItem[];
 }
 
+interface SupplierCreditRow {
+  id: string;
+  documentNumber: string;
+  creditDate: string;
+  supplierName: string;
+  totalCost: number;
+  status: string;
+  voidedAt: string | null;
+  voidedBy: string | null;
+  voidReason: string | null;
+  stockOutNumber: string;
+}
+
+interface SupplierCreditData {
+  summary: { postedTotal: number; postedCount: number };
+  rows: SupplierCreditRow[];
+}
+
 const toDateInput = (date: Date | null): string => {
   if (!date) return '';
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -155,6 +173,7 @@ export default function BarangKeluarPage() {
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
+  const requestIdRef = useRef(crypto.randomUUID());
   const [result, setResult] = useState<{ documentNumber: string; totalQty: number; rows: number } | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null);
   const [conflictMessage, setConflictMessage] = useState('');
@@ -163,6 +182,7 @@ export default function BarangKeluarPage() {
   const [historyError, setHistoryError] = useState(false);
   const [detail, setDetail] = useState<StockOutDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [credits, setCredits] = useState<SupplierCreditData | null>(null);
   const [voidTarget, setVoidTarget] = useState<HistoryEntry | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
@@ -201,9 +221,23 @@ export default function BarangKeluarPage() {
     }
   }, []);
 
+  const loadCredits = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/inventory/supplier-credits');
+      if (!res.ok) throw new Error('failed');
+      setCredits((await res.json()) as SupplierCreditData);
+    } catch {
+      setCredits({ summary: { postedTotal: 0, postedCount: 0 }, rows: [] });
+    }
+  }, []);
+
   useEffect(() => {
     if (isAdmin) void loadHistory();
   }, [isAdmin, loadHistory]);
+
+  useEffect(() => {
+    if (isAdmin) void loadCredits();
+  }, [isAdmin, loadCredits]);
 
   useEffect(() => {
     apiFetch('/api/suppliers?pageSize=200&sort=name')
@@ -276,6 +310,7 @@ export default function BarangKeluarPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          requestId: requestIdRef.current,
           outDate,
           reason,
           ...(reason === 'return_supplier' && supplierId ? { supplierId } : {}),
@@ -314,9 +349,11 @@ export default function BarangKeluarPage() {
       setQty({});
       setRowNotes({});
       setAttempted(false);
+      requestIdRef.current = crypto.randomUUID();
       toast.success(`Barang keluar ${data.documentNumber} tersimpan.`);
       void triggerSync();
       void loadHistory();
+      void loadCredits();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Gagal menyimpan barang keluar');
     } finally {
@@ -346,6 +383,7 @@ export default function BarangKeluarPage() {
       setVoidReason('');
       setHistory(null);
       await loadHistory();
+      void loadCredits();
       void triggerSync();
     } catch (error) {
       setVoidError(error instanceof Error ? error.message : 'Gagal membatalkan barang keluar');
@@ -751,6 +789,66 @@ export default function BarangKeluarPage() {
                       </button>
                     )}
                   </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      {/* Supplier credits */}
+      <section className="rounded-[14px] border border-[#e2e6ec] bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e6ec] p-4 lg:p-5">
+          <div>
+            <h2 className="m-0 text-[15px] font-semibold">Kredit retur supplier</h2>
+            <p className="m-0 mt-1 text-xs text-[#5a6675]">
+              Nilai retur yang mengurangi utang ke supplier. Void barang keluar otomatis memvoid kreditnya.
+            </p>
+          </div>
+          <span className="rounded-full bg-[#e8eef7] px-3 py-1 text-xs font-medium text-[#12507f]">
+            {credits?.summary.postedCount ?? 0} kredit · {formatIDR(credits?.summary.postedTotal ?? 0)}
+          </span>
+        </div>
+        <div className="p-4 lg:p-5">
+          {credits === null ? (
+            <p className="m-0 flex items-center gap-2 text-[13px] text-[#5a6675]">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Memuat kredit…
+            </p>
+          ) : credits.rows.length === 0 ? (
+            <p className="m-0 text-[13px] text-[#5a6675]">Belum ada retur supplier dengan kredit.</p>
+          ) : (
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {credits.rows.map((credit) => (
+                <li
+                  key={credit.id}
+                  className={cn(
+                    'flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#e2e6ec] px-3 py-2.5',
+                    credit.status === 'void' && 'bg-[#f7f8fa]',
+                  )}
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <strong className="text-[13px] tabular-nums text-[#182230]">{credit.documentNumber}</strong>
+                      <span className={cn(
+                        'rounded-full px-2 py-0.5 text-[11px] font-medium',
+                        credit.status === 'void' ? 'bg-[#e2e6ec] text-[#5a6675]' : 'bg-[#e3f4e9] text-[#136b3f]',
+                      )}>
+                        {credit.status === 'void' ? 'Dibatalkan' : 'Posted'}
+                      </span>
+                    </div>
+                    <p className="m-0 mt-0.5 text-xs text-[#5a6675]">
+                      {credit.supplierName} · {formatDate(credit.creditDate)} · dari {credit.stockOutNumber}
+                    </p>
+                    {credit.status === 'void' && (
+                      <p className="m-0 mt-0.5 text-xs text-[#5a6675]">
+                        Dibatalkan {credit.voidedAt ? formatDate(credit.voidedAt) : ''} oleh {credit.voidedBy ?? 'Admin'}
+                        {credit.voidReason ? ` · ${credit.voidReason}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <span className="text-[13px] font-semibold tabular-nums text-[#182230]">
+                    {formatIDR(credit.totalCost)}
+                  </span>
                 </li>
               ))}
             </ul>

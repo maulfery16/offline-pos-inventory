@@ -12,6 +12,7 @@ import {
 } from '@/features/inventory/stockOut';
 import { dateFromInput, makeDocNumber, isDocumentBeforeReceipt } from '@/features/inventory/documents';
 import { recordMovement } from '@/features/inventory/movements';
+import { isRequestIdConflict } from '@/features/inventory/idempotency';
 
 interface LockedBatch {
   id: string;
@@ -116,7 +117,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { rows, reason, notes, outDate, supplierId } = parsed.data;
+  const { rows, reason, notes, outDate, supplierId, requestId } = parsed.data;
   const occurredAt = outDate ? dateFromInput(outDate) : new Date();
   const documentNumber = makeDocNumber('OUT', occurredAt, randomUUID().slice(0, 6));
   const batchIds = rows.map((row) => row.batchId);
@@ -124,6 +125,19 @@ export async function POST(request: NextRequest) {
   try {
     const result = await prisma.$transaction(
       async (tx) => {
+        const replay = await tx.stockOut.findUnique({
+          where: { tenantId_requestId: { tenantId, requestId } },
+          select: { documentNumber: true, items: { select: { qty: true } } },
+        });
+        if (replay) {
+          return {
+            documentNumber: replay.documentNumber,
+            totalQty: replay.items.reduce((sum, item) => sum + item.qty, 0),
+            rows: replay.items.length,
+            replayed: true,
+          };
+        }
+
         const locked = await tx.$queryRaw<LockedBatch[]>`
           SELECT id, "productId", "currentQty", "unitCost", "batchNumber", "expiryDate", "receivedDate"
           FROM inventory_batches
@@ -196,6 +210,10 @@ export async function POST(request: NextRequest) {
           );
         }
 
+        const totalCost = rows.reduce(
+          (sum, row) => sum + row.qty * Number(batchById.get(row.batchId)?.unitCost ?? 0),
+          0,
+        );
         const doc = await tx.stockOut.create({
           data: {
             tenantId,
@@ -203,18 +221,32 @@ export async function POST(request: NextRequest) {
             userId: auth.payload.userId ?? null,
             userName: auth.payload.userName ?? null,
             documentNumber,
+            requestId,
             outDate: occurredAt,
             reason,
             supplierId: supplier?.id ?? null,
             supplierName: supplier?.name ?? null,
-            totalCost: rows.reduce(
-              (sum, row) => sum + row.qty * Number(batchById.get(row.batchId)?.unitCost ?? 0),
-              0,
-            ),
+            totalCost,
             notes: notes ?? null,
           },
           select: { id: true },
         });
+
+        if (reason === 'return_supplier' && supplier) {
+          await tx.supplierCredit.create({
+            data: {
+              tenantId,
+              branchId,
+              supplierId: supplier.id,
+              supplierName: supplier.name,
+              stockOutId: doc.id,
+              documentNumber: `CN-${documentNumber}`,
+              creditDate: occurredAt,
+              totalCost,
+              notes: notes ?? null,
+            },
+          });
+        }
 
         const reasonLabel = STOCK_OUT_REASON_LABELS[reason];
         let totalQty = 0;
@@ -271,8 +303,22 @@ export async function POST(request: NextRequest) {
       { maxWait: 5_000, timeout: 30_000 },
     );
 
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json(result, { status: result.replayed ? 200 : 201 });
   } catch (error) {
+    if (isRequestIdConflict(error)) {
+      const replay = await prisma.stockOut.findUnique({
+        where: { tenantId_requestId: { tenantId, requestId } },
+        select: { documentNumber: true, items: { select: { qty: true } } },
+      });
+      if (replay) {
+        return NextResponse.json({
+          documentNumber: replay.documentNumber,
+          totalQty: replay.items.reduce((sum, item) => sum + item.qty, 0),
+          rows: replay.items.length,
+          replayed: true,
+        });
+      }
+    }
     if (error instanceof StockOutError) {
       return NextResponse.json(
         { error: error.message, conflicts: error.details },

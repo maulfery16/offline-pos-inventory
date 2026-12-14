@@ -7,7 +7,11 @@ import type { Prisma } from '@prisma/client';
 import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving';
 import { recordMovement } from '@/features/inventory/movements';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
-import { requireRole } from '@/core/auth/requireRole';
+import { authenticateRole } from '@/core/auth/requireRole';
+import {
+  isDuplicateInvoiceConflict,
+  isRequestIdConflict,
+} from '@/features/inventory/idempotency';
 
 interface InboundItem {
   productId: string;
@@ -21,6 +25,8 @@ interface InboundItem {
 }
 
 interface InboundBody {
+  /** Client-generated idempotency key; a retry returns the same receipt. */
+  requestId: string;
   supplierId: string;
   invoiceNumber: string;
   discountAmount?: number;
@@ -47,11 +53,42 @@ interface ResolvedLine {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+interface ReceiptSummaryInput {
+  id: string;
+  invoiceNumber: string;
+  batches: Array<{ id: string; initialQty: number; unitCost: unknown }>;
+}
+
+function summarizeReceipt(receipt: ReceiptSummaryInput, replayed = false) {
+  return {
+    success: true,
+    receiptId: receipt.id,
+    invoiceNumber: receipt.invoiceNumber,
+    batchesCreated: receipt.batches.length,
+    batchIds: receipt.batches.map((batch) => batch.id),
+    totalHPP: roundMoney(
+      receipt.batches.reduce(
+        (sum, batch) => sum + batch.initialQty * Number(batch.unitCost),
+        0,
+      ),
+    ),
+    ...(replayed ? { replayed: true } : {}),
+  };
+}
+
 // POST /api/inbound
 export async function POST(request: NextRequest) {
+  let replayContext: {
+    tenantId: string;
+    requestId: string;
+    branchId: string;
+    supplierId: string;
+    invoiceNumber: string;
+  } | null = null;
+
   try {
-    const denied = await requireRole(request, ['admin']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const jwtBranchId = request.headers.get('x-branch-id');
 
@@ -61,12 +98,18 @@ export async function POST(request: NextRequest) {
 
     const body: InboundBody = await request.json();
     const {
-      invoiceNumber,
+      requestId,
+      invoiceNumber: rawInvoiceNumber,
       items,
       branchId: requestedBranchId,
       receivedDate: receivedDateRaw,
       supplierId,
     } = body;
+    const invoiceNumber = rawInvoiceNumber?.trim();
+
+    if (!requestId || !UUID_RE.test(requestId)) {
+      return NextResponse.json({ error: 'Permintaan tidak valid' }, { status: 400 });
+    }
 
     if (!invoiceNumber || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
@@ -92,6 +135,12 @@ export async function POST(request: NextRequest) {
       if (!UUID_RE.test(requestedBranchId)) {
         return NextResponse.json({ error: 'Cabang tidak valid' }, { status: 400 });
       }
+      if (auth.payload.role !== 'owner' && requestedBranchId !== jwtBranchId) {
+        return NextResponse.json(
+          { error: 'Hanya owner yang dapat menerima barang ke cabang lain' },
+          { status: 403 },
+        );
+      }
       const branch = await prisma.branch.findFirst({
         where: { id: requestedBranchId, tenantId, deletedAt: null },
         select: { id: true },
@@ -105,6 +154,40 @@ export async function POST(request: NextRequest) {
     const receivedDate = receivedDateRaw ? new Date(receivedDateRaw) : new Date();
     if (Number.isNaN(receivedDate.getTime())) {
       return NextResponse.json({ error: 'Tanggal terima tidak valid' }, { status: 400 });
+    }
+
+    replayContext = {
+      tenantId,
+      requestId,
+      branchId: receiptBranchId,
+      supplierId,
+      invoiceNumber,
+    };
+
+    const replay = await prisma.goodsReceipt.findUnique({
+      where: { tenantId_requestId: { tenantId, requestId } },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        batches: { select: { id: true, initialQty: true, unitCost: true } },
+      },
+    });
+    if (replay) {
+      return NextResponse.json(summarizeReceipt(replay, true), { status: 200 });
+    }
+
+    const duplicateInvoice = await prisma.goodsReceipt.findFirst({
+      where: { tenantId, branchId: receiptBranchId, supplierId, invoiceNumber },
+      select: { id: true },
+    });
+    if (duplicateInvoice) {
+      return NextResponse.json(
+        {
+          error: `Faktur ${invoiceNumber} sudah pernah diterima di cabang ini`,
+          code: 'DUPLICATE_INVOICE',
+        },
+        { status: 409 },
+      );
     }
 
     const headerDiscount = Number(body.discountAmount ?? 0);
@@ -266,6 +349,9 @@ export async function POST(request: NextRequest) {
           branchId: receiptBranchId,
           supplierId,
           invoiceNumber,
+          requestId,
+          userId: auth.payload.userId ?? null,
+          userName: auth.payload.userName ?? null,
           receivedDate,
           discountAmount: headerDiscount,
           freightCost: freight,
@@ -353,6 +439,34 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error: unknown) {
+    if (replayContext) {
+      const existing = await prisma.goodsReceipt.findUnique({
+        where: { tenantId_requestId: { tenantId: replayContext.tenantId, requestId: replayContext.requestId } },
+        select: {
+          id: true,
+          invoiceNumber: true,
+          batches: { select: { id: true, initialQty: true, unitCost: true } },
+        },
+      });
+      if (existing) {
+        return NextResponse.json(summarizeReceipt(existing, true), { status: 200 });
+      }
+    }
+    if (isDuplicateInvoiceConflict(error)) {
+      return NextResponse.json(
+        {
+          error: `Faktur ${replayContext?.invoiceNumber ?? ''} sudah pernah diterima di cabang ini`,
+          code: 'DUPLICATE_INVOICE',
+        },
+        { status: 409 },
+      );
+    }
+    if (isRequestIdConflict(error)) {
+      return NextResponse.json(
+        { error: 'Permintaan duplikat sedang diproses. Coba lagi.' },
+        { status: 409 },
+      );
+    }
     const message = error instanceof Error ? error.message : 'Internal server error';
     console.error('[POST /api/inbound]', error);
     const isClientError = message.includes('not found') || message.includes('Invalid item');

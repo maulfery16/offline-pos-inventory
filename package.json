@@ -19,7 +19,8 @@
     "typecheck": "rm -f tsconfig.tsbuildinfo && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prisma:seed:prod": "npx --yes dotenv-cli -e .env -- node prisma/seed-production.mjs"
+    "prisma:seed:prod": "npx --yes dotenv-cli -e .env -- node prisma/seed-production.mjs",
+    "test:db": "RUN_DB_TESTS=1 npx --yes dotenv-cli -e .env -- vitest run src/app/api/inventory/__tests__"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",

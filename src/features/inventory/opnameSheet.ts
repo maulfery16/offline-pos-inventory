@@ -1,4 +1,5 @@
 import { formatDate } from '@/shared/utils';
+import { escapeCsvCell } from '@/shared/utils/csv';
 
 export interface SheetRow {
   productName: string;
@@ -79,11 +80,6 @@ export function buildOpnameSheetHtml({
 </html>`;
 }
 
-function csvCell(value: string | number | null): string {
-  const text = value == null ? '' : String(value);
-  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
-
 /** Spreadsheet version of the count sheet; Excel gets a UTF-8 BOM. */
 export function buildOpnameCsv(rows: SheetRow[]): string {
   const header = [
@@ -102,7 +98,7 @@ export function buildOpnameCsv(rows: SheetRow[]): string {
       '',
       '',
     ]
-      .map(csvCell)
+      .map(escapeCsvCell)
       .join(','),
   );
   return `\uFEFF${[header.join(','), ...lines].join('\n')}`;

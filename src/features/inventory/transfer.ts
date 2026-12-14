@@ -5,6 +5,7 @@ export const MAX_TRANSFER_ROWS = 500;
 
 export const stockTransferPayloadSchema = z
   .object({
+    requestId: z.string().uuid('Permintaan tidak valid'),
     toBranchId: z.string().uuid('Cabang tujuan tidak valid'),
     transferDate: dateOnlySchema.optional(),
     notes: z.string().max(1000).optional(),

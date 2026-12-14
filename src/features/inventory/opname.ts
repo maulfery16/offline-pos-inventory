@@ -6,18 +6,17 @@ export const MAX_OPNAME_ROWS = 2000;
 
 export const OPNAME_REASONS = [
   'opname_mismatch',
-  'damaged',
   'cashier_error',
-  'supplier_return',
 ] as const;
 
 export type OpnameReason = (typeof OPNAME_REASONS)[number];
 
-export const OPNAME_REASON_LABELS: Record<OpnameReason, string> = {
+// Kept as plain strings so historical documents with old reasons still render.
+export const OPNAME_REASON_LABELS: Record<string, string> = {
   opname_mismatch: 'Selisih hitung',
-  damaged: 'Barang rusak',
   cashier_error: 'Salah input kasir',
-  supplier_return: 'Retur supplier',
+  damaged: 'Barang rusak (lama)',
+  supplier_return: 'Retur supplier (lama)',
 };
 
 const uuid = z.string().uuid('ID tidak valid');
@@ -55,6 +54,7 @@ export const opnameRowSchema = z
 
 export const opnamePayloadSchema = z
   .object({
+    requestId: z.string().uuid('Permintaan tidak valid'),
     countedDate: dateOnlySchema.optional(),
     notes: z.string().max(1000).optional(),
     rows: z

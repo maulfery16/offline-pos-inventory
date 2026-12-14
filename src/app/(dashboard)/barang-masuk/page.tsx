@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SearchableSelect } from '@/shared/components/ui/select';
 import { NumericFormat } from 'react-number-format';
 import { useDatabase } from '@/core/db/hooks';
-import { apiFetch } from '@/core/auth/client';
+import { apiFetch, decodeSessionRole, decodeSessionToken, getSessionToken } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
 import { useSyncContext } from '@/core/sync/SyncContext';
@@ -102,6 +102,10 @@ export default function BarangMasukPage() {
   const db = useDatabase();
   const { triggerSync } = useSyncContext();
   const [isSaving, setIsSaving] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+  const currentBranchId =
+    decodeSessionToken<{ branchId?: string }>(getSessionToken() ?? '')?.branchId ?? '';
+  const requestIdRef = useRef(crypto.randomUUID());
   const [isOnline, setIsOnline] = useState(true);
   const [showMobileSummary, setShowMobileSummary] = useState(false);
 
@@ -122,6 +126,11 @@ export default function BarangMasukPage() {
     });
 
   const { fields, append, remove } = useFieldArray({ control, name: 'lines' });
+
+  useEffect(() => {
+    setIsOwner(decodeSessionRole() === 'owner');
+    if (currentBranchId) setValue('warehouse', currentBranchId);
+  }, [currentBranchId, setValue]);
 
   const [linesMeta, setLinesMeta] = useState<LineMeta[]>([]);
 
@@ -387,6 +396,7 @@ export default function BarangMasukPage() {
     setIsSaving(true);
     try {
       const payload = {
+        requestId: requestIdRef.current,
         invoiceNumber: data.invoice,
         supplierId: data.supplierId,
         branchId: data.warehouse,
@@ -414,8 +424,10 @@ export default function BarangMasukPage() {
       triggerSync();
       setShowSaveDialog(false);
       reset(blankReceipt());
+      setValue('warehouse', currentBranchId);
       setLinesMeta([]);
       setScanInput('');
+      requestIdRef.current = crypto.randomUUID();
     } catch (err: unknown) {
       toast.error((err instanceof Error ? err.message : null) || 'Terjadi kesalahan. Coba lagi.');
     } finally {
@@ -626,7 +638,7 @@ export default function BarangMasukPage() {
                     name="warehouse"
                     control={control}
                     render={({ field }) => (
-                      <Select value={field.value} onValueChange={field.onChange}>
+                      <Select value={field.value} onValueChange={field.onChange} disabled={!isOwner}>
                         <SelectTrigger id="warehouse" className={inputCls(!!errors.warehouse)}>
                           <SelectValue placeholder="Pilih gudang…" />
                         </SelectTrigger>
@@ -639,6 +651,11 @@ export default function BarangMasukPage() {
                     )}
                   />
                 </div>
+                {!isOwner && (
+                  <p className="m-0 mt-1 text-[11px] text-[#5a6675]">
+                    Admin hanya dapat menerima barang ke cabangnya sendiri.
+                  </p>
+                )}
                 <FieldError>{errors.warehouse?.message}</FieldError>
               </div>
               <div>

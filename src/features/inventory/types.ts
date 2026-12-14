@@ -22,6 +22,7 @@ export interface InboundReceipt {
   freightCost: number;
   supplier: { code: string; name: string };
   branch: { name: string };
+  userName: string | null;
   lineCount: number;
   totalQty: number;
   totalHpp: number;

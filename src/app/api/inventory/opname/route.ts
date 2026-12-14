@@ -15,6 +15,7 @@ import {
 } from '@/features/inventory/opname';
 import { isDocumentBeforeReceipt } from '@/features/inventory/documents';
 import { recordMovement } from '@/features/inventory/movements';
+import { isRequestIdConflict } from '@/features/inventory/idempotency';
 
 interface LockedBatch {
   id: string;
@@ -120,13 +121,26 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { rows, notes, countedDate } = parsed.data;
+  const { rows, notes, countedDate, requestId } = parsed.data;
   const countedAt = countedDate ? countedAtFromDate(countedDate) : new Date();
   const documentNumber = makeDocumentNumber(countedAt, randomUUID().slice(0, 6));
 
   try {
     const result = await prisma.$transaction(
       async (tx) => {
+        const replay = await tx.stockOpname.findUnique({
+          where: { tenantId_requestId: { tenantId, requestId } },
+          select: { documentNumber: true, items: { select: { delta: true } } },
+        });
+        if (replay) {
+          return {
+            documentNumber: replay.documentNumber,
+            adjusted: replay.items.filter((item) => item.delta !== 0).length,
+            totalDelta: replay.items.reduce((sum, item) => sum + item.delta, 0),
+            replayed: true,
+          };
+        }
+
         const productIds = Array.from(new Set(rows.map((row) => row.productId)));
         const products = await tx.product.findMany({
           where: { id: { in: productIds }, tenantId, deletedAt: null },
@@ -215,7 +229,8 @@ export async function POST(request: NextRequest) {
             userId: auth.payload.userId ?? null,
             userName: auth.payload.userName ?? null,
             documentNumber,
-            countedAt,
+            requestId,
+            countedAt: countedAt,
             notes: notes ?? null,
           },
           select: { id: true },
@@ -333,8 +348,22 @@ export async function POST(request: NextRequest) {
       { maxWait: 5_000, timeout: 60_000 },
     );
 
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json(result, { status: result.replayed ? 200 : 201 });
   } catch (error) {
+    if (isRequestIdConflict(error)) {
+      const replay = await prisma.stockOpname.findUnique({
+        where: { tenantId_requestId: { tenantId, requestId } },
+        select: { documentNumber: true, items: { select: { delta: true } } },
+      });
+      if (replay) {
+        return NextResponse.json({
+          documentNumber: replay.documentNumber,
+          adjusted: replay.items.filter((item) => item.delta !== 0).length,
+          totalDelta: replay.items.reduce((sum, item) => sum + item.delta, 0),
+          replayed: true,
+        });
+      }
+    }
     if (error instanceof OpnameError) {
       return NextResponse.json(
         { error: error.message, conflicts: error.details },

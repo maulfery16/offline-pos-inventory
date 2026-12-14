@@ -121,6 +121,16 @@ export async function POST(request: NextRequest) {
         const hargaJualBase = parseFloat(String(getCol(baseRowData, 'Harga Jual', 'harga jual')).replace(/[^0-9.-]/g, '')) || 0;
         const keterangan = getCol(baseRowData, 'Keterangan');
         const barcodeBase = getCol(baseRowData, 'Barcode') || null;
+        const rawTrackExpiry = getCol(
+          baseRowData,
+          'Lacak Kedaluwarsa',
+          'Track Expiry',
+          'track_expiry',
+          'Perishable',
+        );
+        const trackExpiry = rawTrackExpiry
+          ? ['true', '1', 'ya', 'yes', 'y'].includes(rawTrackExpiry.toLowerCase())
+          : undefined;
 
         if (!namaItem) {
           errors.push({ row: baseRows[0].rowNum, kodeItem, reason: 'MISSING_NAMA_ITEM' });
@@ -221,6 +231,7 @@ export async function POST(request: NextRequest) {
               brandId,
               defaultPrice: hargaJualBase,
               unitId: baseUnitId,
+              ...(trackExpiry !== undefined ? { trackExpiry } : {}),
             },
           });
           productId = existing.id;
@@ -254,6 +265,7 @@ export async function POST(request: NextRequest) {
               defaultPrice: hargaJualBase,
               unitId: baseUnitId,
               reorderPoint: 0,
+              trackExpiry: trackExpiry ?? false,
             },
           });
           productId = product.id;

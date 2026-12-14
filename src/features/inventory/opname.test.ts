@@ -6,6 +6,7 @@ import {
   opnameDateStamp,
 } from './opname';
 
+const REQ = '99999999-9999-4999-8999-999999999999';
 const PRODUCT_ID = '11111111-1111-4111-8111-111111111111';
 const BATCH_ID = '22222222-2222-4222-8222-222222222222';
 const OTHER_BATCH_ID = '33333333-3333-4333-8333-333333333333';
@@ -20,12 +21,12 @@ const row = (overrides: Record<string, unknown> = {}) => ({
 
 describe('opnamePayloadSchema', () => {
   it('accepts a counted row whose physical matches system without a reason', () => {
-    const result = opnamePayloadSchema.safeParse({ rows: [row()] });
+    const result = opnamePayloadSchema.safeParse({ requestId: REQ, rows: [row()] });
     expect(result.success).toBe(true);
   });
 
   it('accepts a batch found on the shelf that has no system record yet', () => {
-    const result = opnamePayloadSchema.safeParse({
+    const result = opnamePayloadSchema.safeParse({ requestId: REQ,
       rows: [
         row({
           batchId: null,
@@ -40,14 +41,14 @@ describe('opnamePayloadSchema', () => {
   });
 
   it('rejects a new batch pretending to carry system stock', () => {
-    const result = opnamePayloadSchema.safeParse({
+    const result = opnamePayloadSchema.safeParse({ requestId: REQ,
       rows: [row({ batchId: null, systemQty: 5, physicalQty: 5 })],
     });
     expect(result.success).toBe(false);
   });
 
   it('requires a reason when physical differs from system', () => {
-    const result = opnamePayloadSchema.safeParse({
+    const result = opnamePayloadSchema.safeParse({ requestId: REQ,
       rows: [row({ physicalQty: 7 })],
     });
     expect(result.success).toBe(false);
@@ -59,21 +60,21 @@ describe('opnamePayloadSchema', () => {
   });
 
   it('rejects a negative physical count', () => {
-    const result = opnamePayloadSchema.safeParse({
+    const result = opnamePayloadSchema.safeParse({ requestId: REQ,
       rows: [row({ physicalQty: -1, reason: 'opname_mismatch' })],
     });
     expect(result.success).toBe(false);
   });
 
   it('rejects the same batch counted twice', () => {
-    const result = opnamePayloadSchema.safeParse({
+    const result = opnamePayloadSchema.safeParse({ requestId: REQ,
       rows: [row(), row()],
     });
     expect(result.success).toBe(false);
   });
 
   it('rejects two new batches for the same product in one submission', () => {
-    const result = opnamePayloadSchema.safeParse({
+    const result = opnamePayloadSchema.safeParse({ requestId: REQ,
       rows: [
         row({ batchId: null, systemQty: 0, physicalQty: 2, reason: 'opname_mismatch' }),
         row({ batchId: null, systemQty: 0, physicalQty: 3, reason: 'opname_mismatch' }),
@@ -83,25 +84,25 @@ describe('opnamePayloadSchema', () => {
   });
 
   it('accepts distinct batches of the same product', () => {
-    const result = opnamePayloadSchema.safeParse({
+    const result = opnamePayloadSchema.safeParse({ requestId: REQ,
       rows: [row(), row({ batchId: OTHER_BATCH_ID, systemQty: 0, physicalQty: 2, reason: 'opname_mismatch' })],
     });
     expect(result.success).toBe(true);
   });
 
   it('rejects an empty count', () => {
-    expect(opnamePayloadSchema.safeParse({ rows: [] }).success).toBe(false);
+    expect(opnamePayloadSchema.safeParse({ requestId: REQ, rows: [] }).success).toBe(false);
   });
 
   it('rejects more rows than the server can post in one transaction', () => {
     const rows = Array.from({ length: MAX_OPNAME_ROWS + 1 }, (_, i) =>
       row({ batchId: `22222222-2222-4222-8222-${String(i).padStart(12, '0')}` }),
     );
-    expect(opnamePayloadSchema.safeParse({ rows }).success).toBe(false);
+    expect(opnamePayloadSchema.safeParse({ requestId: REQ, rows }).success).toBe(false);
   });
 
   it('rejects an unreadable counted date', () => {
-    const result = opnamePayloadSchema.safeParse({
+    const result = opnamePayloadSchema.safeParse({ requestId: REQ,
       countedDate: '12-12-2026',
       rows: [row()],
     });

@@ -92,8 +92,9 @@ interface InvalidCase {
 const invalidCodeArbitrary = fc.oneof(
   // empty code
   fc.constant(''),
-  // lowercase code
-  fc.string({ minLength: 1, maxLength: 20 }).map((s) => s.toLowerCase()),
+  // lowercase code (prefix guarantees a lowercase letter; '_' or digits alone
+  // are valid and would not make this an invalid case)
+  fc.string({ minLength: 0, maxLength: 20 }).map((s) => `a${s.toLowerCase()}`),
   // code with special chars
   fc.string({ minLength: 1, maxLength: 20 }).map((s) => `${s}!`),
 );

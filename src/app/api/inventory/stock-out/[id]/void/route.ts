@@ -71,6 +71,7 @@ export async function POST(
             id: true,
             documentNumber: true,
             status: true,
+            reason: true,
             items: {
               select: {
                 productId: true,
@@ -84,7 +85,10 @@ export async function POST(
         });
 
         if (!doc) throw new VoidError(404, 'Dokumen tidak ditemukan');
-        if (doc.status !== 'posted') throw new VoidError(409, 'Dokumen ini sudah dibatalkan');
+        if (doc.status === 'void') {
+          return { documentNumber: doc.documentNumber, status: 'void', replayed: true };
+        }
+        if (doc.status !== 'posted') throw new VoidError(409, 'Status dokumen tidak valid');
 
         const batchIds = Array.from(new Set(doc.items.map((item) => item.batchId)));
         const locked = await tx.$queryRaw<LockedBatch[]>`
@@ -147,6 +151,18 @@ export async function POST(
             voidReason: reason,
           },
         });
+
+        if (doc.reason === 'return_supplier') {
+          await tx.supplierCredit.updateMany({
+            where: { stockOutId: doc.id, status: 'posted' },
+            data: {
+              status: 'void',
+              voidedAt: now,
+              voidedBy: auth.payload.userName ?? null,
+              voidReason: reason,
+            },
+          });
+        }
 
         return { documentNumber: doc.documentNumber, status: 'void' };
       },

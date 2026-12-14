@@ -7,6 +7,7 @@ import { authenticateRole } from '@/core/auth/requireRole';
 import { dateFromInput, dateStampWIB } from '@/features/inventory/documents';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function parseDate(value: string | null, fallback: string): string {
   if (!value) return fallback;
@@ -37,8 +38,32 @@ export async function GET(request: NextRequest) {
   const from = dateFromInput(fromStr);
   const toExclusive = new Date(dateFromInput(toStr).getTime() + 24 * 60 * 60 * 1000);
 
+  const requestedBranch = searchParams.get('branchId');
+  let scopeBranch: string | null = branchId;
+  if (requestedBranch === 'all') {
+    if (auth.payload.role !== 'owner') {
+      return NextResponse.json({ error: 'Hanya owner dapat melihat semua cabang' }, { status: 403 });
+    }
+    scopeBranch = null;
+  } else if (requestedBranch && requestedBranch !== branchId) {
+    if (auth.payload.role !== 'owner') {
+      return NextResponse.json({ error: 'Tidak boleh melihat cabang lain' }, { status: 403 });
+    }
+    if (!UUID_RE.test(requestedBranch)) {
+      return NextResponse.json({ error: 'Cabang tidak valid' }, { status: 400 });
+    }
+    const branch = await prisma.branch.findFirst({
+      where: { id: requestedBranch, tenantId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!branch) {
+      return NextResponse.json({ error: 'Cabang tidak ditemukan' }, { status: 404 });
+    }
+    scopeBranch = requestedBranch;
+  }
+
   try {
-    const baseWhere = { tenantId, branchId };
+    const baseWhere = { tenantId, ...(scopeBranch ? { branchId: scopeBranch } : {}) };
     const [openingGroups, periodMovements, currentBatches] = await Promise.all([
       prisma.stockMovement.groupBy({
         by: ['productId'],
@@ -131,6 +156,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       from: fromStr,
       to: toStr,
+      branchId: scopeBranch,
       summary: {
         ...summary,
         productCount: data.length,

@@ -9,7 +9,9 @@ export const MOVEMENT_TYPE_LABELS: Record<string, string> = {
   stock_out_void: 'Barang keluar dibatalkan',
   transfer_out: 'Transfer keluar',
   transfer_in: 'Transfer masuk',
+  transfer_void: 'Transfer dibatalkan',
   opening: 'Saldo awal',
+  opening_void: 'Saldo awal dibatalkan',
   anomaly: 'Koreksi anomali',
   adjustment: 'Penyesuaian',
 };

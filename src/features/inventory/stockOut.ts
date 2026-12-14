@@ -29,6 +29,7 @@ export const stockOutRowSchema = z.object({
 
 export const stockOutPayloadSchema = z
   .object({
+    requestId: z.string().uuid('Permintaan tidak valid'),
     outDate: dateOnlySchema.optional(),
     reason: z.enum(STOCK_OUT_REASONS),
     supplierId: z.string().uuid('Supplier tidak valid').optional(),

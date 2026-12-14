@@ -5,22 +5,47 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/core/db/prisma';
-import { requireActiveDevice } from '@/core/auth/requireRole';
+import { authenticateRole } from '@/core/auth/requireRole';
 
 const VALID_PAGE_SIZES = [10, 25, 50] as const;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // GET /api/inbound/receipts
 export async function GET(request: NextRequest) {
   try {
-    const denied = await requireActiveDevice(request);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin', 'owner']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
-    if (!tenantId) {
+    const branchId = request.headers.get('x-branch-id');
+    if (!tenantId || !branchId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
     const { searchParams } = request.nextUrl;
     const q = searchParams.get('q')?.trim() ?? '';
+    const requestedBranch = searchParams.get('branchId');
+
+    let scopeBranch: string | null = branchId;
+    if (requestedBranch && requestedBranch !== branchId) {
+      if (auth.payload.role !== 'owner') {
+        return NextResponse.json({ error: 'Tidak boleh melihat cabang lain' }, { status: 403 });
+      }
+      if (requestedBranch === 'all') {
+        scopeBranch = null;
+      } else {
+        if (!UUID_RE.test(requestedBranch)) {
+          return NextResponse.json({ error: 'Cabang tidak valid' }, { status: 400 });
+        }
+        const branch = await prisma.branch.findFirst({
+          where: { id: requestedBranch, tenantId, deletedAt: null },
+          select: { id: true },
+        });
+        if (!branch) {
+          return NextResponse.json({ error: 'Cabang tidak ditemukan' }, { status: 404 });
+        }
+        scopeBranch = requestedBranch;
+      }
+    }
 
     const rawPage = parseInt(searchParams.get('page') ?? '1', 10);
     const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
@@ -32,6 +57,7 @@ export async function GET(request: NextRequest) {
 
     const where: Prisma.GoodsReceiptWhereInput = {
       tenantId,
+      ...(scopeBranch ? { branchId: scopeBranch } : {}),
       ...(q
         ? {
             OR: [
@@ -95,6 +121,7 @@ export async function GET(request: NextRequest) {
         freightCost: Number(receipt.freightCost),
         supplier: receipt.supplier,
         branch: receipt.branch,
+        userName: receipt.userName,
         lineCount: lines.length,
         totalQty: lines.reduce((sum, line) => sum + line.qty, 0),
         totalHpp: lines.reduce((sum, line) => sum + line.subtotal, 0),

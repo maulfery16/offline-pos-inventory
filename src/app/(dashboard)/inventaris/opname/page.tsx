@@ -254,6 +254,7 @@ export default function StokOpnamePage() {
   const [voidError, setVoidError] = useState('');
 
   const snapshotTaken = useRef(false);
+  const requestIdRef = useRef(crypto.randomUUID());
   // The success dialog rebuilds the snapshot after a sync; read the latest
   // WatermelonDB rows through a ref instead of the closure captured at click.
   const liveData = useRef({ products, batches });
@@ -530,6 +531,7 @@ export default function StokOpnamePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          requestId: requestIdRef.current,
           countedDate,
           notes: sessionNote.trim() || undefined,
           rows: countedRows.map((row) => {
@@ -577,6 +579,7 @@ export default function StokOpnamePage() {
       setResult(data);
       setConfirmOpen(false);
       setHistory(null);
+      requestIdRef.current = crypto.randomUUID();
       toast.success(`Opname ${data.documentNumber} tersimpan.`);
       void triggerSync();
     } catch (error) {
@@ -602,6 +605,7 @@ export default function StokOpnamePage() {
           <h2 className="m-0 mt-2 text-[15px] font-semibold text-[#182230]">Hitung fisik per batch</h2>
           <p className="m-0 mt-1 text-[13px] text-[#5a6675]">
             Cocokkan stok sistem dengan rak. Hanya batch yang Anda isi yang disimpan sebagai dokumen opname.
+            Untuk barang rusak, hilang, atau retur supplier, gunakan <Link href="/inventaris/barang-keluar" className="font-medium text-[#0f6d5f] hover:underline">Barang Keluar</Link>.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

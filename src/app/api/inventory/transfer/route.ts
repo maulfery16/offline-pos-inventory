@@ -9,6 +9,7 @@ import { authenticateRole } from '@/core/auth/requireRole';
 import { stockTransferPayloadSchema } from '@/features/inventory/transfer';
 import { dateFromInput, makeDocNumber, isDocumentBeforeReceipt } from '@/features/inventory/documents';
 import { recordMovement } from '@/features/inventory/movements';
+import { isRequestIdConflict } from '@/features/inventory/idempotency';
 
 interface LockedBatch {
   id: string;
@@ -54,6 +55,10 @@ export async function GET(request: NextRequest) {
         toBranchId: true,
         userName: true,
         notes: true,
+        status: true,
+        voidedAt: true,
+        voidedBy: true,
+        voidReason: true,
         branch: { select: { name: true } },
         toBranch: { select: { name: true } },
         items: { select: { qty: true } },
@@ -70,6 +75,10 @@ export async function GET(request: NextRequest) {
         direction: doc.branchId === branchId ? 'out' : 'in',
         userName: doc.userName,
         notes: doc.notes,
+        status: doc.status,
+        voidedAt: doc.voidedAt,
+        voidedBy: doc.voidedBy,
+        voidReason: doc.voidReason,
         rows: doc.items.length,
         totalQty: doc.items.reduce((sum, item) => sum + item.qty, 0),
       })),
@@ -105,7 +114,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { toBranchId, transferDate, notes, rows } = parsed.data;
+  const { toBranchId, transferDate, notes, rows, requestId } = parsed.data;
+  if (auth.payload.role !== 'owner') {
+    return NextResponse.json(
+      { error: 'Transfer antar cabang hanya dapat dilakukan owner' },
+      { status: 403 },
+    );
+  }
   if (toBranchId === branchId) {
     return NextResponse.json({ error: 'Cabang tujuan harus berbeda' }, { status: 400 });
   }
@@ -117,6 +132,24 @@ export async function POST(request: NextRequest) {
   try {
     const result = await prisma.$transaction(
       async (tx) => {
+        const replay = await tx.stockTransfer.findUnique({
+          where: { tenantId_requestId: { tenantId, requestId } },
+          select: {
+            documentNumber: true,
+            toBranch: { select: { name: true } },
+            items: { select: { qty: true } },
+          },
+        });
+        if (replay) {
+          return {
+            documentNumber: replay.documentNumber,
+            totalQty: replay.items.reduce((sum, item) => sum + item.qty, 0),
+            rows: replay.items.length,
+            toBranch: replay.toBranch.name,
+            replayed: true,
+          };
+        }
+
         const destination = await tx.branch.findFirst({
           where: { id: toBranchId, tenantId, deletedAt: null },
           select: { id: true, name: true },
@@ -188,6 +221,7 @@ export async function POST(request: NextRequest) {
             userId: auth.payload.userId ?? null,
             userName: auth.payload.userName ?? null,
             documentNumber,
+            requestId,
             transferDate: occurredAt,
             notes: notes ?? null,
           },
@@ -276,8 +310,27 @@ export async function POST(request: NextRequest) {
       { maxWait: 5_000, timeout: 30_000 },
     );
 
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json(result, { status: result.replayed ? 200 : 201 });
   } catch (error) {
+    if (isRequestIdConflict(error)) {
+      const replay = await prisma.stockTransfer.findUnique({
+        where: { tenantId_requestId: { tenantId, requestId } },
+        select: {
+          documentNumber: true,
+          toBranch: { select: { name: true } },
+          items: { select: { qty: true } },
+        },
+      });
+      if (replay) {
+        return NextResponse.json({
+          documentNumber: replay.documentNumber,
+          totalQty: replay.items.reduce((sum, item) => sum + item.qty, 0),
+          rows: replay.items.length,
+          toBranch: replay.toBranch.name,
+          replayed: true,
+        });
+      }
+    }
     if (error instanceof TransferError) {
       return NextResponse.json(
         { error: error.message, conflicts: error.details },
