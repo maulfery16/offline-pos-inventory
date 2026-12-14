@@ -166,23 +166,6 @@ export default function InventarisPage() {
               Stok opname
             </Link>
           </div>
-          <nav aria-label="Menu inventaris" className="flex flex-wrap gap-x-4 gap-y-2 border-b border-[#e2e6ec] px-4 py-2.5 lg:px-5">
-            {[
-              { href: '/inventaris/kartu-stok', label: 'Kartu stok' },
-              { href: '/inventaris/barang-keluar', label: 'Barang keluar' },
-              { href: '/inventaris/transfer', label: 'Transfer gudang' },
-              { href: '/inventaris/saldo-awal', label: 'Saldo awal' },
-              { href: '/inventaris/laporan', label: 'Laporan persediaan' },
-            ].map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className="text-[13px] font-medium text-[#0f6d5f] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] rounded-[4px]"
-              >
-                {link.label}
-              </Link>
-            ))}
-          </nav>
           <div className="flex items-center justify-between gap-3 flex-wrap p-4 lg:p-5 border-b border-[#e2e6ec]">
             {/* Tabs */}
             <div className="flex flex-wrap gap-1 p-1 bg-[#f7f8fa] rounded-[10px]" role="tablist">

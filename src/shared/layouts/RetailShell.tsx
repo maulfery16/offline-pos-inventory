@@ -36,7 +36,7 @@ import { useExpiryBadge } from '@/features/inventory/hooks/useExpiryBadge';
 import { useDatabase } from '@/core/db/hooks';
 import useSyncManager from '@/core/sync/useSyncManager';
 import { SyncContext } from '@/core/sync/SyncContext';
-import { formatSyncLabel, getPageTitle, isPathActive } from './navPaths';
+import { formatSyncLabel, getPageTitle, isChildPathActive, isPathActive } from './navPaths';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -69,7 +69,22 @@ interface NavigationItem {
 const mainNavigationItems: NavigationItem[] = [
   { label: 'Kasir (POS)',        href: '/kasir',        icon: <ScanBarcode   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['kasir'] },
   { label: 'Barang Masuk',       href: '/barang-masuk', icon: <PackagePlus   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
-  { label: 'Inventaris',         href: '/inventaris',   icon: <Boxes         className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'], badge: 'lowStock' },
+  {
+    label: 'Inventaris',
+    icon: <Boxes className="w-[18px] h-[18px]" />,
+    group: 'Operasional',
+    roles: ['admin'],
+    badge: 'lowStock',
+    children: [
+      { label: 'Ringkasan', href: '/inventaris' },
+      { label: 'Stok Opname', href: '/inventaris/opname' },
+      { label: 'Barang Keluar', href: '/inventaris/barang-keluar' },
+      { label: 'Transfer', href: '/inventaris/transfer' },
+      { label: 'Saldo Awal', href: '/inventaris/saldo-awal' },
+      { label: 'Kartu Stok', href: '/inventaris/kartu-stok' },
+      { label: 'Laporan Persediaan', href: '/inventaris/laporan' },
+    ],
+  },
   { label: 'Kedaluwarsa & FEFO', href: '/kedaluwarsa',  icon: <CalendarClock className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'], badge: 'expiry' },
   { label: 'Produk',             href: '/produk',       icon: <Tag           className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
   {
@@ -499,7 +514,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
 
   const renderNavRow = (item: NavigationItem, onClick?: () => void) => {
     const key          = itemKeyOf(item);
-    const childActive  = !!item.children?.some(child => isPathActive(pathname, child.href));
+    const childActive  = !!item.children?.some(child => isChildPathActive(pathname, child.href, item.href));
     const selfActive   = !!item.href && isPathActive(pathname, item.href);
     const isActive     = selfActive || childActive;
     const isExpanded   = item.children ? !!expanded[key] : false;
@@ -537,6 +552,11 @@ export const RetailShell: React.FC<RetailShellProps> = ({
               {item.icon}
             </span>
             <span className="flex-1 min-w-0 truncate text-left">{item.label}</span>
+            {badgeCount > 0 && (
+              <span className="flex-none min-w-[20px] px-1.5 py-0.5 text-xs font-bold rounded-full bg-[#fdf0da] text-[#8a5300] tabular-nums">
+                {badgeCount > 99 ? '99+' : badgeCount}
+              </span>
+            )}
             <ChevronDown
               className={cn(
                 'flex-none w-[14px] h-[14px] transition-transform duration-200',
@@ -575,7 +595,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
         {item.children && isExpanded && (
           <ul className="flex flex-col gap-0.5 ml-3 pl-3 border-l border-[#2a3648] list-none m-0 mt-0.5">
             {item.children.map(child => {
-              const isChildActive = isPathActive(pathname, child.href);
+              const isChildActive = isChildPathActive(pathname, child.href, item.href);
               return (
                 <li key={child.href}>
                   <Link

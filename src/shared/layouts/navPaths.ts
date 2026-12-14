@@ -12,11 +12,27 @@ export interface NavRoute {
 export const isPathActive = (pathname: string | null, href: string): boolean =>
   pathname === href || !!pathname?.startsWith(href + '/');
 
+/**
+ * Child links normally inherit their parent prefix. When a child points at the
+ * parent itself (e.g. "Ringkasan" -> /inventaris), it must match exactly so the
+ * submenu page does not also highlight the overview.
+ */
+export const isChildPathActive = (
+  pathname: string | null,
+  childHref: string,
+  parentHref?: string,
+): boolean =>
+  parentHref && childHref === parentHref
+    ? pathname === childHref
+    : isPathActive(pathname, childHref);
+
 /** Header title: child routes carry their parent for context ("Pengaturan · Cabang"). */
 export const getPageTitle = (pathname: string | null, routes: NavRoute[]): string => {
   if (!pathname) return 'Beranda';
   for (const item of routes) {
-    const child = item.children?.find(c => isPathActive(pathname, c.href));
+    const child = item.children?.find(c =>
+      isChildPathActive(pathname, c.href, item.href),
+    );
     if (child) return `${item.label} · ${child.label}`;
     if (item.href && isPathActive(pathname, item.href)) return item.label;
   }
