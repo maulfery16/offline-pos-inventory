@@ -5,6 +5,7 @@ import { prisma } from '@/core/db/prisma';
 import { Prisma } from '@prisma/client';
 
 import { requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // PATCH /api/customer-groups/[id]
 export async function PATCH(
   request: NextRequest,
@@ -93,7 +94,7 @@ export async function PATCH(
 
     return NextResponse.json(updated);
   } catch (error) {
-    console.error('[PATCH /api/customer-groups/[id]]', error);
+    logError('[PATCH /api/customer-groups/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -141,7 +142,7 @@ export async function DELETE(
 
     return new NextResponse(null, { status: 204 });
   } catch (error) {
-    console.error('[DELETE /api/customer-groups/[id]]', error);
+    logError('[DELETE /api/customer-groups/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

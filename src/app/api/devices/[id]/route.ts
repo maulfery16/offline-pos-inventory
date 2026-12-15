@@ -4,7 +4,9 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
-import { requireRole } from '@/core/auth/requireRole';
+import { authenticateRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
+import { writeAudit } from '@/core/audit/logAudit';
 // DELETE /api/devices/[id]  — revoke a device
 export async function DELETE(
   request: NextRequest,
@@ -12,8 +14,8 @@ export async function DELETE(
 ) {
   const { id } = await params;
   try {
-    const denied = await requireRole(request, ['admin', 'owner']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin', 'owner']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -37,9 +39,20 @@ export async function DELETE(
       data: { isRevoked: true },
     });
 
+    await writeAudit({
+      tenantId,
+      userId: auth.payload.userId,
+      userName: auth.payload.userName,
+      role: auth.payload.role,
+      action: 'device.revoke',
+      entityType: 'device',
+      entityId: id,
+      request,
+    });
+
     return NextResponse.json({ device: updated });
   } catch (error) {
-    console.error('[DELETE /api/devices/[id]]', error);
+    logError('[DELETE /api/devices/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

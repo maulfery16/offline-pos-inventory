@@ -12,6 +12,7 @@ import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { isRequestIdConflict } from '@/features/inventory/idempotency';
 import { roundMoney } from '@/features/inventory/receiving';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
+import { logError } from '@/core/observability/logger';
 
 class OpeningError extends Error {
   readonly status: number;
@@ -68,7 +69,7 @@ export async function GET(request: NextRequest) {
       })),
     );
   } catch (error) {
-    console.error('[GET /api/inventory/opening]', error);
+    logError('[GET /api/inventory/opening]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -295,7 +296,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof OpeningError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[POST /api/inventory/opening]', error);
+    logError('[POST /api/inventory/opening]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

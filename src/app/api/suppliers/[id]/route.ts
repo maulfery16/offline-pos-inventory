@@ -10,6 +10,7 @@ import {
   softDeleteSupplier,
 } from '@/features/suppliers/handlers';
 import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 
 // GET /api/suppliers/[id]
 export async function GET(
@@ -75,7 +76,7 @@ export async function PATCH(
     if (e instanceof Error && e.message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Supplier tidak ditemukan' }, { status: 404 });
     }
-    console.error('[PATCH /api/suppliers/[id]]', e);
+    logError('[PATCH /api/suppliers/[id]]', e);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -21,6 +21,8 @@ import { POST as verifyAdminPinPost } from '../../auth/verify-admin-pin/route';
 import { POST as loginPost } from '../../auth/login/route';
 import { POST as usersPost } from '../../users/route';
 import { PATCH as userPatch } from '../../users/[id]/route';
+import { POST as refreshDevicePost } from '../../auth/refresh-device/route';
+import { checkRateLimit, clearRateLimit, recordRateLimitFailure } from '@/core/auth/rateLimit';
 
 const run = process.env.RUN_DB_TESTS === '1';
 const secret = new TextEncoder().encode(process.env.JWT_SECRET ?? '');
@@ -50,6 +52,7 @@ interface Ctx {
 
 let fx: Ctx;
 const created: Array<() => Promise<unknown>> = [];
+const TEST_IP = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
 
 function headersFor(ctx: { tenantId: string; branchId: string; deviceId: string }, token: string) {
   return {
@@ -58,6 +61,7 @@ function headersFor(ctx: { tenantId: string; branchId: string; deviceId: string 
     'x-tenant-id': ctx.tenantId,
     'x-branch-id': ctx.branchId,
     'x-device-id': ctx.deviceId,
+    'x-forwarded-for': TEST_IP,
   };
 }
 
@@ -378,6 +382,11 @@ describe.skipIf(!run)('production must-fix integration', () => {
     expect(ok.headers.get('set-cookie')).toBeNull();
     const bad = await request('7777');
     expect(bad.status).toBe(401);
+    const audit = await prisma.auditLog.findFirst({
+      where: { tenantId: fx.tenantId, action: 'auth.verify_admin_pin' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(audit?.userId).toBe(fx.adminId);
   });
 
   it('filters profit report by WIB day and blocks admin from other branches', async () => {
@@ -591,6 +600,42 @@ describe.skipIf(!run)('production must-fix integration', () => {
       await prisma.transactionItem.deleteMany({ where: { transactionId: { in: [txId, anomalyTxId] } } });
       await prisma.transaction.deleteMany({ where: { id: { in: [txId, anomalyTxId] } } });
     });
+  });
+
+  it('stores shared rate-limit failures in the database and clears them', async () => {
+    const key = `test:rate:${Date.now()}`;
+    for (let i = 0; i < 10; i++) await recordRateLimitFailure(key);
+    const blocked = await checkRateLimit(key);
+    expect(blocked.ok).toBe(false);
+    await clearRateLimit(key);
+    expect((await checkRateLimit(key)).ok).toBe(true);
+  });
+
+  it('rotates a device token for active devices and rejects session tokens', async () => {
+    const deviceToken = await signToken({
+      tenantId: fx.tenantId,
+      branchId: fx.branchId,
+      deviceId: fx.deviceId,
+      role: 'device',
+    });
+    const request = (token: string) =>
+      refreshDevicePost(
+        new NextRequest('http://localhost/api/auth/refresh-device', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'x-forwarded-for': TEST_IP,
+          },
+        }),
+      );
+    const wrong = await request(fx.adminToken);
+    expect(wrong.status).toBe(401);
+    const ok = await request(deviceToken);
+    expect(ok.status).toBe(200);
+    const body = await ok.json();
+    expect(typeof body.token).toBe('string');
+    const device = await prisma.device.findUnique({ where: { id: fx.deviceId } });
+    expect(device?.lastSeenAt).not.toBeNull();
   });
 
   it('owner can choose another branch at login; admin cannot', async () => {

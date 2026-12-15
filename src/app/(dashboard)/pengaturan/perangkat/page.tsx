@@ -10,6 +10,7 @@ interface DeviceRow {
   name: string;
   isRevoked: boolean;
   createdAt: string;
+  lastSeenAt: string | null;
   branch: { name: string };
 }
 
@@ -102,6 +103,7 @@ export default function PerangkatPage() {
                     <th className="px-5 py-3 text-left font-medium text-[#5a6675]">Nama Perangkat</th>
                     <th className="px-5 py-3 text-left font-medium text-[#5a6675]">Cabang</th>
                     <th className="px-5 py-3 text-left font-medium text-[#5a6675]">Terdaftar</th>
+                    <th className="px-5 py-3 text-left font-medium text-[#5a6675]">Terakhir aktif</th>
                     <th className="px-5 py-3 text-left font-medium text-[#5a6675]">Status</th>
                     <th className="px-5 py-3 text-right font-medium text-[#5a6675]">Aksi</th>
                   </tr>
@@ -112,6 +114,9 @@ export default function PerangkatPage() {
                       <td className="px-5 py-3 font-medium text-[#182230]">{device.name}</td>
                       <td className="px-5 py-3 text-[#374151]">{device.branch.name}</td>
                       <td className="px-5 py-3 text-[#374151]">{formatDate(device.createdAt)}</td>
+                      <td className="px-5 py-3 text-[#374151]">
+                        {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString('id-ID') : '—'}
+                      </td>
                       <td className="px-5 py-3">
                         {device.isRevoked ? (
                           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fee2e2] px-2.5 py-0.5 text-[11px] font-medium text-[#dc2626]">
@@ -164,7 +169,10 @@ export default function PerangkatPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="m-0 text-[14px] font-semibold text-[#182230] truncate">{device.name}</p>
-                      <p className="m-0 mt-0.5 text-[12px] text-[#5a6675]">{device.branch.name} · {formatDate(device.createdAt)}</p>
+                      <p className="m-0 mt-0.5 text-[12px] text-[#5a6675]">
+                        {device.branch.name} · {formatDate(device.createdAt)}
+                        {device.lastSeenAt ? ` · aktif ${new Date(device.lastSeenAt).toLocaleString('id-ID')}` : ''}
+                      </p>
                     </div>
                     {device.isRevoked ? (
                       <span className="flex-none inline-flex items-center gap-1 rounded-full bg-[#fee2e2] px-2 py-0.5 text-[11px] font-medium text-[#dc2626]">

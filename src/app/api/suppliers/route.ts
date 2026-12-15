@@ -10,6 +10,7 @@ import {
   createSupplier,
   CodeConflictError,
 } from '@/features/suppliers/handlers';
+import { logError } from '@/core/observability/logger';
 
 const VALID_PAGE_SIZES = [10, 25, 50, 200] as const;
 const VALID_SORTS = ['code', 'name'] as const;
@@ -95,7 +96,7 @@ export async function GET(request: NextRequest) {
       totalPages: Math.ceil(total / pageSize),
     });
   } catch (error) {
-    console.error('[GET /api/suppliers]', error);
+    logError('[GET /api/suppliers]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -139,7 +140,7 @@ export async function POST(request: NextRequest) {
         { status: 409 },
       );
     }
-    console.error('[POST /api/suppliers]', error);
+    logError('[POST /api/suppliers]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

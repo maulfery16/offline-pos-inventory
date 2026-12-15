@@ -14,6 +14,8 @@ import {
   recordRateLimitFailure,
 } from '@/core/auth/rateLimit';
 import { setSessionCookie, SESSION_MAX_AGE_SECONDS } from '@/core/auth/session';
+import { writeAudit } from '@/core/audit/logAudit';
+import { logError } from '@/core/observability/logger';
 
 /**
  * POST /api/auth/login
@@ -75,7 +77,7 @@ export async function POST(request: NextRequest) {
 
     const normalizedEmail = email.toLowerCase().trim();
     const limitKey = rateLimitKey(request, 'login', normalizedEmail);
-    const limit = checkRateLimit(limitKey);
+    const limit = await checkRateLimit(limitKey);
     if (!limit.ok) return rateLimitedResponse(limit.retryAfter);
 
     // Look up user by email within this tenant
@@ -89,17 +91,17 @@ export async function POST(request: NextRequest) {
     });
 
     if (!user || !user.passwordHash) {
-      recordRateLimitFailure(limitKey);
+      await recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'Email atau kata sandi salah.' }, { status: 401 });
     }
 
     // Email login is password-only. A PIN must never open an admin session.
     const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) {
-      recordRateLimitFailure(limitKey);
+      await recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'Email atau kata sandi salah.' }, { status: 401 });
     }
-    clearRateLimit(limitKey);
+    await clearRateLimit(limitKey);
 
     // Only allow non-kasir roles through this endpoint
     if (user.role === 'kasir') {
@@ -139,6 +141,17 @@ export async function POST(request: NextRequest) {
       '8h',
     );
 
+    await writeAudit({
+      tenantId,
+      branchId: sessionBranchId,
+      userId: user.id,
+      userName: user.name,
+      role: user.role,
+      action: 'auth.login',
+      metadata: { method: 'password' },
+      request,
+    });
+
     const response = NextResponse.json({
       userName: user.name,
       role: user.role,
@@ -150,7 +163,7 @@ export async function POST(request: NextRequest) {
     });
     return setSessionCookie(response, sessionToken);
   } catch (error) {
-    console.error('[POST /api/auth/login]', error);
+    logError('[POST /api/auth/login]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -4,7 +4,9 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import readXlsxFile from 'read-excel-file/node';
 import { prisma } from '@/core/db/prisma';
-import { requireRole } from '@/core/auth/requireRole';
+import { authenticateRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
+import { writeAudit } from '@/core/audit/logAudit';
 
 const MAX_PRODUCTS = 1000;
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
@@ -18,8 +20,8 @@ interface ImportError {
 
 export async function POST(request: NextRequest) {
   try {
-    const denied = await requireRole(request, ['admin']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -396,9 +398,20 @@ export async function POST(request: NextRequest) {
       }
     }, { maxWait: 10_000, timeout: 120_000 });
 
+    await writeAudit({
+      tenantId,
+      userId: auth.payload?.userId,
+      userName: auth.payload?.userName,
+      role: auth.payload?.role,
+      action: 'product.import',
+      entityType: 'product',
+      metadata: { created, updated, skipped, errorCount: errors.length },
+      request,
+    });
+
     return NextResponse.json({ created, updated, skipped, errors });
   } catch (error) {
-    console.error('[POST /api/products/import]', error);
+    logError('[POST /api/products/import]', error);
     return NextResponse.json(
       { error: 'Internal server error', message: error instanceof Error ? error.message : String(error) },
       { status: 500 },

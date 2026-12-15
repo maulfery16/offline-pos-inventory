@@ -3,8 +3,10 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
-import { requireRole, requireActiveDevice } from '@/core/auth/requireRole';
+import { authenticateRole, requireActiveDevice } from '@/core/auth/requireRole';
 import { validateProductReferences } from '@/features/produk/references';
+import { logError } from '@/core/observability/logger';
+import { writeAudit } from '@/core/audit/logAudit';
 
 
 interface RouteContext {
@@ -51,7 +53,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json(product);
   } catch (error) {
-    console.error('[GET /api/products/[id]]', error);
+    logError('[GET /api/products/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -60,8 +62,8 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 export async function DELETE(request: NextRequest, { params }: RouteContext) {
   const { id } = await params;
   try {
-    const denied = await requireRole(request, ['admin']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -76,9 +78,20 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
+    await writeAudit({
+      tenantId,
+      userId: auth.payload.userId,
+      userName: auth.payload.userName,
+      role: auth.payload.role,
+      action: 'product.delete',
+      entityType: 'product',
+      entityId: id,
+      request,
+    });
+
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('[DELETE /api/products/[id]]', error);
+    logError('[DELETE /api/products/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -87,8 +100,8 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
   const { id } = await params;
   try {
-    const denied = await requireRole(request, ['admin']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -283,9 +296,28 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       }
     });
 
+    await writeAudit({
+      tenantId,
+      userId: auth.payload.userId,
+      userName: auth.payload.userName,
+      role: auth.payload.role,
+      action: 'product.update',
+      entityType: 'product',
+      entityId: id,
+      metadata: {
+        sku: data.sku,
+        name: data.name,
+        basePrice: data.basePrice,
+        baseCost: data.baseCost,
+        priceScheme: data.priceScheme,
+        priceTierCount: data.priceTiers.length,
+      },
+      request,
+    });
+
     return NextResponse.json({ id: id });
   } catch (error) {
-    console.error('[PATCH /api/products/[id]]', error);
+    logError('[PATCH /api/products/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

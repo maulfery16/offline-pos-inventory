@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
 import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // GET /api/brands
 export async function GET(request: NextRequest) {
   try {
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ data: brands });
   } catch (error) {
-    console.error('[GET /api/brands]', error);
+    logError('[GET /api/brands]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -68,7 +69,7 @@ export async function POST(request: NextRequest) {
         { status: 409 },
       );
     }
-    console.error('[POST /api/brands]', error);
+    logError('[POST /api/brands]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

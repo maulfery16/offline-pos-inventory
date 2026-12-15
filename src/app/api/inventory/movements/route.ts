@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { dateFromInput } from '@/features/inventory/documents';
+import { logError } from '@/core/observability/logger';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -149,7 +150,7 @@ export async function GET(request: NextRequest) {
       movements,
     });
   } catch (error) {
-    console.error('[GET /api/inventory/movements]', error);
+    logError('[GET /api/inventory/movements]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

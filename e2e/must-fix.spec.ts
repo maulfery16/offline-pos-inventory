@@ -111,6 +111,14 @@ test('admin login uses selected branch and reports/shift page loads', async ({ b
   await expect(page.getByRole('heading', { name: 'Transaksi gagal sinkron' })).toBeVisible();
   await expect(page.getByText('Tidak ada transaksi yang gagal sinkron.')).toBeVisible();
 
+  await page.goto('/pengaturan/audit');
+  await expect(page.getByRole('heading', { name: 'Audit log', exact: true })).toBeVisible();
+  await expect(page.getByText('auth.login').first()).toBeVisible();
+
+  const health = await page.request.get('/api/health');
+  expect(health.status()).toBe(200);
+  expect((await health.json()).status).toBe('ok');
+
   await context.close();
 });
 

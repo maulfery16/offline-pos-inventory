@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 
 const VALID_PAGE_SIZES = [10, 25, 50] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -137,7 +138,7 @@ export async function GET(request: NextRequest) {
       totalPages: Math.ceil(total / pageSize),
     });
   } catch (error) {
-    console.error('[GET /api/inbound/receipts]', error);
+    logError('[GET /api/inbound/receipts]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

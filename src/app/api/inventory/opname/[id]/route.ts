@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -61,7 +62,7 @@ export async function GET(
 
     return NextResponse.json(opname);
   } catch (error) {
-    console.error('[GET /api/inventory/opname/:id]', error);
+    logError('[GET /api/inventory/opname/:id]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

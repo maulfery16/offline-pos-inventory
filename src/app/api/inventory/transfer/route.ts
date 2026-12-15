@@ -10,6 +10,7 @@ import { stockTransferPayloadSchema } from '@/features/inventory/transfer';
 import { dateFromInput, makeDocNumber, isDocumentBeforeReceipt } from '@/features/inventory/documents';
 import { recordMovement } from '@/features/inventory/movements';
 import { isRequestIdConflict } from '@/features/inventory/idempotency';
+import { logError } from '@/core/observability/logger';
 
 interface LockedBatch {
   id: string;
@@ -84,7 +85,7 @@ export async function GET(request: NextRequest) {
       })),
     );
   } catch (error) {
-    console.error('[GET /api/inventory/transfer]', error);
+    logError('[GET /api/inventory/transfer]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -337,7 +338,7 @@ export async function POST(request: NextRequest) {
         { status: error.status },
       );
     }
-    console.error('[POST /api/inventory/transfer]', error);
+    logError('[POST /api/inventory/transfer]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

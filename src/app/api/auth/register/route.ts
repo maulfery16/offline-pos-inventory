@@ -6,6 +6,8 @@ import { prisma } from '@/core/db/prisma';
 import bcrypt from 'bcryptjs';
 import { signJWT } from '@/core/auth';
 import { createSeedUnits } from '@/features/units/seed';
+import { writeAudit } from '@/core/audit/logAudit';
+import { logError } from '@/core/observability/logger';
 import {
   checkRateLimit,
   clearRateLimit,
@@ -37,7 +39,7 @@ export async function POST(request: NextRequest) {
     }
 
     const limitKey = rateLimitKey(request, 'register', tenantCode);
-    const limit = checkRateLimit(limitKey);
+    const limit = await checkRateLimit(limitKey);
     if (!limit.ok) return rateLimitedResponse(limit.retryAfter);
 
     // Find tenant by code
@@ -45,7 +47,7 @@ export async function POST(request: NextRequest) {
       where: { code: tenantCode, deletedAt: null },
     });
     if (!tenant) {
-      recordRateLimitFailure(limitKey);
+      await recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'Tenant not found' }, { status: 401 });
     }
 
@@ -54,7 +56,7 @@ export async function POST(request: NextRequest) {
       where: { tenantId: tenant.id, code: branchCode, deletedAt: null },
     });
     if (!branch) {
-      recordRateLimitFailure(limitKey);
+      await recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'Branch not found' }, { status: 401 });
     }
 
@@ -63,16 +65,16 @@ export async function POST(request: NextRequest) {
       where: { tenantId: tenant.id },
     });
     if (!tenantAdmin) {
-      recordRateLimitFailure(limitKey);
+      await recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'Admin not configured for this tenant' }, { status: 401 });
     }
 
     const passwordValid = await bcrypt.compare(adminPassword, tenantAdmin.passwordHash);
     if (!passwordValid) {
-      recordRateLimitFailure(limitKey);
+      await recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'Invalid admin password' }, { status: 401 });
     }
-    clearRateLimit(limitKey);
+    await clearRateLimit(limitKey);
 
     // Register device
     const device = await prisma.device.create({
@@ -80,6 +82,7 @@ export async function POST(request: NextRequest) {
         tenantId: tenant.id,
         branchId: branch.id,
         name: deviceName,
+        lastSeenAt: new Date(),
       },
     });
 
@@ -97,6 +100,17 @@ export async function POST(request: NextRequest) {
       '30d'
     );
 
+    await writeAudit({
+      tenantId: tenant.id,
+      branchId: branch.id,
+      userName: deviceName,
+      role: 'device',
+      action: 'device.register',
+      entityType: 'device',
+      entityId: device.id,
+      request,
+    });
+
     return NextResponse.json({
       token,
       deviceId: device.id,
@@ -104,7 +118,7 @@ export async function POST(request: NextRequest) {
       branchName: branch.name,
     });
   } catch (error) {
-    console.error('[POST /api/auth/register]', error);
+    logError('[POST /api/auth/register]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

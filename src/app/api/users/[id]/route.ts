@@ -5,6 +5,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
+import { writeAudit } from '@/core/audit/logAudit';
 
 // PATCH /api/users/[id]
 // Allows updating isActive, name, and resetting PIN. tenantId always from JWT.
@@ -76,9 +78,25 @@ export async function PATCH(
       select: { id: true, name: true, role: true, branchId: true, isActive: true, createdAt: true },
     });
 
+    await writeAudit({
+      tenantId,
+      branchId: updated.branchId,
+      userId: auth.payload.userId,
+      userName: auth.payload.userName,
+      role: auth.payload.role,
+      action: pin !== undefined ? 'user.reset_pin' : 'user.update',
+      entityType: 'user',
+      entityId: id,
+      metadata: {
+        fields: Object.keys(data),
+        isActive: updated.isActive,
+      },
+      request,
+    });
+
     return NextResponse.json({ data: updated });
   } catch (error) {
-    console.error('[PATCH /api/users/[id]]', error);
+    logError('[PATCH /api/users/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
 import { requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // GET /api/reports/shift?limit=20
 export async function GET(request: NextRequest) {
   try {
@@ -53,7 +54,7 @@ export async function GET(request: NextRequest) {
       })),
     });
   } catch (error) {
-    console.error('[GET /api/reports/shift]', error);
+    logError('[GET /api/reports/shift]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

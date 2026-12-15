@@ -5,6 +5,7 @@ import { prisma } from '@/core/db/prisma';
 import { productFormSchema } from '@/features/produk/schemas';import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { requireRole, requireActiveDevice } from '@/core/auth/requireRole';
 import { validateProductReferences } from '@/features/produk/references';
+import { logError } from '@/core/observability/logger';
 // GET /api/products?search=&page=&limit=&sort=&order=
 export async function GET(request: NextRequest) {
   try {
@@ -92,7 +93,7 @@ export async function GET(request: NextRequest) {
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
   } catch (error) {
-    console.error('[GET /api/products]', error);
+    logError('[GET /api/products]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -250,7 +251,7 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     );
   } catch (error: unknown) {
-    console.error('[POST /api/products]', error);
+    logError('[POST /api/products]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

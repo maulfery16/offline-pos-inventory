@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
+import { reportError, requestMeta } from '@/core/observability/logger';
 
 // GET /api/sync/failures — quarantined offline sales for this tenant.
 export async function GET(request: NextRequest) {
@@ -70,7 +71,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     // price anomalies are shown on the same admin page as sync failures
-    console.error('[GET /api/sync/failures]', error);
+    await reportError('[GET /api/sync/failures]', error, requestMeta(request));
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
