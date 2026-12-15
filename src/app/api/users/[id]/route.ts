@@ -10,8 +10,9 @@ import { authenticateRole } from '@/core/auth/requireRole';
 // Allows updating isActive, name, and resetting PIN. tenantId always from JWT.
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   try {
     const auth = await authenticateRole(request, ['admin', 'owner']);
     if (!auth.ok) return auth.response;
@@ -19,8 +20,6 @@ export async function PATCH(
     if (!tenantId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-
-    const { id } = params;
     const existing = await prisma.user.findFirst({
       where: { id, tenantId, deletedAt: null },
     });

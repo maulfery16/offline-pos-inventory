@@ -8,11 +8,12 @@ import { validateProductReferences } from '@/features/produk/references';
 
 
 interface RouteContext {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }
 
 // GET /api/products/[id] — full detail with conversions + priceTiers
 export async function GET(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
     const denied = await requireActiveDevice(request);
     if (denied) return denied;
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     }
 
     const product = await prisma.product.findUnique({
-      where: { id: params.id },
+      where: { id: id },
       include: {
         categoryRef: { select: { id: true, name: true } },
         brandRef:    { select: { id: true, name: true } },
@@ -57,6 +58,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
 // DELETE /api/products/[id] — soft delete
 export async function DELETE(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
     const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
@@ -66,7 +68,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     }
 
     const result = await prisma.product.updateMany({
-      where: { id: params.id, tenantId, deletedAt: null },
+      where: { id: id, tenantId, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
@@ -83,6 +85,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
 
 // PATCH /api/products/[id] — full replace: conversions + priceTiers atomic
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
     const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
@@ -93,7 +96,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
     // 1. Find existing product
     const existing = await prisma.product.findFirst({
-      where: { id: params.id, tenantId, deletedAt: null },
+      where: { id: id, tenantId, deletedAt: null },
     });
     if (!existing) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
@@ -129,7 +132,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     const becomesNonStock = nonStockTypes.includes(data.itemType as 'SRV' | 'NON-INV');
     if (wasStock && becomesNonStock) {
       const agg = await prisma.inventoryBatch.aggregate({
-        where: { productId: params.id, deletedAt: null },
+        where: { productId: id, deletedAt: null },
         _sum: { currentQty: true },
       });
       const totalQty = agg._sum.currentQty ?? 0;
@@ -143,7 +146,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
     // 4. SKU uniqueness (excluding current product)
     const skuConflict = await prisma.product.findFirst({
-      where: { tenantId, sku: data.sku, deletedAt: null, NOT: { id: params.id } },
+      where: { tenantId, sku: data.sku, deletedAt: null, NOT: { id: id } },
     });
     if (skuConflict) {
       return NextResponse.json({ field: 'sku', code: 'DUPLICATE_SKU' }, { status: 409 });
@@ -152,7 +155,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     // 5. baseUnitId change guard: new baseUnitId must not conflict with active conversion unitId
     if (data.baseUnitId && data.baseUnitId !== existing.baseUnitId) {
       const conflictConv = await prisma.unitConversion.findFirst({
-        where: { productId: params.id, unitId: data.baseUnitId, deletedAt: null },
+        where: { productId: id, unitId: data.baseUnitId, deletedAt: null },
       });
       if (conflictConv) {
         return NextResponse.json(
@@ -183,7 +186,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         where: {
           tenantId,
           deletedAt: null,
-          NOT: { id: params.id },
+          NOT: { id: id },
           baseBarcode: { in: allBarcodes },
         },
       });
@@ -194,7 +197,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         where: {
           tenantId,
           deletedAt: null,
-          NOT: { productId: params.id },
+          NOT: { productId: id },
           barcode: { in: allBarcodes },
         },
       });
@@ -215,7 +218,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     await prisma.$transaction(async (tx) => {
       // Update product
       await tx.product.update({
-        where: { id: params.id },
+        where: { id: id },
         data: {
           sku:         data.sku,
           name:        data.name,
@@ -240,7 +243,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
       // Soft-delete existing conversions
       await tx.unitConversion.updateMany({
-        where: { productId: params.id, deletedAt: null },
+        where: { productId: id, deletedAt: null },
         data: { deletedAt: new Date() },
       });
 
@@ -249,7 +252,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         await tx.unitConversion.createMany({
           data: data.conversions.map((c) => ({
             tenantId,
-            productId:        params.id,
+            productId:        id,
             unitId:           c.unitId,
             conversionFactor: c.conversionFactor,
             barcode:          c.barcode ?? null,
@@ -260,7 +263,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
       // Soft-delete existing price tiers (tombstone ikut tersinkron ke klien)
       await tx.priceTier.updateMany({
-        where: { productId: params.id, deletedAt: null },
+        where: { productId: id, deletedAt: null },
         data: { deletedAt: new Date() },
       });
 
@@ -268,7 +271,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       if (data.priceTiers.length > 0) {
         await tx.priceTier.createMany({
           data: data.priceTiers.map((t) => ({
-            productId:       params.id,
+            productId:       id,
             unitId:          t.unitId,
             priceScheme:     data.priceScheme,
             qtyFrom:         t.qtyFrom ?? null,
@@ -280,7 +283,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       }
     });
 
-    return NextResponse.json({ id: params.id });
+    return NextResponse.json({ id: id });
   } catch (error) {
     console.error('[PATCH /api/products/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

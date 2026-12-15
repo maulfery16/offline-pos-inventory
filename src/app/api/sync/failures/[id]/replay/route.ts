@@ -16,8 +16,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // POST /api/sync/failures/[id]/replay — retry a quarantined sale.
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   try {
     const auth = await authenticateRole(request, ['admin', 'owner']);
     if (!auth.ok) return auth.response;
@@ -26,12 +27,12 @@ export async function POST(
     if (!tenantId || !jwtDeviceId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
-    if (!UUID_RE.test(params.id)) {
+    if (!UUID_RE.test(id)) {
       return NextResponse.json({ error: 'ID kegagalan tidak valid' }, { status: 400 });
     }
 
     const failure = await prisma.syncFailure.findFirst({
-      where: { id: params.id, tenantId },
+      where: { id: id, tenantId },
     });
     if (!failure) {
       return NextResponse.json({ error: 'Data kegagalan tidak ditemukan' }, { status: 404 });

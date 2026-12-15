@@ -41,9 +41,7 @@ export const customerSchema = z
       .or(z.literal(''))
       .nullable(),
     discountType: z
-      .enum(['PER_ITEM', 'PER_FAKTUR'], {
-        invalid_type_error: 'Tipe potongan tidak valid',
-      })
+      .enum(['PER_ITEM', 'PER_FAKTUR'], { error: 'Tipe potongan tidak valid' })
       .optional()
       .nullable(),
   })
@@ -87,9 +85,7 @@ export const customerUpdateSchema = z
       .or(z.literal(''))
       .nullable(),
     discountType: z
-      .enum(['PER_ITEM', 'PER_FAKTUR'], {
-        invalid_type_error: 'Tipe potongan tidak valid',
-      })
+      .enum(['PER_ITEM', 'PER_FAKTUR'], { error: 'Tipe potongan tidak valid' })
       .optional()
       .nullable(),
   })

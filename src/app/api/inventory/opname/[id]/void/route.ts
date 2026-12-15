@@ -35,8 +35,9 @@ class VoidError extends Error {
 // document can no longer be undone safely.
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   const auth = await authenticateRole(request, ['admin']);
   if (!auth.ok) return auth.response;
   const tenantId = request.headers.get('x-tenant-id');
@@ -44,7 +45,7 @@ export async function POST(
   if (!tenantId || !branchId) {
     return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
   }
-  if (!UUID_RE.test(params.id)) {
+  if (!UUID_RE.test(id)) {
     return NextResponse.json({ error: 'Dokumen tidak valid' }, { status: 400 });
   }
 
@@ -67,7 +68,7 @@ export async function POST(
     const result = await prisma.$transaction(
       async (tx) => {
         const opname = await tx.stockOpname.findFirst({
-          where: { id: params.id, tenantId, branchId },
+          where: { id: id, tenantId, branchId },
           select: {
             id: true,
             documentNumber: true,

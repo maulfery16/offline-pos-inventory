@@ -30,9 +30,7 @@ const withPWA = require('next-pwa')({
 
 const nextConfig = {
   reactStrictMode: true,
-  experimental: {
-    typedRoutes: false,
-  },
+  typedRoutes: false,
   async headers() {
     const isDev = process.env.NODE_ENV === 'development';
     const csp = [

@@ -29,6 +29,8 @@ If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is 
 | Typecheck | `npm run typecheck` |
 | Tests (all) | `npm run test` |
 | Tests (watch) | `npm run test:watch` |
+| Tests (DB integration) | `npm run test:db` |
+| Tests (browser E2E) | `npm run test:e2e` (needs production server on :3100) |
 | Prisma generate | `npm run prisma:generate` |
 | Prisma migrate dev | `npm run prisma:migrate` |
 | Prisma migrate deploy (prod) | `npm run prisma:migrate:deploy` |
@@ -44,9 +46,9 @@ If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is 
 ## Architecture Notes
 
 ### Multi-tenancy
-- JWT in middleware extracts `tenantId`, `branchId`, `deviceId` → injected as `x-tenant-id`, `x-branch-id`, `x-device-id` headers.
+- JWT in `src/proxy.ts` (Next 16 proxy convention, formerly middleware) extracts `tenantId`, `branchId`, `deviceId` → injected as `x-tenant-id`, `x-branch-id`, `x-device-id` headers.
 - **Never trust client-supplied IDs.** All API routes must read from headers.
-- Middleware runs on Edge runtime; Prisma runs in route handlers (Node runtime).
+- Prisma runs in route handlers (Node runtime); proxy stays Edge-compatible and only verifies JWT with `jose`.
 
 ### Offline Sync (WatermelonDB)
 - **Pull:** `GET /api/sync?lastPulledAt={timestamp}` — returns created/updated/deleted records.
@@ -132,6 +134,8 @@ src/
 - **Aliases:** `@/*` → `./src/*` (same as tsconfig).
 - **Run single test:** `npx vitest run <path/to/test.ts>`
 - **Watch mode:** `npm run test:watch`
+- **DB integration tests:** `npm run test:db` (needs seeded `.env` database; opt-in `RUN_DB_TESTS=1`).
+- **Browser E2E:** Playwright in `e2e/`; run `npm run build && npm run start -- -p 3100` then `npm run test:e2e`.
 
 ---
 
@@ -179,13 +183,15 @@ Required (`.env`):
 
 ## Common Gotchas
 
-1. **Middleware runs on Edge** — no Prisma, no Node APIs. Device revocation check happens in route handlers.
+1. **Auth proxy (`src/proxy.ts`)** — Next 16 renamed middleware to proxy. Keep Prisma out of proxy; device revocation check happens in route handlers.
 2. **WatermelonDB schema** in `src/core/sync/` must match Prisma schema for synced models.
 3. **Soft deletes** — always filter `deletedAt: null` in queries unless explicitly including deleted.
 4. **Indonesian locale** — `date-fns` locale `id` used for formatting; routes use Indonesian paths.
-5. **PWA/Service Worker** — `next-pwa` configured; `public/sw.js` and `public/offline.html` generated. Disable in dev via `NODE_ENV=development`.
+5. **PWA/Service Worker** — `next-pwa` generates `public/sw.js` at build; custom app-shell caching lives in `worker/index.js`. Build uses `--webpack` (next-pwa needs webpack, not Turbopack). Register SW via `PwaRegister.tsx`.
 6. **WebUSB** for thermal printers — types in `@types/w3c-web-usb`; fallback iframe print.
-7. **CSV imports** for products — `/api/products/import` expects specific columns.
+7. **Product import** — `/api/products/import` reads `.xlsx` with `read-excel-file`; max 5 MB / 5000 rows.
+8. **Offline login** — PIN/password verifier is cached per device in localStorage after a successful online login; app shell is cached for `/`, `/masuk`, `/kasir`.
+9. **Reset local state** — call `resetLocalDeviceState()` when ejecting/re-registering a device so old tenant data is not left in IndexedDB.
 
 ---
 
@@ -204,3 +210,21 @@ salin isinya ke AGENTS.md.
 - `src/core/sync/README.md` — Sync engine details
 - `components.json` — Shadcn config (CSS variables, aliases)
 - `prisma/schema.prisma` — Complete data model
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

@@ -8,8 +8,9 @@ import { requireRole } from '@/core/auth/requireRole';
 // DELETE /api/devices/[id]  — revoke a device
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   try {
     const denied = await requireRole(request, ['admin', 'owner']);
     if (denied) return denied;
@@ -17,8 +18,6 @@ export async function DELETE(
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
-
-    const { id } = params;
 
     // Ensure device belongs to this tenant before revoking
     const device = await prisma.device.findFirst({

@@ -4,11 +4,11 @@ import { queryKecamatanByKabupaten } from '@/features/wilayah/handlers/kecamatan
 
 export const runtime = 'nodejs';
 
-type RouteContext = { params: { id: string } };
+type RouteContext = { params: Promise<{ id: string }> };
 
 export async function GET(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
-    const { id } = params;
     const check = validateId(id, 'kabupaten');
     if (!check.valid) return check.response;
 

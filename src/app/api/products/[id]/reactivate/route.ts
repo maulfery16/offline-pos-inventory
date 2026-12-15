@@ -5,10 +5,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { requireRole } from '@/core/auth/requireRole';
 
-type RouteContext = { params: { id: string } };
+type RouteContext = { params: Promise<{ id: string }> };
 
 // POST /api/products/[id]/reactivate — pulihkan produk nonaktif
 export async function POST(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
     const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     }
 
     const product = await prisma.product.findFirst({
-      where: { id: params.id, tenantId, deletedAt: { not: null } },
+      where: { id: id, tenantId, deletedAt: { not: null } },
     });
     if (!product) {
       return NextResponse.json({ error: 'Produk nonaktif tidak ditemukan' }, { status: 404 });

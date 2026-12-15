@@ -6,11 +6,12 @@ import { prisma } from '@/core/db/prisma';
 
 import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
 interface RouteContext {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }
 
 // GET /api/tenants/[id]
 export async function GET(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
     // Extract tenantId from validated request header (set by auth middleware / JWT)
     const denied = await requireActiveDevice(request);
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     }
 
     // Ensure the route param matches the authenticated tenant (multi-tenant safety)
-    if (params.id !== tenantId) {
+    if (id !== tenantId) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
@@ -52,6 +53,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
 // PATCH /api/tenants/[id]
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
     // Extract tenantId from validated request header (set by auth middleware / JWT)
     const denied = await requireRole(request, ['admin', 'owner']);
@@ -62,7 +64,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     }
 
     // Ensure the route param matches the authenticated tenant (multi-tenant safety)
-    if (params.id !== tenantId) {
+    if (id !== tenantId) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 

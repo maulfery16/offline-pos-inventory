@@ -254,7 +254,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
       method: 'POST',
       headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
     });
-    const replay = await replayPost(replayReq, { params: { id: failure!.id } });
+    const replay = await replayPost(replayReq, { params: Promise.resolve({ id: failure!.id }) });
     expect(replay.status).toBe(200);
     expect(await prisma.transaction.findUnique({ where: { id: txId } })).not.toBeNull();
     expect(await prisma.syncFailure.findUnique({ where: { id: failure!.id } })).toBeNull();
@@ -438,7 +438,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
       headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
       body: JSON.stringify({ pin: '2469' }),
     });
-    const resetRes = await userPatch(resetReq, { params: { id: createdUser.id } });
+    const resetRes = await userPatch(resetReq, { params: Promise.resolve({ id: createdUser.id }) });
     expect(resetRes.status).toBe(200);
 
     const ownerReq = new NextRequest(`http://localhost/api/users/${fx.ownerId}`, {
@@ -446,7 +446,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
       headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
       body: JSON.stringify({ isActive: false }),
     });
-    const ownerRes = await userPatch(ownerReq, { params: { id: fx.ownerId } });
+    const ownerRes = await userPatch(ownerReq, { params: Promise.resolve({ id: fx.ownerId }) });
     expect(ownerRes.status).toBe(403);
   });
 
