@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { requireRole, requireActiveDevice } from '@/core/auth/requireRole';
+import { validateProductReferences } from '@/features/produk/references';
 
 
 interface RouteContext {
@@ -50,45 +51,6 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json(product);
   } catch (error) {
     console.error('[GET /api/products/[id]]', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
-
-// PUT /api/products/[id]
-export async function PUT(request: NextRequest, { params }: RouteContext) {
-  try {
-    const denied = await requireRole(request, ['admin']);
-    if (denied) return denied;
-    const tenantId = request.headers.get('x-tenant-id');
-    if (!tenantId) {
-      return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
-    }
-
-    const body = await request.json();
-    const { name, barcode, unit, reorderPoint, defaultPrice } = body;
-
-    const product = await prisma.product.updateMany({
-      where: { id: params.id, tenantId, deletedAt: null },
-      data: {
-        ...(name !== undefined && { name }),
-        ...(barcode !== undefined && { barcode }),
-        ...(unit !== undefined && { unit }),
-        ...(reorderPoint !== undefined && { reorderPoint }),
-        ...(defaultPrice !== undefined && { defaultPrice }),
-      },
-    });
-
-    if (product.count === 0) {
-      return NextResponse.json({ error: 'Product not found' }, { status: 404 });
-    }
-
-    const updated = await prisma.product.findFirst({
-      where: { id: params.id, tenantId },
-    });
-
-    return NextResponse.json(updated);
-  } catch (error) {
-    console.error('[PUT /api/products/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -148,6 +110,17 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       );
     }
     const data = parsed.data;
+
+    const refError = await validateProductReferences(prisma as any, tenantId, {
+      categoryId: data.categoryId,
+      brandId: data.brandId,
+      baseUnitId: data.baseUnitId,
+      conversions: data.conversions,
+      priceTiers: data.priceTiers,
+    });
+    if (refError) {
+      return NextResponse.json({ error: refError }, { status: 400 });
+    }
 
     // 3. Reclassify guard: INV/ASM → SRV/NON-INV with active stock
     const invTypes = ['INV', 'ASM'] as const;

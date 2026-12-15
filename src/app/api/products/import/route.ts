@@ -2,11 +2,13 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import * as XLSX from 'xlsx';
+import readXlsxFile from 'read-excel-file/node';
 import { prisma } from '@/core/db/prisma';
 import { requireRole } from '@/core/auth/requireRole';
 
 const MAX_PRODUCTS = 1000;
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+const MAX_IMPORT_ROWS = 5000;
 
 interface ImportError {
   row: number;
@@ -37,11 +39,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const size = typeof (file as File).size === 'number' ? (file as File).size : 0;
+    if (size > MAX_IMPORT_BYTES) {
+      return NextResponse.json(
+        { error: 'Ukuran file maksimal 5 MB' },
+        { status: 413 },
+      );
+    }
+
     const buffer = Buffer.from(await (file as Blob).arrayBuffer());
-    const workbook = XLSX.read(buffer, { type: 'buffer' });
-    const sheetName = workbook.SheetNames[0];
-    const sheet = workbook.Sheets[sheetName];
-    const rows: Record<string, unknown>[] = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+    let matrix: unknown[][];
+    try {
+      matrix = (await readXlsxFile(buffer)) as unknown as unknown[][];
+    } catch {
+      return NextResponse.json({ error: 'File Excel tidak dapat dibaca' }, { status: 400 });
+    }
+    if (matrix.length > MAX_IMPORT_ROWS + 1) {
+      return NextResponse.json(
+        { error: `Maksimal ${MAX_IMPORT_ROWS} baris per import` },
+        { status: 413 },
+      );
+    }
+    const headers = (matrix[0] ?? []).map((h) => String(h ?? '').trim());
+    const rows: Record<string, unknown>[] = matrix.slice(1).map((cells) => {
+      const row: Record<string, unknown> = {};
+      headers.forEach((header, index) => {
+        if (header) row[header] = cells[index] ?? '';
+      });
+      return row;
+    }).filter((row) => Object.values(row).some((v) => String(v ?? '').trim() !== ''));
 
     if (rows.length === 0) {
       return NextResponse.json({ error: 'File tidak memiliki data' }, { status: 400 });

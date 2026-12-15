@@ -31,6 +31,7 @@ const h = vi.hoisted(() => {
   };
 
   const prisma: any = {
+    customerGroup: { count: async ({ where }: any) => where?.id?.in?.length ?? 1 },
     product: {
       findUnique: async ({ where, include }: any) => {
         const p = state.products.find((r) => matches(r, where));
@@ -120,9 +121,18 @@ const h = vi.hoisted(() => {
     device: {
       findFirst: async () => ({ id: 'device-1' }),
     },
-    category: { upsert: async ({ create }: any) => ({ id: 'cat-1', ...create }) },
-    brand: { upsert: async ({ create }: any) => ({ id: 'brand-1', ...create }) },
-    unit: { upsert: async ({ create }: any) => ({ id: `unit-${create.code}` }) },
+    category: {
+      count: async () => 1,
+      upsert: async ({ create }: any) => ({ id: 'cat-1', ...create }),
+    },
+    brand: {
+      count: async () => 1,
+      upsert: async ({ create }: any) => ({ id: 'brand-1', ...create }),
+    },
+    unit: {
+      count: async ({ where }: any) => where?.id?.in?.length ?? 1,
+      upsert: async ({ create }: any) => ({ id: `unit-${create.code}` }),
+    },
     $transaction: async (fn: any) => {
       const snapshot = JSON.stringify({
         products: state.products,

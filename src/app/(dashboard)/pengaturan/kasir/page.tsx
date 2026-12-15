@@ -4,7 +4,6 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { PlusCircle, UserX, Loader2, ChevronUp, KeyRound, Users } from 'lucide-react';
-import bcrypt from 'bcryptjs';
 import { apiFetch } from '@/core/auth/client';
 import { useAuthPayload } from '@/core/auth/useAuthPayload';
 import { cashierAddSchema, type CashierAddForm } from '@/core/auth/schemas';
@@ -28,6 +27,11 @@ export default function KasirPengaturanPage() {
   const [submitting, setSubmitting] = useState(false);
   const [deactivating, setDeactivating] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [resetTarget, setResetTarget] = useState<Cashier | null>(null);
+  const [resetPin, setResetPin] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+  const [selfPin, setSelfPin] = useState('');
+  const [savingSelfPin, setSavingSelfPin] = useState(false);
 
   const {
     register,
@@ -61,13 +65,12 @@ export default function KasirPengaturanPage() {
   const handleAdd = handleSubmit(async (data: CashierAddForm) => {
     setSubmitting(true);
     try {
-      const hashedPin = await bcrypt.hash(data.pin, 10);
       const res = await apiFetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: data.name.trim(),
-          hashedPin,
+          pin: data.pin,
           branchId: auth?.branchId,
         }),
       });
@@ -110,7 +113,61 @@ export default function KasirPengaturanPage() {
   }
 
   function handleResetPin(cashier: Cashier) {
-    toast.info(`Reset PIN untuk "${cashier.name}" — fitur segera tersedia.`);
+    setResetTarget(cashier);
+    setResetPin('');
+  }
+
+  async function submitResetPin() {
+    if (!resetTarget) return;
+    if (!/^\d{4,6}$/.test(resetPin)) {
+      toast.error('PIN harus berupa angka 4–6 digit');
+      return;
+    }
+    setResetSubmitting(true);
+    try {
+      const res = await apiFetch(`/api/users/${resetTarget.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: resetPin }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error((err as { error?: string }).error ?? 'Gagal reset PIN');
+      }
+      toast.success(`PIN "${resetTarget.name}" berhasil diubah`);
+      setResetTarget(null);
+      setResetPin('');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal reset PIN');
+    } finally {
+      setResetSubmitting(false);
+    }
+  }
+
+  async function saveSelfPin() {
+    if (!auth?.userId) return;
+    if (!/^\d{4,6}$/.test(selfPin)) {
+      toast.error('PIN harus berupa angka 4–6 digit');
+      return;
+    }
+    setSavingSelfPin(true);
+    try {
+      const res = await apiFetch(`/api/users/${auth.userId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: selfPin }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error((err as { error?: string }).error ?? 'Gagal menyimpan PIN');
+      }
+      toast.success('PIN otorisasi admin berhasil disimpan');
+      setSelfPin('');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan PIN');
+    } finally {
+      setSavingSelfPin(false);
+    }
   }
 
   function getInitials(name: string): string {
@@ -129,6 +186,35 @@ export default function KasirPengaturanPage() {
 
   return (
     <div className="grid gap-6">
+      {auth?.userId && (
+        <div className="rounded-[14px] border border-[#e2e6ec] bg-white px-5 py-4">
+          <h2 className="m-0 text-[15px] font-semibold text-[#182230]">PIN otorisasi admin</h2>
+          <p className="m-0 mt-0.5 text-[12px] text-[#5a6675]">
+            PIN 4–6 digit untuk menyetujui hapus item di kasir. Hanya admin/owner yang dapat memakai PIN ini.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={selfPin}
+              onChange={(e) => setSelfPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="PIN baru"
+              aria-label="PIN otorisasi admin"
+              fullWidth={false}
+              className="max-w-[160px]"
+            />
+            <button
+              type="button"
+              disabled={savingSelfPin}
+              onClick={() => void saveSelfPin()}
+              className="rounded-[8px] bg-[#0f6d5f] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#0a5a4e] disabled:opacity-50"
+            >
+              {savingSelfPin ? 'Menyimpan…' : 'Simpan PIN'}
+            </button>
+          </div>
+        </div>
+      )}
       <div className="rounded-[14px] border border-[#e2e6ec] bg-white overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-4 border-b border-[#e2e6ec] px-5 py-4">
@@ -433,6 +519,34 @@ export default function KasirPengaturanPage() {
           </>
         )}
       </div>
+
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
+          <div role="dialog" aria-modal="true" aria-label="Reset PIN kasir" className="w-[min(440px,92vw)] rounded-[14px] border border-[#e2e6ec] bg-white">
+            <div className="grid gap-3 p-5">
+              <h2 className="m-0 text-lg font-bold">Reset PIN · {resetTarget.name}</h2>
+              <p className="m-0 text-xs text-[#5a6675]">Masukkan PIN baru 4–6 digit untuk kasir ini.</p>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={resetPin}
+                onChange={(e) => setResetPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                aria-label="PIN baru"
+                className="min-h-[44px] px-3 text-center text-lg tracking-widest tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
+              <button type="button" onClick={() => setResetTarget(null)} className="min-h-[42px] px-4 text-sm font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer">
+                Batal
+              </button>
+              <button type="button" disabled={resetSubmitting} onClick={() => void submitResetPin()} className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer disabled:opacity-55">
+                {resetSubmitting ? 'Menyimpan…' : 'Simpan PIN'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

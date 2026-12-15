@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { productFormSchema } from '@/features/produk/schemas';import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { requireRole, requireActiveDevice } from '@/core/auth/requireRole';
+import { validateProductReferences } from '@/features/produk/references';
 // GET /api/products?search=&page=&limit=&sort=&order=
 export async function GET(request: NextRequest) {
   try {
@@ -133,6 +134,17 @@ export async function POST(request: NextRequest) {
       autoUpdatePrice,
       priceTiers,
     } = parsed.data;
+
+    const refError = await validateProductReferences(prisma as any, tenantId, {
+      categoryId,
+      brandId,
+      baseUnitId,
+      conversions,
+      priceTiers,
+    });
+    if (refError) {
+      return NextResponse.json({ error: refError }, { status: 400 });
+    }
 
     // SKU uniqueness check
     const existingBySku = await prisma.product.findFirst({

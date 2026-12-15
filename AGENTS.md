@@ -189,6 +189,12 @@ Required (`.env`):
 
 ---
 
+## Referensi iPos 4 (Benchmark Fitur)
+
+Detail peta fitur aplikasi ↔ iPos 4, aturan scope, dan sumber referensi ada di
+`docs/ipos4-reference.md`. Baca file itu sebelum merancang fitur baru; jangan
+salin isinya ke AGENTS.md.
+
 ## References
 
 - `PRODUCT.md` — Product strategy, users, capabilities, principles

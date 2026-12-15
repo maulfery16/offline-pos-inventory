@@ -127,6 +127,7 @@ const settingsNavigationItem: NavigationItem = {
     { label: 'Cabang',     href: '/pengaturan/cabang' },
     { label: 'Akun Kasir', href: '/pengaturan/kasir' },
     { label: 'Perangkat',  href: '/pengaturan/perangkat' },
+    { label: 'Sinkronisasi', href: '/pengaturan/sinkronisasi' },
     { label: 'Info Toko',  href: '/pengaturan/info-toko' },
   ],
 };
@@ -212,10 +213,10 @@ function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
       clearAllTokens();
-      // Sync state belongs to the device being removed — don't carry it into the
-      // next tenant's session on this browser.
-      localStorage.removeItem('lastSyncAt');
-      localStorage.removeItem('pendingSyncCount');
+      // Local POS data belongs to the removed device/tenant — wipe it so a new
+      // registration on this browser cannot see or push the old tenant's sales.
+      const { resetLocalDeviceState } = await import('@/core/db/reset');
+      await resetLocalDeviceState();
       setIsEjectOpen(false);
       router.replace('/masuk');
     }

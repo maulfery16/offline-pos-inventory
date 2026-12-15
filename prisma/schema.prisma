@@ -80,6 +80,7 @@ model Branch {
 model User {
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId     String    @db.Uuid
+  branchId     String?   @db.Uuid
   name         String    @db.VarChar(255)
   email        String?   @db.VarChar(255) // for admin/owner email login
   pinHash      String    @db.VarChar(255)
@@ -96,6 +97,7 @@ model User {
   openingStocks  OpeningStock[]
 
   @@unique([tenantId, email])
+  @@index([tenantId, branchId])
   @@map("users")
 }
 

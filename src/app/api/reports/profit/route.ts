@@ -2,30 +2,57 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
-import { requireRole } from '@/core/auth/requireRole';
+import { authenticateRole } from '@/core/auth/requireRole';
+import { parseProfitRange } from '@/features/reports/profitRange';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // GET /api/reports/profit?from=&to=&branchId=
 export async function GET(request: NextRequest) {
   try {
-    const denied = await requireRole(request, ['admin', 'owner']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin', 'owner']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const jwtBranchId = request.headers.get('x-branch-id');
-    if (!tenantId) {
+    if (!tenantId || !jwtBranchId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
     const { searchParams } = request.nextUrl;
     const from = searchParams.get('from');
     const to = searchParams.get('to');
-    const branchIdParam = searchParams.get('branchId') ?? jwtBranchId;
-    if (!from || !to) {
+    const range = parseProfitRange(from, to);
+    if (!range) {
       return NextResponse.json(
-        { error: 'Missing required params: from, to (ISO date strings)' },
+        { error: 'Rentang tanggal tidak valid (YYYY-MM-DD atau ISO)' },
         { status: 400 }
       );
     }
-    const fromDate = new Date(from);
-    const toDate = new Date(to);
-    toDate.setHours(23, 59, 59, 999); // include end of day
+    const { fromDate, toDate } = range;
+
+    const requestedBranch = searchParams.get('branchId');
+    let branchIdParam: string | null = jwtBranchId;
+    if (requestedBranch === 'all') {
+      if (auth.payload.role !== 'owner') {
+        return NextResponse.json({ error: 'Hanya owner dapat melihat semua cabang' }, { status: 403 });
+      }
+      branchIdParam = null;
+    } else if (requestedBranch && requestedBranch !== jwtBranchId) {
+      if (auth.payload.role !== 'owner') {
+        return NextResponse.json({ error: 'Tidak boleh melihat cabang lain' }, { status: 403 });
+      }
+      if (!UUID_RE.test(requestedBranch)) {
+        return NextResponse.json({ error: 'Cabang tidak valid' }, { status: 400 });
+      }
+      const branch = await prisma.branch.findFirst({
+        where: { id: requestedBranch, tenantId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!branch) {
+        return NextResponse.json({ error: 'Cabang tidak ditemukan' }, { status: 404 });
+      }
+      branchIdParam = requestedBranch;
+    }
+
     const transactions = await prisma.transaction.findMany({
       where: {
         tenantId,

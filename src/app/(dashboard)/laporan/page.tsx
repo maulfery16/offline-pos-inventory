@@ -52,13 +52,18 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-function getPeriodRange(period: Period): { from: Date; to: Date } {
-  const now = new Date();
-  const from = new Date(now);
-  if (period === 'today') from.setHours(0, 0, 0, 0);
-  else if (period === 'week') from.setDate(now.getDate() - 6);
-  else from.setDate(now.getDate() - 29);
-  return { from, to: now };
+function wibDate(ms: number): string {
+  return new Date(ms + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function getPeriodRange(period: Period): { from: string; to: string } {
+  const today = wibDate(Date.now());
+  const startOfTodayWib = new Date(`${today}T00:00:00+07:00`).getTime();
+  const days = period === 'today' ? 0 : period === 'week' ? 6 : 29;
+  return {
+    from: wibDate(startOfTodayWib - days * 86_400_000),
+    to: today,
+  };
 }
 
 function periodLabel(period: Period) {
@@ -81,6 +86,12 @@ export default function LaporanPage() {
   const [isErrorReport, setIsErrorReport] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [shiftHistory, setShiftHistory] = useState<ShiftReport[]>([]);
+  const [openShift, setOpenShift] = useState<{
+    expectedCash: number;
+    totalRevenue: number;
+    transactionCount: number;
+    paymentBreakdown: { tunai: number; qris: number; kartu: number; other: number };
+  } | null>(null);
   const [isLoadingShifts, setIsLoadingShifts] = useState(false);
   const [expandedShiftId, setExpandedShiftId] = useState<string | null>(null);
 
@@ -105,12 +116,22 @@ export default function LaporanPage() {
       .finally(() => setIsLoadingShifts(false));
   };
 
+  const fetchOpenShift = () => {
+    if (!isOnline) return;
+    apiFetch('/api/reports/shift/open')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) setOpenShift(data);
+      })
+      .catch(() => {});
+  };
+
   const fetchReport = () => {
     if (!isOnline) return;
     const { from, to } = getPeriodRange(period);
     setIsLoadingReport(true);
     setIsErrorReport(false);
-    apiFetch(`/api/reports/profit?from=${from.toISOString()}&to=${to.toISOString()}`)
+    apiFetch(`/api/reports/profit?from=${from}&to=${to}`)
       .then((res) => {
         if (!res.ok) throw new Error('Non-OK response');
         return res.json();
@@ -126,7 +147,10 @@ export default function LaporanPage() {
   }, [period, isOnline]);
 
   useEffect(() => {
-    if (isOnline) fetchShiftHistory();
+    if (isOnline) {
+      fetchShiftHistory();
+      fetchOpenShift();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOnline]);
 
@@ -139,14 +163,15 @@ export default function LaporanPage() {
   const products = reportData?.items ?? [];
   const basket = trxCount > 0 ? totalRevenue / trxCount : 0;
 
-  // Shift reconciliation — real payment breakdown from API
-  const expectedCash = reportData?.paymentBreakdown.tunai ?? 0;
-  const qrisAmount   = reportData?.paymentBreakdown.qris  ?? 0;
-  const cardAmount   = reportData?.paymentBreakdown.kartu ?? 0;
+  // Shift reconciliation — same open-shift source as the server close handler
+  const expectedCash = openShift?.expectedCash ?? 0;
+  const qrisAmount   = openShift?.paymentBreakdown.qris ?? 0;
+  const cardAmount   = openShift?.paymentBreakdown.kartu ?? 0;
+  const shiftTrxCount = openShift?.transactionCount ?? 0;
   const cashValue    = typeof shiftCash === 'number' ? shiftCash : 0;
   const variance     = cashValue - expectedCash;
 
-  const handleShiftClose = async (type: 'ok' | 'review') => {
+  const handleShiftClose = async () => {
     if (!isOnline) {
       toast.error('Tutup kasir membutuhkan koneksi internet.');
       return;
@@ -157,15 +182,17 @@ export default function LaporanPage() {
       const res = await apiFetch('/api/reports/shift/close', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cashAmount, note: shiftNote, status: type }),
+        body: JSON.stringify({ cashAmount, note: shiftNote }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error((err as { error?: string }).error || 'Gagal menutup kasir');
       }
-      setShiftResult(type);
+      const result = (await res.json()) as { status: 'ok' | 'review' };
+      setShiftResult(result.status);
       setShowShiftDialog(true);
-      fetchShiftHistory(); // refresh history after close
+      fetchShiftHistory();
+      fetchOpenShift();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Terjadi kesalahan saat menutup kasir.');
     } finally {
@@ -421,7 +448,7 @@ export default function LaporanPage() {
             <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">Shift terbuka</span>
           </div>
           <div className="p-4 lg:p-5">
-            <p className="text-[13px] text-[#5a6675]">{sessionInfo?.userName ?? 'Kasir'} · {getTenantInfo()?.branchName ?? 'Cabang'} · {trxCount} transaksi</p>
+            <p className="text-[13px] text-[#5a6675]">{sessionInfo?.userName ?? 'Kasir'} · {getTenantInfo()?.branchName ?? 'Cabang'} · {shiftTrxCount} transaksi shift terbuka</p>
             <ul className="mt-3 grid gap-2 list-none m-0 p-0 text-[13px]">
               <li className="flex items-baseline justify-between text-[#5a6675]">
                 <span>Kas seharusnya (tunai)</span>
@@ -486,19 +513,11 @@ export default function LaporanPage() {
             <div className="mt-4 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => handleShiftClose('ok')}
-                disabled={isClosingShift}
+                onClick={handleShiftClose}
+                disabled={isClosingShift || shiftCash === ''}
                 className="min-h-[42px] px-4 text-[13px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {isClosingShift ? 'Menutup…' : 'Tutup & tandai selesai'}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleShiftClose('review')}
-                disabled={isClosingShift}
-                className="min-h-[42px] px-4 text-[13px] font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                Tandai perlu ditinjau
+                {isClosingShift ? 'Menutup…' : 'Tutup shift'}
               </button>
             </div>
           </div>
