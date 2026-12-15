@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronsUpDown,
   Upload,
+  Printer,
 } from 'lucide-react';
 import { apiFetch } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
@@ -53,6 +54,7 @@ interface Product {
   sku: string;
   itemType: string;
   barcode: string | null;
+  baseBarcode?: string | null;
   unit?: string | null;
   unitRef?: { code: string; name: string | null } | null;
   categoryRef?: { id: string; name: string } | null;
@@ -204,6 +206,23 @@ export default function ProdukPage() {
   };
   const openEdit = (product: Product) => {
     router.push(`/produk/${product.id}/edit`);
+  };
+  const printLabel = (product: Product) => {
+    const code = product.baseBarcode || product.barcode || product.sku;
+    const win = window.open('', '_blank', 'width=360,height=260');
+    if (!win) {
+      toast.error('Popup diblokir browser. Izinkan popup untuk mencetak label.');
+      return;
+    }
+    const bars = code.split('').flatMap((ch) => {
+      const n = ch.charCodeAt(0);
+      return [1 + (n % 3), 1 + ((n >> 2) % 3)];
+    }).map((width, index) => `<span style="display:inline-block;width:${width}px;height:34px;background:${index % 2 === 0 ? '#000' : 'transparent'}"></span>`).join('');
+    const safe = (value: string) => value.replace(/[<>&]/g, '');
+    win.document.write(`<!doctype html><html><head><title>Label ${safe(product.sku)}</title><style>@page{size:50mm 30mm;margin:2mm}body{font-family:system-ui,sans-serif;margin:0;padding:4px;text-align:center} .name{font-size:11px;font-weight:700;line-height:1.2} .sku{font-size:9px;margin-top:2px} .price{font-size:12px;font-weight:700;margin-top:3px}.bars{display:flex;justify-content:center;height:34px;margin:4px 0}.code{font-size:8px;letter-spacing:1px}</style></head><body><div class="name">${safe(product.name)}</div><div class="sku">${safe(product.sku)}</div><div class="price">${formatIDR(Number(product.defaultPrice ?? 0))}</div><div class="bars">${bars}</div><div class="code">${safe(code)}</div></body></html>`);
+    win.document.close();
+    win.focus();
+    win.print();
   };
 
   const handleDeactivate = async () => {
@@ -631,6 +650,15 @@ export default function ProdukPage() {
                                   Edit
                                 </button>
                                 <button
+                                  type="button"
+                                  onClick={() => printLabel(product)}
+                                  className="flex items-center gap-1 rounded-md border border-[#e2e6ec] px-2 py-1 text-[12px] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] transition-colors"
+                                  aria-label={`Cetak label ${product.name}`}
+                                >
+                                  <Printer className="h-3 w-3" />
+                                  Label
+                                </button>
+                                <button
                                   onClick={() => setDeactivateTarget(product)}
                                   className="rounded-md border border-[#e2e6ec] px-2 py-1 text-[12px] text-[#a52b22] hover:border-[#a52b22] transition-colors"
                                   aria-label={`Nonaktifkan ${product.name}`}
@@ -721,6 +749,15 @@ export default function ProdukPage() {
                           >
                             <Pencil className="h-3.5 w-3.5" />
                             Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => printLabel(product)}
+                            className="flex min-h-[44px] items-center gap-1.5 rounded-[7px] border border-[#e2e6ec] px-3 py-1.5 text-[12px] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] transition-colors"
+                            aria-label={`Cetak label ${product.name}`}
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                            Label
                           </button>
                           <button
                             onClick={() => setDeactivateTarget(product)}

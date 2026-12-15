@@ -10,6 +10,7 @@ import {
   Boxes,
   CalendarClock,
   ChartLine,
+  ReceiptText,
   Tag,
   Database,
   Settings,
@@ -26,6 +27,8 @@ import {
   clearSessionToken,
   clearAllTokens,
   getSessionInfo,
+  setSessionInfo,
+  setTenantInfo,
   decodeSessionRole,
   getTenantInfo,
 } from '@/core/auth/client';
@@ -37,6 +40,7 @@ import { useDatabase } from '@/core/db/hooks';
 import useSyncManager from '@/core/sync/useSyncManager';
 import { SyncContext } from '@/core/sync/SyncContext';
 import { formatSyncLabel, getPageTitle, isChildPathActive, isPathActive } from './navPaths';
+import { toast } from 'sonner';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -113,6 +117,7 @@ const mainNavigationItems: NavigationItem[] = [
     ],
   },
   { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['admin', 'owner'] },
+  { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['admin', 'owner'] },
 ];
 
 // Settings sits at the bottom of the rail, next to the user card — the place
@@ -371,6 +376,77 @@ export const RetailShell: React.FC<RetailShellProps> = ({
 
   const [userRole, setUserRole] = useState<string | null>(null);
   useEffect(() => { setUserRole(decodeSessionRole()); }, []);
+  const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
+  const [activeBranchId, setActiveBranchId] = useState<string>('');
+  const [switchingBranch, setSwitchingBranch] = useState(false);
+  useEffect(() => {
+    setActiveBranchId(getSessionInfo()?.branchId ?? '');
+  }, []);
+  useEffect(() => {
+    if (userRole !== 'owner') return;
+    let cancelled = false;
+    fetch('/api/branches')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.data) setBranches(json.data);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [userRole]);
+  const handleSwitchBranch = async (branchId: string) => {
+    if (!branchId || branchId === activeBranchId || switchingBranch) return;
+    setSwitchingBranch(true);
+    try {
+      const res = await fetch('/api/auth/switch-branch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ branchId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Gagal pindah cabang');
+      const current = getSessionInfo();
+      setSessionInfo({
+        ...(current ?? {}),
+        role: json.role,
+        userName: json.userName,
+        userId: json.userId,
+        branchId: json.branchId,
+        tenantId: json.tenantId,
+        deviceId: json.deviceId,
+        expiresAt: json.expiresAt,
+      });
+      const tenant = getTenantInfo();
+      setTenantInfo({
+        tenantName: json.tenantName ?? tenant?.tenantName ?? 'Toko',
+        branchName: json.branchName ?? tenant?.branchName ?? 'Cabang',
+      });
+      window.location.reload();
+    } catch (err) {
+      setSwitchingBranch(false);
+      window.alert(err instanceof Error ? err.message : 'Gagal pindah cabang');
+    }
+  };
+
+  useEffect(() => {
+    if (!userRole || (userRole !== 'admin' && userRole !== 'owner')) return;
+    if (sessionStorage.getItem('syncAlertNotified')) return;
+    fetch('/api/sync/failures')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!json) return;
+        const total = (json.data?.length ?? 0) + (json.priceAnomalies?.length ?? 0);
+        if (total > 0) {
+          sessionStorage.setItem('syncAlertNotified', '1');
+          toast.warning(`${total} transaksi/anomali sinkron perlu ditinjau.`, {
+            action: {
+              label: 'Buka',
+              onClick: () => { window.location.href = '/pengaturan/sinkronisasi'; },
+            },
+          });
+        }
+      })
+      .catch(() => {});
+  }, [userRole]);
 
   const [tenantInfo, setTenantInfoState] = useState(() => getTenantInfo());
   useEffect(() => { setTenantInfoState(getTenantInfo()); }, []);
@@ -787,8 +863,22 @@ export const RetailShell: React.FC<RetailShellProps> = ({
               {pageTitle}
             </h1>
             {/* Right actions */}
-            {(isOffline || headerActions) && (
-              <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
+              {userRole === 'owner' && branches.length > 0 && (
+                <select
+                  value={activeBranchId}
+                  disabled={switchingBranch}
+                  onChange={(e) => void handleSwitchBranch(e.target.value)}
+                  aria-label="Pindah cabang aktif"
+                  className="h-9 rounded-[8px] border border-[#cbd2dc] bg-white px-2 text-[12px] text-[#182230] focus:outline-none focus:border-[#0f6d5f]"
+                >
+                  {branches.map((branch) => (
+                    <option key={branch.id} value={branch.id}>{branch.name}</option>
+                  ))}
+                </select>
+              )}
+              {(isOffline || headerActions) && (
+                <>
                 {isOffline && (
                   <Badge variant="warning" dot>
                     <WifiOff className="w-4 h-4" />
@@ -796,8 +886,9 @@ export const RetailShell: React.FC<RetailShellProps> = ({
                   </Badge>
                 )}
                 {headerActions}
-              </div>
-            )}
+                </>
+              )}
+            </div>
           </div>
         </header>
         {/* Content */}

@@ -4,6 +4,7 @@ import { recordMovement } from '@/features/inventory/movements';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { resolveSellingPrice, type PriceTierRule } from '@/features/pos/priceResolver';
 import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
+import { verifyJWT } from '@/core/auth';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -15,6 +16,10 @@ export interface WDBTransactionRecord {
   payment_method: string;
   total_amount: number;
   discount_amount?: number;
+  manual_discount_amount?: number;
+  rounding_amount?: number;
+  payment_reference?: string | null;
+  discount_approval?: string | null;
   cash_received?: number;
   status?: string;
   created_at?: number;
@@ -295,27 +300,79 @@ export async function applyTransaction(
       : 0;
     const expectedDiscount =
       discountPercent > 0 ? calculateDiscount(subtotal, discountPercent).discountAmount : 0;
-    const serverTotal = Math.round((subtotal - expectedDiscount) * 100) / 100;
+
+    const manualDiscountRaw = Number(tx.manual_discount_amount ?? 0);
+    const manualDiscount =
+      Number.isFinite(manualDiscountRaw) && manualDiscountRaw > 0
+        ? Math.round(manualDiscountRaw * 100) / 100
+        : 0;
+    let approvedBy: string | null = null;
+    if (manualDiscount > 0.01) {
+      if (!tx.discount_approval) {
+        throw new Error('Diskon manual memerlukan otorisasi admin');
+      }
+      let approval;
+      try {
+        approval = await verifyJWT(tx.discount_approval);
+      } catch {
+        throw new Error('Otorisasi diskon manual tidak valid atau kedaluwarsa');
+      }
+      if (
+        approval.role !== 'approval' ||
+        approval.action !== 'manual_discount' ||
+        approval.tenantId !== tenantId ||
+        approval.deviceId !== deviceId ||
+        !approval.userId
+      ) {
+        throw new Error('Otorisasi diskon manual tidak valid');
+      }
+      const approver = await prismaTx.user.findFirst({
+        where: {
+          id: approval.userId,
+          tenantId,
+          role: { in: ['admin', 'owner'] },
+          isActive: true,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!approver) throw new Error('Pemberi otorisasi diskon manual tidak aktif');
+      approvedBy = approver.id;
+    }
+    if (manualDiscount > Math.max(0, subtotal - expectedDiscount)) {
+      throw new Error('Diskon manual melebihi total transaksi');
+    }
+
+    const roundingRaw = Number(tx.rounding_amount ?? 0);
+    const rounding = Number.isFinite(roundingRaw) ? Math.round(roundingRaw * 100) / 100 : 0;
+    if (Math.abs(rounding) > 100) {
+      throw new Error('Pembulatan pembayaran tidak valid');
+    }
+    const grossAfterDiscount = Math.max(0, subtotal - expectedDiscount - manualDiscount);
+    const serverTotal = Math.round((grossAfterDiscount + rounding) * 100) / 100;
+    if (serverTotal < 0) throw new Error('Total transaksi tidak valid');
+
+    const totalDiscount = Math.round((expectedDiscount + manualDiscount) * 100) / 100;
     const clientDiscount = Number(tx.discount_amount ?? 0);
-    if (Number.isFinite(clientDiscount) && Math.abs(clientDiscount - expectedDiscount) > 0.01) {
+    if (Number.isFinite(clientDiscount) && Math.abs(clientDiscount - totalDiscount) > 0.01) {
       hasPriceAnomaly = true;
       priceAnomalies.push({
         transactionId: tx.id,
         field: 'discount',
-        expected: expectedDiscount,
+        expected: totalDiscount,
         actual: Number.isFinite(clientDiscount) ? clientDiscount : 0,
       });
     }
 
     // Allocate the invoice discount across line items so profit reports show net revenue.
-    if (expectedDiscount > 0 && subtotal > 0) {
+    if (totalDiscount > 0 && subtotal > 0) {
       let allocated = 0;
       lines.forEach((line, index) => {
         if (index === lines.length - 1) {
-          line.discountAmount = Math.round((expectedDiscount - allocated) * 100) / 100;
+          line.discountAmount = Math.round((totalDiscount - allocated) * 100) / 100;
         } else {
           const share =
-            Math.round(((line.itemSubtotal / subtotal) * expectedDiscount) * 100) / 100;
+            Math.round(((line.itemSubtotal / subtotal) * totalDiscount) * 100) / 100;
           line.discountAmount = share;
           allocated += share;
         }
@@ -330,8 +387,15 @@ export async function applyTransaction(
         deviceId,
         receiptNumber,
         totalAmount: serverTotal,
-        discountAmount: expectedDiscount,
+        discountAmount: totalDiscount,
+        manualDiscountAmount: manualDiscount,
+        discountApprovedBy: approvedBy,
+        roundingAmount: rounding,
         paymentMethod,
+        paymentReference:
+          typeof tx.payment_reference === 'string' && tx.payment_reference.trim()
+            ? tx.payment_reference.trim().slice(0, 100)
+            : null,
         customerId: customer?.id ?? null,
         cashierId: cashier?.id ?? null,
         hasPriceAnomaly,

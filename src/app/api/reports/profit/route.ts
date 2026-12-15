@@ -58,6 +58,7 @@ export async function GET(request: NextRequest) {
       where: {
         tenantId,
         ...(branchIdParam ? { branchId: branchIdParam } : {}),
+        status: { not: 'void' },
         transactionDate: { gte: fromDate, lte: toDate },
       },
       include: {
@@ -79,6 +80,8 @@ export async function GET(request: NextRequest) {
     });
     let totalRevenue = 0;
     let totalCOGS = 0;
+    const dailyMap = new Map<string, { date: string; revenue: number; grossProfit: number; transactionCount: number }>();
+    const branchMap = new Map<string, { branchId: string; transactionCount: number; totalRevenue: number; grossProfit: number }>();
 
     // Aggregate by productId so each product appears once in the summary
     const productMap = new Map<string, {
@@ -92,6 +95,8 @@ export async function GET(request: NextRequest) {
     }>();
 
     for (const tx of transactions) {
+      let txRevenue = 0;
+      let txCogs = 0;
       for (const item of tx.items) {
         const revenue = item.quantity * Number(item.sellingPrice) - Number(item.discountAmount);
         const cogs = item.batchesApplied.reduce((sum: number, b: { qtyDeducted: number; inventoryBatch: { unitCost: unknown } }) => {
@@ -101,6 +106,8 @@ export async function GET(request: NextRequest) {
 
         totalRevenue += revenue;
         totalCOGS += cogs;
+        txRevenue += revenue;
+        txCogs += cogs;
 
         const existing = productMap.get(item.productId);
         if (existing) {
@@ -120,9 +127,48 @@ export async function GET(request: NextRequest) {
           });
         }
       }
+      const dayKey = new Date(tx.transactionDate.getTime() + 7 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 10);
+      const day = dailyMap.get(dayKey) ?? {
+        date: dayKey,
+        revenue: 0,
+        grossProfit: 0,
+        transactionCount: 0,
+      };
+      day.revenue += txRevenue;
+      day.grossProfit += txRevenue - txCogs;
+      day.transactionCount += 1;
+      dailyMap.set(dayKey, day);
+
+      const branch = branchMap.get(tx.branchId) ?? {
+        branchId: tx.branchId,
+        transactionCount: 0,
+        totalRevenue: 0,
+        grossProfit: 0,
+      };
+      branch.transactionCount += 1;
+      branch.totalRevenue += txRevenue;
+      branch.grossProfit += txRevenue - txCogs;
+      branchMap.set(tx.branchId, branch);
     }
 
     const itemSummary = Array.from(productMap.values());
+    const branchIds = Array.from(branchMap.keys());
+    const branches = branchIds.length
+      ? await prisma.branch.findMany({
+          where: { id: { in: branchIds }, tenantId },
+          select: { id: true, name: true },
+        })
+      : [];
+    const branchNameById = new Map(branches.map((b) => [b.id, b.name]));
+    const daily = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+    const branchBreakdown = Array.from(branchMap.values())
+      .map((row) => ({
+        ...row,
+        branchName: branchNameById.get(row.branchId) ?? row.branchId,
+      }))
+      .sort((a, b) => b.totalRevenue - a.totalRevenue);
     // Payment method breakdown — sum totalAmount per method
     const paymentBreakdown = { tunai: 0, qris: 0, kartu: 0 };
     const cashierMap = new Map<string, { transactionCount: number; totalRevenue: number }>();
@@ -194,6 +240,8 @@ export async function GET(request: NextRequest) {
       transactionCount: transactions.length,
       paymentBreakdown,
       items: itemSummary,
+      daily,
+      branchBreakdown,
       cashierBreakdown,
       customerBreakdown,
     });

@@ -14,6 +14,10 @@ export interface CheckoutInput {
   paymentMethod: string;
   totalAmount: number;
   discountAmount?: number;
+  manualDiscountAmount?: number;
+  roundingAmount?: number;
+  paymentReference?: string | null;
+  discountApproval?: string | null;
   cashReceived: number;
   items: CheckoutItem[];
 }
@@ -42,6 +46,10 @@ export async function persistSale(db: LocalDatabase, input: CheckoutInput): Prom
       tx.paymentMethod = input.paymentMethod;
       tx.totalAmount = input.totalAmount;
       tx.discountAmount = input.discountAmount ?? 0;
+      tx.manualDiscountAmount = input.manualDiscountAmount ?? 0;
+      tx.roundingAmount = input.roundingAmount ?? 0;
+      tx.paymentReference = input.paymentReference ?? null;
+      tx.discountApproval = input.discountApproval ?? null;
       tx.customerId = input.customerId ?? null;
       tx.cashReceived = input.cashReceived;
       tx.status = 'pending_sync';

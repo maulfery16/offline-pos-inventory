@@ -207,6 +207,24 @@ export function TabDataUmum({
         </div>
       </div>
 
+      {/* Stok minimum */}
+      <Controller
+        control={control}
+        name="reorderPoint"
+        render={({ field: f }) => (
+          <Input
+            type="number"
+            min={0}
+            step={1}
+            value={f.value ?? 0}
+            onChange={(e) => f.onChange(Math.max(0, parseInt(e.target.value || '0', 10) || 0))}
+            label="Stok minimum (reorder point)"
+            error={errors.reorderPoint?.message}
+            fullWidth
+          />
+        )}
+      />
+
       {/* Rak */}
       <Controller
         control={control}

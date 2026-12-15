@@ -190,6 +190,21 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+    // Migration version 10 → 11: diskon manual, pembulatan, referensi bayar
+    {
+      toVersion: 11,
+      steps: [
+        addColumns({
+          table: 'transactions',
+          columns: [
+            { name: 'manual_discount_amount', type: 'number' },
+            { name: 'rounding_amount', type: 'number' },
+            { name: 'payment_reference', type: 'string', isOptional: true },
+            { name: 'discount_approval', type: 'string', isOptional: true },
+          ],
+        }),
+      ],
+    },
   ],
 })
 

@@ -3,7 +3,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb/Schema'
 
 const schema = appSchema({
-  version: 10,
+  version: 11,
   tables: [
     tableSchema({
       name: 'products',
@@ -54,6 +54,10 @@ const schema = appSchema({
         { name: 'total_amount', type: 'number' },
         /* v10 — diskon faktur + pelanggan untuk atribusi laporan */
         { name: 'discount_amount', type: 'number' },
+        { name: 'manual_discount_amount', type: 'number' },
+        { name: 'rounding_amount', type: 'number' },
+        { name: 'payment_reference', type: 'string', isOptional: true },
+        { name: 'discount_approval', type: 'string', isOptional: true },
         { name: 'customer_id', type: 'string', isOptional: true },
         { name: 'cash_received', type: 'number' },
         { name: 'status', type: 'string' },

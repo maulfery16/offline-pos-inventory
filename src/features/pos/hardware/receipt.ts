@@ -16,7 +16,10 @@ export interface ReceiptData {
   }>
   subtotal: number
   discount?: number
+  rounding?: number
+  total?: number
   paymentMethod: string
+  paymentReference?: string | null
   cashReceived: number
   change: number
 }
@@ -99,10 +102,22 @@ export function buildReceipt(data: ReceiptData): Uint8Array {
     text(`Diskon:-${formatRupiah(data.discount)}`)
     lf()
   }
+  if (data.rounding && data.rounding !== 0) {
+    text(`Pembulatan:${formatRupiah(data.rounding)}`)
+    lf()
+  }
+  if (typeof data.total === 'number') {
+    text(`Total:${formatRupiah(data.total)}`)
+    lf()
+  }
 
   // 12. Payment method
   text(`Pembayaran:${data.paymentMethod}`)
   lf()
+  if (data.paymentReference) {
+    text(`Ref:${data.paymentReference}`)
+    lf()
+  }
 
   // 13. Change
   text(`Kembalian:${formatRupiah(data.change)}`)

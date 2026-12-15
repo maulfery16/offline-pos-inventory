@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { ScanBarcode, Sparkles, Wifi, WifiOff, Pause, Trash2, Check, Banknote, QrCode, CreditCard, Printer, AlertCircle, X, RefreshCw } from 'lucide-react';
+import { ScanBarcode, Wifi, WifiOff, Pause, Trash2, Check, Banknote, QrCode, CreditCard, Printer, AlertCircle, X, RefreshCw } from 'lucide-react';
 import { NumericFormat } from 'react-number-format';
 import { cn } from '@/shared/utils';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
@@ -98,6 +98,31 @@ export default function KasirPage() {
   const [shiftCash, setShiftCash] = useState('');
   const [shiftNote, setShiftNote] = useState('');
   const [isClosingShift, setIsClosingShift] = useState(false);
+  const [manualDiscountInput, setManualDiscountInput] = useState('');
+  const [discountApproval, setDiscountApproval] = useState<string | null>(null);
+  const [discountApprover, setDiscountApprover] = useState('');
+  const [showDiscountDialog, setShowDiscountDialog] = useState(false);
+  const [discountPin, setDiscountPin] = useState('');
+  const [discountError, setDiscountError] = useState('');
+  const [isApprovingDiscount, setIsApprovingDiscount] = useState(false);
+  const [paymentReference, setPaymentReference] = useState('');
+  const [roundingEnabled, setRoundingEnabled] = useState(false);
+  const [showReceiptHistory, setShowReceiptHistory] = useState(false);
+  const [receiptHistory, setReceiptHistory] = useState<Array<{
+    id: string; receiptNumber: string; transactionDate: number; totalAmount: number;
+    discountAmount: number; roundingAmount: number; paymentMethod: string; cashReceived: number;
+    paymentReference: string | null; items: Array<{ name: string; quantity: number; sellingPrice: number }>;
+  }>>([]);
+  const [showCashDialog, setShowCashDialog] = useState(false);
+  const [cashSummary, setCashSummary] = useState<{
+    cashSales: number; openingCash: number; cashIn: number; cashOut: number; expectedCash: number;
+    transactionCount: number;
+  } | null>(null);
+  const [openingCashInput, setOpeningCashInput] = useState('');
+  const [cashMoveType, setCashMoveType] = useState<'in' | 'out'>('in');
+  const [cashMoveAmount, setCashMoveAmount] = useState('');
+  const [cashMoveNote, setCashMoveNote] = useState('');
+  const [savingCash, setSavingCash] = useState(false);
 
   const scanInputRef = useRef<HTMLInputElement>(null);
   const clearConfirmBtnRef = useRef<HTMLButtonElement>(null);
@@ -258,12 +283,20 @@ export default function KasirPage() {
 
   const subtotal = storeSubtotal();
   const discountPercent = selectedCustomer && selectedGroup ? Number(selectedGroup.discount) : 0;
-  const discountResult =
-    discountPercent > 0
-      ? calculateDiscount(subtotal, discountPercent)
-      : { discountedSubtotal: subtotal, discountAmount: 0 };
-  const discount = discountResult.discountAmount;
-  const total = discountResult.discountedSubtotal;
+  const groupDiscount =
+    discountPercent > 0 ? calculateDiscount(subtotal, discountPercent).discountAmount : 0;
+  const discount = groupDiscount;
+  const manualDiscount = Math.max(
+    0,
+    Math.min(Number(manualDiscountInput) || 0, Math.max(0, subtotal - groupDiscount)),
+  );
+  const afterManualDiscount = Math.max(0, subtotal - groupDiscount - manualDiscount);
+  const roundingAmount =
+    roundingEnabled && afterManualDiscount > 0
+      ? Math.round(afterManualDiscount / 100) * 100 - afterManualDiscount
+      : 0;
+  const totalDiscount = groupDiscount + manualDiscount;
+  const total = Math.max(0, afterManualDiscount + roundingAmount);
   const change = Math.max(0, cashReceived - total);
 
   const addToCart = useCallback((product: Product, unitId?: string) => {
@@ -462,7 +495,11 @@ export default function KasirPage() {
         customerId: selectedCustomer?.id ?? null,
         paymentMethod: paymentMethod.toLowerCase(),
         totalAmount: total,
-        discountAmount: discount,
+        discountAmount: totalDiscount,
+        manualDiscountAmount: manualDiscount,
+        roundingAmount,
+        paymentReference: paymentMethod === 'Tunai' ? null : paymentReference.trim() || null,
+        discountApproval: manualDiscount > 0 ? discountApproval : null,
         cashReceived: actualCash,
         items: cartItems,
       });
@@ -493,8 +530,11 @@ export default function KasirPage() {
         sellingPrice: i.sellingPrice,
       })),
       subtotal,
-      discount,
+      discount: totalDiscount,
+      rounding: roundingAmount,
+      total,
       paymentMethod: paymentMethod,
+      paymentReference: paymentMethod === 'Tunai' ? null : paymentReference.trim() || null,
       cashReceived: paymentMethod === 'Tunai' ? cashReceived : total,
       change: paymentMethod === 'Tunai' ? change : 0,
     };
@@ -512,7 +552,129 @@ export default function KasirPage() {
     storeClearCart();
     setCustomerId('');
     setCashReceived(0);
-  }, [cartItems, paymentMethod, cashReceived, subtotal, discount, total, change, isOnline, db, triggerSync, storeClearCart, selectedCustomer?.id, sessionInfo?.userId, storeName, branchName, printReceipt]);
+    setManualDiscountInput('');
+    setDiscountApproval(null);
+    setDiscountApprover('');
+    setPaymentReference('');
+    setRoundingEnabled(false);
+  }, [cartItems, paymentMethod, cashReceived, subtotal, totalDiscount, manualDiscount, roundingAmount, total, change, isOnline, db, triggerSync, storeClearCart, selectedCustomer?.id, sessionInfo?.userId, storeName, branchName, printReceipt, paymentReference, discountApproval]);
+
+  const fetchCashSummary = useCallback(async () => {
+    try {
+      const res = await fetch('/api/reports/shift/open');
+      if (!res.ok) return;
+      const json = await res.json();
+      setCashSummary(json);
+    } catch {
+      // ignore — dialog remains usable for manual close
+    }
+  }, []);
+
+  const approveManualDiscount = async () => {
+    if (!/^\d{4,6}$/.test(discountPin)) {
+      setDiscountError('PIN harus 4–6 digit angka.');
+      return;
+    }
+    setIsApprovingDiscount(true);
+    setDiscountError('');
+    try {
+      const res = await fetch('/api/auth/verify-admin-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: discountPin }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.approvalToken) {
+        setDiscountError(json.error || 'PIN admin salah.');
+        return;
+      }
+      setDiscountApproval(json.approvalToken);
+      setDiscountApprover(json.approverName || 'Admin');
+      setShowDiscountDialog(false);
+      setDiscountPin('');
+      toast.success(`Diskon manual disetujui ${json.approverName || 'admin'}.`);
+    } catch {
+      setDiscountError('Gagal memverifikasi PIN admin.');
+    } finally {
+      setIsApprovingDiscount(false);
+    }
+  };
+
+  const submitCashEntry = async (type: 'opening' | 'in' | 'out', amount: number, note?: string) => {
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast.error('Jumlah kas harus lebih dari 0.');
+      return;
+    }
+    setSavingCash(true);
+    try {
+      const res = await fetch('/api/reports/shift/cash', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, amount, note }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Gagal menyimpan kas laci');
+      toast.success(type === 'opening' ? 'Kas awal disimpan.' : type === 'in' ? 'Kas masuk dicatat.' : 'Kas keluar dicatat.');
+      if (type === 'opening') setOpeningCashInput('');
+      else { setCashMoveAmount(''); setCashMoveNote(''); }
+      await fetchCashSummary();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan kas laci');
+    } finally {
+      setSavingCash(false);
+    }
+  };
+
+  const openReceiptHistory = async () => {
+    if (!db) return;
+    try {
+      const txs = await db.collections.get('transactions').query(Q.sortBy('created_at', Q.desc), Q.take(20)).fetch();
+      const rows = [];
+      for (const raw of txs as any[]) {
+        const items = await db.collections.get('transaction_items').query(Q.where('transaction_id', raw.id)).fetch();
+        rows.push({
+          id: raw.id,
+          receiptNumber: `RCP-${String(raw.id).slice(0, 8).toUpperCase()}`,
+          transactionDate: raw._raw?.created_at ?? Date.now(),
+          totalAmount: Number(raw.totalAmount ?? 0),
+          discountAmount: Number(raw.discountAmount ?? 0),
+          roundingAmount: Number(raw.roundingAmount ?? 0),
+          paymentMethod: String(raw.paymentMethod ?? 'tunai'),
+          cashReceived: Number(raw.cashReceived ?? 0),
+          paymentReference: raw.paymentReference ?? null,
+          items: (items as any[]).map((it) => ({
+            name: String(it.productName ?? 'Item'),
+            quantity: Number(it.quantity ?? 0),
+            sellingPrice: Number(it.sellingPrice ?? 0),
+          })),
+        });
+      }
+      setReceiptHistory(rows);
+      setShowReceiptHistory(true);
+    } catch (err) {
+      console.error('Gagal memuat riwayat struk:', err);
+      toast.error('Gagal memuat riwayat struk.');
+    }
+  };
+
+  const reprintReceipt = (row: (typeof receiptHistory)[number]) => {
+    const subtotalValue = row.items.reduce((sum, item) => sum + item.quantity * item.sellingPrice, 0);
+    printReceipt({
+      storeName,
+      branchName,
+      receiptRef: row.id,
+      transactionDate: new Date(row.transactionDate),
+      items: row.items,
+      subtotal: subtotalValue,
+      discount: row.discountAmount,
+      rounding: row.roundingAmount,
+      total: row.totalAmount,
+      paymentMethod: row.paymentMethod,
+      paymentReference: row.paymentReference,
+      cashReceived: row.cashReceived,
+      change: Math.max(0, row.cashReceived - row.totalAmount),
+    }).then(() => toast.success('Struk dicetak ulang.')).catch(() => toast.error('Gagal mencetak struk.'));
+  };
 
   const handleCloseShift = async () => {
     const cash = Number(shiftCash);
@@ -604,10 +766,24 @@ export default function KasirPage() {
             <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">Antrean normal</span>
             <button
               type="button"
-              onClick={() => setShowShiftDialog(true)}
+              onClick={() => { setShowShiftDialog(true); void fetchCashSummary(); }}
               className="px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#cbd2dc] bg-white text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] cursor-pointer"
             >
               Tutup shift
+            </button>
+            <button
+              type="button"
+              onClick={() => { setShowCashDialog(true); void fetchCashSummary(); }}
+              className="px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#cbd2dc] bg-white text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] cursor-pointer"
+            >
+              Kas laci
+            </button>
+            <button
+              type="button"
+              onClick={() => void openReceiptHistory()}
+              className="px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#cbd2dc] bg-white text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] cursor-pointer"
+            >
+              Riwayat struk
             </button>
             {/* Printer connect button — hidden if WebUSB not supported */}
             {printerSupported ? (
@@ -664,7 +840,7 @@ export default function KasirPage() {
         </div>
         <div className="p-4 lg:p-5 space-y-4">
           {/* Scan Input */}
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
+          <div>
             {/* P0-B: scan-shake wrapper */}
             <div
               className={cn('relative', shaking && 'scan-shake')}
@@ -681,17 +857,6 @@ export default function KasirPage() {
                 className="w-full min-h-[48px] pl-10 pr-3 text-[15px] border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
               />
             </div>
-            <button
-              type="button"
-              disabled
-              title="Kamera SKU — segera hadir"
-              aria-describedby="camera-hint"
-              className="flex items-center justify-center gap-2 min-h-[48px] px-4 text-[15px] font-semibold bg-white border border-[#cbd2dc] rounded-[10px] opacity-50 cursor-not-allowed"
-            >
-              <Sparkles className="w-4 h-4" />
-              Aktifkan kamera
-            </button>
-            <p id="camera-hint" className="sr-only">Fitur kamera SKU akan segera tersedia</p>
           </div>
           <p className="text-xs text-[#5a6675]">Scanner fisik otomatis mengisi kolom ini. Tekan Enter untuk menambah barang.</p>
           {/* P0-B: Scan error alert */}
@@ -935,6 +1100,64 @@ export default function KasirPage() {
                 <dd className="tabular-nums">−{formatIDR(discount)}</dd>
               </div>
             )}
+            <div className="grid gap-1.5">
+              <label htmlFor="manual-discount" className="text-xs font-medium text-[#5a6675]">Diskon manual (Rp)</label>
+              <div className="flex items-center gap-2">
+                <NumericFormat
+                  id="manual-discount"
+                  value={manualDiscountInput}
+                  onValueChange={({ value }) => {
+                    setManualDiscountInput(value);
+                    setDiscountApproval(null);
+                    setDiscountApprover('');
+                  }}
+                  thousandSeparator="."
+                  decimalSeparator=","
+                  prefix="Rp"
+                  allowNegative={false}
+                  placeholder="Rp0"
+                  inputMode="numeric"
+                  className="min-h-[40px] w-full px-3 text-sm tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                />
+                {manualDiscount > 0 && (
+                  discountApproval ? (
+                    <span className="text-xs font-medium text-[#136b3f] whitespace-nowrap">✓ {discountApprover}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => { setShowDiscountDialog(true); setDiscountPin(''); setDiscountError(''); }}
+                      className="min-h-[40px] px-3 text-xs font-semibold rounded-[10px] border border-[#0f6d5f] text-[#0f6d5f] hover:bg-[#e2f2ee] cursor-pointer whitespace-nowrap"
+                    >
+                      Otorisasi
+                    </button>
+                  )
+                )}
+              </div>
+              {manualDiscount > 0 && !discountApproval && (
+                <span className="text-[11px] text-[#8a5300]">Diskon manual butuh PIN admin sebelum pembayaran.</span>
+              )}
+            </div>
+            {manualDiscount > 0 && (
+              <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
+                <dt>Diskon manual</dt>
+                <dd className="tabular-nums">−{formatIDR(manualDiscount)}</dd>
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-xs text-[#5a6675] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={roundingEnabled}
+                onChange={(e) => setRoundingEnabled(e.target.checked)}
+                className="h-4 w-4 accent-[#0f6d5f]"
+              />
+              Bulatkan total ke Rp100 terdekat
+            </label>
+            {roundingEnabled && roundingAmount !== 0 && (
+              <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
+                <dt>Pembulatan</dt>
+                <dd className="tabular-nums">{roundingAmount > 0 ? '+' : '−'}{formatIDR(Math.abs(roundingAmount))}</dd>
+              </div>
+            )}
             {/* P3: 20px/700, A11y-B: aria-live on total */}
             <div className="flex items-baseline justify-between text-[20px] font-bold text-[#182230]">
               <dt>Total</dt>
@@ -969,6 +1192,22 @@ export default function KasirPage() {
                 </button>
               ))}
             </div>
+
+            {paymentMethod !== 'Tunai' && (
+              <div className="grid gap-1">
+                <label htmlFor="payment-reference" className="text-xs font-medium text-[#5a6675]">
+                  Nomor referensi {paymentMethod}
+                </label>
+                <input
+                  id="payment-reference"
+                  type="text"
+                  value={paymentReference}
+                  onChange={(e) => setPaymentReference(e.target.value.slice(0, 100))}
+                  placeholder="mis. nomor approval / referensi"
+                  className="min-h-[44px] w-full px-3 text-[15px] border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                />
+              </div>
+            )}
 
             {/* Cash Input */}
             {paymentMethod === 'Tunai' && (
@@ -1051,7 +1290,7 @@ export default function KasirPage() {
             <button
               type="button"
               onClick={processPayment}
-              disabled={isPaying || cart.length === 0 || (paymentMethod === 'Tunai' && cashReceived < total)}
+              disabled={isPaying || cart.length === 0 || (manualDiscount > 0 && !discountApproval) || (paymentMethod === 'Tunai' && cashReceived < total)}
               className="flex items-center justify-center gap-2 min-h-[48px] w-full px-4 text-[15px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
             >
               <Check className="w-4 h-4" />
@@ -1257,6 +1496,14 @@ export default function KasirPage() {
               <p className="m-0 text-xs text-[#5a6675]">
                 Hitung uang tunai di laci, lalu masukkan jumlahnya. Sistem menghitung kas seharusnya dari transaksi tunai sejak tutup shift terakhir di perangkat ini.
               </p>
+              {cashSummary && (
+                <div className="rounded-[10px] bg-[#f7f8fa] border border-[#e2e6ec] p-3 text-xs text-[#5a6675] grid gap-1">
+                  <div className="flex justify-between"><span>Kas awal</span><span className="tabular-nums">{formatIDR(cashSummary.openingCash)}</span></div>
+                  <div className="flex justify-between"><span>Penjualan tunai</span><span className="tabular-nums">{formatIDR(cashSummary.cashSales)}</span></div>
+                  <div className="flex justify-between"><span>Kas masuk / keluar</span><span className="tabular-nums">+{formatIDR(cashSummary.cashIn)} / −{formatIDR(cashSummary.cashOut)}</span></div>
+                  <div className="flex justify-between font-semibold text-[#182230]"><span>Kas seharusnya</span><span className="tabular-nums">{formatIDR(cashSummary.expectedCash)}</span></div>
+                </div>
+              )}
               <div className="grid gap-1">
                 <label htmlFor="shift-cash-pos" className="text-xs font-medium text-[#5a6675]">Kas fisik (Rp)</label>
                 <input
@@ -1296,6 +1543,117 @@ export default function KasirPage() {
               >
                 {isClosingShift ? 'Menutup…' : 'Tutup shift'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manual discount admin approval dialog */}
+      {showDiscountDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="discount-dialog-title" className="w-[min(440px,92vw)] bg-white border border-[#e2e6ec] rounded-[14px]">
+            <div className="p-5 grid gap-3">
+              <h2 id="discount-dialog-title" className="m-0 text-lg font-bold">Otorisasi diskon manual</h2>
+              <p className="m-0 text-xs text-[#5a6675]">
+                Diskon manual {formatIDR(manualDiscount)} memerlukan PIN admin/owner. Otorisasi berlaku 12 jam untuk perangkat ini.
+              </p>
+              <div className="grid gap-1">
+                <label htmlFor="discount-pin" className="text-xs font-medium text-[#5a6675]">PIN admin</label>
+                <input
+                  id="discount-pin"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={discountPin}
+                  onChange={(e) => { setDiscountPin(e.target.value.replace(/\D/g, '').slice(0, 6)); setDiscountError(''); }}
+                  className="min-h-[44px] px-3 text-center text-[22px] tabular-nums tracking-widest border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                />
+              </div>
+              {discountError && <p className="m-0 text-xs font-medium text-[#a52b22]">{discountError}</p>}
+            </div>
+            <div className="flex justify-end gap-2 p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
+              <button type="button" onClick={() => setShowDiscountDialog(false)} className="min-h-[42px] px-4 text-sm font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer">Batal</button>
+              <button type="button" onClick={() => void approveManualDiscount()} disabled={isApprovingDiscount} className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer disabled:opacity-55">
+                {isApprovingDiscount ? 'Memverifikasi…' : 'Setujui diskon'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Local receipt history */}
+      {showReceiptHistory && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="receipt-history-title" className="w-[min(520px,92vw)] max-h-[85vh] overflow-y-auto bg-white border border-[#e2e6ec] rounded-[14px]">
+            <div className="p-5 grid gap-3">
+              <h2 id="receipt-history-title" className="m-0 text-lg font-bold">Riwayat struk lokal</h2>
+              <p className="m-0 text-xs text-[#5a6675]">20 transaksi terakhir yang tersimpan di perangkat ini.</p>
+              {receiptHistory.length === 0 ? (
+                <p className="m-0 text-sm text-[#5a6675]">Belum ada transaksi lokal.</p>
+              ) : (
+                <ul className="grid gap-2 list-none m-0 p-0">
+                  {receiptHistory.map((row) => (
+                    <li key={row.id} className="flex items-center justify-between gap-3 p-3 border border-[#e2e6ec] rounded-[10px]">
+                      <div className="min-w-0">
+                        <p className="m-0 text-sm font-semibold tabular-nums">{row.receiptNumber}</p>
+                        <p className="m-0 text-xs text-[#5a6675]">
+                          {new Date(row.transactionDate).toLocaleString('id-ID')} · {row.paymentMethod} · {row.items.length} item
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 flex-none">
+                        <strong className="text-sm tabular-nums">{formatIDR(row.totalAmount)}</strong>
+                        <button type="button" onClick={() => reprintReceipt(row)} className="px-3 py-1.5 text-xs font-medium text-[#0f6d5f] border border-[#0f6d5f] rounded-[6px] hover:bg-[#e2f2ee] cursor-pointer">Cetak ulang</button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="flex justify-end p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
+              <button type="button" onClick={() => setShowReceiptHistory(false)} className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer">Tutup</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cash drawer dialog */}
+      {showCashDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="cash-dialog-title" className="w-[min(460px,92vw)] bg-white border border-[#e2e6ec] rounded-[14px]">
+            <div className="p-5 grid gap-3">
+              <h2 id="cash-dialog-title" className="m-0 text-lg font-bold">Kas laci</h2>
+              {cashSummary ? (
+                <div className="rounded-[10px] bg-[#f7f8fa] border border-[#e2e6ec] p-3 text-xs text-[#5a6675] grid gap-1">
+                  <div className="flex justify-between"><span>Kas awal</span><span className="tabular-nums">{formatIDR(cashSummary.openingCash)}</span></div>
+                  <div className="flex justify-between"><span>Penjualan tunai</span><span className="tabular-nums">{formatIDR(cashSummary.cashSales)}</span></div>
+                  <div className="flex justify-between"><span>Kas masuk</span><span className="tabular-nums">{formatIDR(cashSummary.cashIn)}</span></div>
+                  <div className="flex justify-between"><span>Kas keluar</span><span className="tabular-nums">{formatIDR(cashSummary.cashOut)}</span></div>
+                  <div className="flex justify-between font-semibold text-[#182230]"><span>Kas seharusnya</span><span className="tabular-nums">{formatIDR(cashSummary.expectedCash)}</span></div>
+                </div>
+              ) : (
+                <p className="m-0 text-xs text-[#5a6675]">Memuat ringkasan kas…</p>
+              )}
+              {(!cashSummary || cashSummary.openingCash === 0) && (
+                <div className="grid gap-2 border-t border-[#e2e6ec] pt-3">
+                  <label htmlFor="opening-cash" className="text-xs font-medium text-[#5a6675]">Kas awal shift (Rp)</label>
+                  <div className="flex gap-2">
+                    <input id="opening-cash" type="number" min={0} step={1000} value={openingCashInput} onChange={(e) => setOpeningCashInput(e.target.value)} placeholder="0" className="min-h-[42px] w-full px-3 text-sm tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]" />
+                    <button type="button" disabled={savingCash} onClick={() => void submitCashEntry('opening', Number(openingCashInput))} className="min-h-[42px] px-3 text-sm font-semibold text-white bg-[#0f6d5f] rounded-[10px] hover:opacity-90 disabled:opacity-55 cursor-pointer whitespace-nowrap">Simpan kas awal</button>
+                  </div>
+                </div>
+              )}
+              <div className="grid gap-2 border-t border-[#e2e6ec] pt-3">
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setCashMoveType('in')} className={cn('flex-1 min-h-[36px] rounded-[8px] border text-xs font-semibold cursor-pointer', cashMoveType === 'in' ? 'border-[#0f6d5f] bg-[#e2f2ee] text-[#0b564a]' : 'border-[#cbd2dc] bg-white text-[#5a6675]')}>Kas masuk</button>
+                  <button type="button" onClick={() => setCashMoveType('out')} className={cn('flex-1 min-h-[36px] rounded-[8px] border text-xs font-semibold cursor-pointer', cashMoveType === 'out' ? 'border-[#0f6d5f] bg-[#e2f2ee] text-[#0b564a]' : 'border-[#cbd2dc] bg-white text-[#5a6675]')}>Kas keluar</button>
+                </div>
+                <input type="number" min={0} step={1000} value={cashMoveAmount} onChange={(e) => setCashMoveAmount(e.target.value)} placeholder="Jumlah (Rp)" aria-label="Jumlah kas masuk atau keluar" className="min-h-[42px] px-3 text-sm tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]" />
+                <input type="text" value={cashMoveNote} onChange={(e) => setCashMoveNote(e.target.value)} placeholder="Catatan (opsional)" aria-label="Catatan kas laci" className="min-h-[42px] px-3 text-sm border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]" />
+                <button type="button" disabled={savingCash} onClick={() => void submitCashEntry(cashMoveType, Number(cashMoveAmount), cashMoveNote)} className="min-h-[42px] px-3 text-sm font-semibold text-white bg-[#0f6d5f] rounded-[10px] hover:opacity-90 disabled:opacity-55 cursor-pointer">Catat {cashMoveType === 'in' ? 'kas masuk' : 'kas keluar'}</button>
+              </div>
+            </div>
+            <div className="flex justify-end p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
+              <button type="button" onClick={() => setShowCashDialog(false)} className="min-h-[42px] px-4 text-sm font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer">Tutup</button>
             </div>
           </div>
         </div>

@@ -48,7 +48,7 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  if (!payload) {
+  if (!payload || payload.role === 'approval') {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

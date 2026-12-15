@@ -39,7 +39,7 @@ export async function authenticateRequest(request: NextRequest): Promise<AuthRes
       payload = null;
     }
   }
-  if (!payload) {
+  if (!payload || payload.role === 'approval') {
     return { ok: false, response: unauthorized() };
   }
 
@@ -66,6 +66,42 @@ export async function authenticateRequest(request: NextRequest): Promise<AuthRes
     return { ok: false, response: unauthorized('Device revoked or not registered') };
   }
 
+  return { ok: true, payload };
+}
+
+/**
+ * Auth for routes under /api/auth/* where the proxy does not inject tenant
+ * headers. Verifies the cookie/Bearer token directly and checks the device.
+ */
+export async function authenticateSession(
+  request: NextRequest,
+  roles?: UserRole[],
+): Promise<AuthResult> {
+  const authHeader = request.headers.get('authorization');
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const cookieToken = request.cookies.get(SESSION_COOKIE)?.value;
+  let payload: JWTPayload | null = null;
+  if (cookieToken) {
+    try { payload = await verifyJWT(cookieToken); } catch { /* fallback */ }
+  }
+  if (!payload && bearerToken) {
+    try { payload = await verifyJWT(bearerToken); } catch { payload = null; }
+  }
+  if (!payload || payload.role === 'approval') {
+    return { ok: false, response: unauthorized() };
+  }
+  const device = await prisma.device.findFirst({
+    where: { id: payload.deviceId, tenantId: payload.tenantId, isRevoked: false },
+    select: { id: true },
+  });
+  if (!device) return { ok: false, response: unauthorized('Device revoked or not registered') };
+  if (roles && roles.length > 0) {
+    const role = payload.role;
+    const allowed = roles.includes(role) || (role === 'owner' && roles.includes('admin'));
+    if (!allowed) {
+      return { ok: false, response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
+    }
+  }
   return { ok: true, payload };
 }
 

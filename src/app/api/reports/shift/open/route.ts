@@ -26,6 +26,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       since: summary.since,
       ...totals,
+      cashSales: totals.expectedCash,
+      openingCash: summary.openingCash,
+      cashIn: summary.cashIn,
+      cashOut: summary.cashOut,
+      expectedCash: totals.expectedCash + summary.openingCash + summary.cashIn - summary.cashOut,
     });
   } catch (error) {
     logError('[GET /api/reports/shift/open]', error);

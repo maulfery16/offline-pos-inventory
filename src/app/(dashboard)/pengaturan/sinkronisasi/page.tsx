@@ -16,6 +16,7 @@ interface SyncFailureRow {
   itemCount: number;
   totalAmount: number;
   itemNames: string[];
+  payload?: unknown;
 }
 
 interface PriceAnomalyRow {
@@ -24,6 +25,8 @@ interface PriceAnomalyRow {
   transactionDate: string;
   totalAmount: number;
   discountAmount: number;
+  manualDiscountAmount?: number;
+  roundingAmount?: number;
   paymentMethod: string;
 }
 
@@ -33,6 +36,10 @@ export default function SinkronisasiPage() {
   const [priceAnomalies, setPriceAnomalies] = useState<PriceAnomalyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [replaying, setReplaying] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [resolvingAnomaly, setResolvingAnomaly] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -68,6 +75,52 @@ export default function SinkronisasiPage() {
       toast.error(err instanceof Error ? err.message : 'Replay gagal');
     } finally {
       setReplaying(null);
+    }
+  }
+
+  async function handleSavePayload(id: string) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(editText);
+    } catch {
+      toast.error('Payload bukan JSON yang valid');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const res = await apiFetch(`/api/sync/failures/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload: parsed }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Gagal menyimpan payload');
+      toast.success('Payload diperbaiki. Klik Proses ulang untuk menerapkan.');
+      setEditingId(null);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan payload');
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function handleResolveAnomaly(id: string) {
+    setResolvingAnomaly(id);
+    try {
+      const res = await apiFetch(`/api/sync/price-anomalies/${id}/resolve`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note: 'Ditinjau admin' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Gagal menandai anomali');
+      toast.success('Anomali harga ditandai selesai ditinjau.');
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menandai anomali');
+    } finally {
+      setResolvingAnomaly(null);
     }
   }
 
@@ -119,16 +172,47 @@ export default function SinkronisasiPage() {
                       {row.itemNames.join(', ')}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={replaying === row.id}
-                    onClick={() => void handleReplay(row.id)}
-                    className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#0f6d5f] px-3 py-2 text-[12px] font-medium text-white hover:bg-[#0a5a4e] disabled:opacity-50 cursor-pointer"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    {replaying === row.id ? 'Memproses…' : 'Proses ulang'}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editingId === row.id) { setEditingId(null); return; }
+                        setEditingId(row.id);
+                        setEditText(JSON.stringify(row.payload ?? { transaction: {}, items: [] }, null, 2));
+                      }}
+                      className="rounded-[8px] border border-[#cbd2dc] px-3 py-2 text-[12px] font-medium text-[#5a6675] hover:border-[#0f6d5f] cursor-pointer"
+                    >
+                      {editingId === row.id ? 'Batal ubah' : 'Ubah payload'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={replaying === row.id}
+                      onClick={() => void handleReplay(row.id)}
+                      className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#0f6d5f] px-3 py-2 text-[12px] font-medium text-white hover:bg-[#0a5a4e] disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      {replaying === row.id ? 'Memproses…' : 'Proses ulang'}
+                    </button>
+                  </div>
                 </div>
+                {editingId === row.id && (
+                  <div className="grid gap-2">
+                    <textarea
+                      value={editText}
+                      onChange={(e) => setEditText(e.target.value)}
+                      aria-label="Payload transaksi gagal"
+                      className="min-h-[160px] w-full rounded-[8px] border border-[#cbd2dc] p-2 font-mono text-[11px] focus:outline-none focus:border-[#0f6d5f]"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingEdit}
+                      onClick={() => void handleSavePayload(row.id)}
+                      className="justify-self-start rounded-[8px] bg-[#0f6d5f] px-3 py-2 text-[12px] font-medium text-white hover:bg-[#0a5a4e] disabled:opacity-50 cursor-pointer"
+                    >
+                      {savingEdit ? 'Menyimpan…' : 'Simpan payload'}
+                    </button>
+                  </div>
+                )}
                 <p className="m-0 flex items-start gap-1.5 rounded-[8px] bg-[#fbe8e5] px-3 py-2 text-[12px] text-[#a52b22]">
                   <AlertTriangle className="h-3.5 w-3.5 flex-none mt-0.5" />
                   <span>{row.error}</span>
@@ -158,11 +242,24 @@ export default function SinkronisasiPage() {
                     {new Date(tx.transactionDate).toLocaleString('id-ID')} · {tx.paymentMethod}
                   </p>
                 </div>
-                <div className="text-right tabular-nums">
-                  <p className="m-0 font-semibold">{formatIDR(tx.totalAmount)}</p>
-                  {tx.discountAmount > 0 && (
-                    <p className="m-0 text-[12px] text-[#5a6675]">Diskon {formatIDR(tx.discountAmount)}</p>
-                  )}
+                <div className="flex items-center gap-3 text-right tabular-nums">
+                  <div>
+                    <p className="m-0 font-semibold">{formatIDR(tx.totalAmount)}</p>
+                    {tx.discountAmount > 0 && (
+                      <p className="m-0 text-[12px] text-[#5a6675]">Diskon {formatIDR(tx.discountAmount)}</p>
+                    )}
+                    {Number(tx.manualDiscountAmount ?? 0) > 0 && (
+                      <p className="m-0 text-[12px] text-[#5a6675]">Manual {formatIDR(Number(tx.manualDiscountAmount))}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={resolvingAnomaly === tx.id}
+                    onClick={() => void handleResolveAnomaly(tx.id)}
+                    className="rounded-[8px] border border-[#cbd2dc] px-3 py-1.5 text-[12px] font-medium text-[#5a6675] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
+                  >
+                    {resolvingAnomaly === tx.id ? 'Menyimpan…' : 'Tandai ditinjau'}
+                  </button>
                 </div>
               </li>
             ))}

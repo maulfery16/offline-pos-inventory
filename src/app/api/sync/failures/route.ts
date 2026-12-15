@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
         take: 100,
       }),
       prisma.transaction.findMany({
-        where: { tenantId, hasPriceAnomaly: true },
+        where: { tenantId, hasPriceAnomaly: true, priceAnomalyResolvedAt: null },
         orderBy: { createdAt: 'desc' },
         take: 50,
         select: {
@@ -32,6 +32,8 @@ export async function GET(request: NextRequest) {
           transactionDate: true,
           totalAmount: true,
           discountAmount: true,
+          manualDiscountAmount: true,
+          roundingAmount: true,
           paymentMethod: true,
         },
       }),
@@ -44,6 +46,8 @@ export async function GET(request: NextRequest) {
         transactionDate: tx.transactionDate,
         totalAmount: Number(tx.totalAmount),
         discountAmount: Number(tx.discountAmount),
+        manualDiscountAmount: Number(tx.manualDiscountAmount),
+        roundingAmount: Number(tx.roundingAmount),
         paymentMethod: tx.paymentMethod,
       })),
       data: failures.map((failure) => {
@@ -62,6 +66,7 @@ export async function GET(request: NextRequest) {
           error: failure.error,
           createdAt: failure.createdAt,
           deviceId: failure.deviceId,
+          payload: failure.payload,
           paymentMethod: payload?.transaction?.payment_method ?? 'tunai',
           itemCount: items.length,
           totalAmount,

@@ -756,14 +756,26 @@ model Transaction {
   branchId        String            @db.Uuid
   /// Device (till) that created the sale. Null for rows synced before this column existed.
   deviceId        String?           @db.Uuid
-  receiptNumber   String            @db.VarChar(100)
-  totalAmount     Decimal           @db.Decimal(12, 2)
-  discountAmount  Decimal           @default(0) @db.Decimal(12, 2)
-  paymentMethod   String            @db.VarChar(50)
-  cashierId       String?           @db.Uuid
-  customerId      String?           @db.Uuid
-  hasPriceAnomaly Boolean           @default(false)
-  cashierPinUsed  String?           @db.VarChar(10)
+  receiptNumber          String            @db.VarChar(100)
+  totalAmount            Decimal           @db.Decimal(12, 2)
+  discountAmount         Decimal           @default(0) @db.Decimal(12, 2)
+  manualDiscountAmount   Decimal           @default(0) @db.Decimal(12, 2)
+  discountApprovedBy     String?           @db.Uuid
+  roundingAmount         Decimal           @default(0) @db.Decimal(12, 2)
+  paymentMethod          String            @db.VarChar(50)
+  paymentReference       String?           @db.VarChar(100)
+  cashierId              String?           @db.Uuid
+  customerId             String?           @db.Uuid
+  hasPriceAnomaly        Boolean           @default(false)
+  priceAnomalyResolvedAt DateTime?
+  priceAnomalyResolvedBy String?           @db.VarChar(255)
+  priceAnomalyNote       String?           @db.Text
+  /// posted | void
+  status                 String            @default("posted") @db.VarChar(20)
+  voidedAt               DateTime?
+  voidedBy               String?           @db.VarChar(255)
+  voidReason             String?           @db.Text
+  cashierPinUsed         String?           @db.VarChar(10)
   transactionDate DateTime          @default(now())
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
@@ -834,6 +846,23 @@ model SyncFailure {
   @@map("sync_failures")
 }
 
+// Cash drawer entries (opening float, cash in/out) for the open shift of a till.
+model CashDrawerEntry {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @db.Uuid
+  branchId  String   @db.Uuid
+  deviceId  String   @db.Uuid
+  userId    String?  @db.Uuid
+  userName  String?  @db.VarChar(255)
+  /// opening | in | out
+  type      String   @db.VarChar(20)
+  amount    Decimal  @db.Decimal(12, 2)
+  note      String?  @db.Text
+  createdAt DateTime @default(now())
+  @@index([tenantId, branchId, deviceId, createdAt])
+  @@map("cash_drawer_entries")
+}
+
 model ShiftReport {
   id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId         String   @db.Uuid
@@ -842,8 +871,14 @@ model ShiftReport {
   expectedCash     Decimal  @db.Decimal(12, 2)
   physicalCash     Decimal  @db.Decimal(12, 2)
   variance         Decimal  @db.Decimal(12, 2)
+  openingCash      Decimal  @default(0) @db.Decimal(12, 2)
+  cashIn           Decimal  @default(0) @db.Decimal(12, 2)
+  cashOut          Decimal  @default(0) @db.Decimal(12, 2)
   status           String   @db.VarChar(20) // 'ok' or 'review'
   note             String?  @db.Text
+  resolvedAt       DateTime?
+  resolvedBy       String?  @db.VarChar(255)
+  resolutionNote   String?  @db.Text
   closedByDeviceId String   @db.Uuid
   transactionCount Int      @default(0)
   totalRevenue     Decimal  @db.Decimal(12, 2)
