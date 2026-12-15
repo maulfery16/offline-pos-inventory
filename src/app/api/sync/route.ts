@@ -6,6 +6,7 @@ import { countUnitReferences } from '@/features/units/lib/unitReferences';
 import {
   applyTransaction,
   isTransientSyncError,
+  type PriceAnomaly,
   type WDBTransactionRecord,
   type WDBTransactionItemRecord,
 } from '@/features/sync/processTransaction';
@@ -14,7 +15,6 @@ import {
 // the read but it commits after it. Re-read a short window so the write is
 // visible on the next pull. Prisma interactive transactions time out at 5s.
 const SYNC_OVERLAP_MS = 60_000;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 import { requireActiveDevice } from '@/core/auth/requireRole';
 // ---------------------------------------------------------------------------
 // GET /api/sync?lastPulledAt={timestamp}
@@ -46,21 +46,112 @@ export async function GET(request: NextRequest) {
     const conversionsWatermark = newTables.has('unit_conversions') ? new Date(0) : lastPulledAt;
     const priceTiersSince = newTables.has('price_tiers') ? new Date(0) : pullSince;
     const priceTiersWatermark = newTables.has('price_tiers') ? new Date(0) : lastPulledAt;
+
+    // Pull independent tables in parallel to keep initial/changed sync fast.
+    const [
+      products,
+      batches,
+      units,
+      categories,
+      brands,
+      customerGroups,
+      unitConversions,
+      priceTiers,
+      customers,
+    ] = await Promise.all([
+      prisma.product.findMany({
+        where: {
+          tenantId,
+          ...(refillTables.has('products')
+            ? {}
+            : {
+                OR: [
+                  { createdAt: { gt: pullSince } },
+                  { updatedAt: { gt: pullSince } },
+                ],
+              }),
+        },
+      }),
+      prisma.inventoryBatch.findMany({
+        where: {
+          tenantId,
+          branchId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+      prisma.unit.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+      prisma.category.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+      prisma.brand.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+      prisma.customerGroup.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+            { deletedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+      prisma.unitConversion.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: conversionsSince } },
+            { updatedAt: { gt: conversionsSince } },
+            { deletedAt: { gt: conversionsSince } },
+          ],
+        },
+      }),
+      prisma.priceTier.findMany({
+        where: {
+          product: { tenantId },
+          OR: [
+            { createdAt: { gt: priceTiersSince } },
+            { updatedAt: { gt: priceTiersSince } },
+            { deletedAt: { gt: priceTiersSince } },
+          ],
+        },
+      }),
+      prisma.customer.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+            { deletedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+    ]);
     // Pull products for this tenant. A refill (new local columns) must send
     // every product, not only rows touched since the last pull.
-    const products = await prisma.product.findMany({
-      where: {
-        tenantId,
-        ...(refillTables.has('products')
-          ? {}
-          : {
-              OR: [
-                { createdAt: { gt: pullSince } },
-                { updatedAt: { gt: pullSince } },
-              ],
-            }),
-      },
-    });
     const createdProducts = products.filter(
       (p) => !p.deletedAt && p.createdAt > lastPulledAt
     );
@@ -77,16 +168,6 @@ export async function GET(request: NextRequest) {
       .filter((p) => p.deletedAt !== null)
       .map((p) => p.id);
     // Pull inventory batches for this tenant+branch
-    const batches = await prisma.inventoryBatch.findMany({
-      where: {
-        tenantId,
-        branchId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdBatches = batches.filter(
       (b) => !b.deletedAt && b.createdAt > lastPulledAt
     );
@@ -97,15 +178,6 @@ export async function GET(request: NextRequest) {
       .filter((b) => b.deletedAt !== null)
       .map((b) => b.id);
     // Pull units for this tenant (not branch-specific)
-    const units = await prisma.unit.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdUnits = units.filter(
       (u) => !u.deletedAt && u.createdAt > lastPulledAt
     );
@@ -117,15 +189,6 @@ export async function GET(request: NextRequest) {
       .map((u) => u.id);
 
     // Pull categories for this tenant
-    const categories = await prisma.category.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdCategories = categories.filter(
       (c) => !c.deletedAt && c.createdAt > lastPulledAt
     );
@@ -137,15 +200,6 @@ export async function GET(request: NextRequest) {
       .map((c) => c.id);
 
     // Pull brands for this tenant
-    const brands = await prisma.brand.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdBrands = brands.filter(
       (b) => !b.deletedAt && b.createdAt > lastPulledAt
     );
@@ -157,16 +211,6 @@ export async function GET(request: NextRequest) {
       .map((b) => b.id);
 
     // Pull customer groups for this tenant
-    const customerGroups = await prisma.customerGroup.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-          { deletedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdCustomerGroups = customerGroups.filter(
       (g) => !g.deletedAt && g.createdAt > lastPulledAt
     );
@@ -178,16 +222,6 @@ export async function GET(request: NextRequest) {
       .map((g) => g.id);
 
     // Pull unit conversions (soft delete → tombstone) untuk harga satuan di kasir
-    const unitConversions = await prisma.unitConversion.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: conversionsSince } },
-          { updatedAt: { gt: conversionsSince } },
-          { deletedAt: { gt: conversionsSince } },
-        ],
-      },
-    });
     const createdUnitConversions = unitConversions.filter(
       (c) => !c.deletedAt && c.createdAt > conversionsWatermark,
     );
@@ -202,16 +236,6 @@ export async function GET(request: NextRequest) {
       .map((c) => c.id);
 
     // Pull price tiers (soft delete → tombstone)
-    const priceTiers = await prisma.priceTier.findMany({
-      where: {
-        product: { tenantId },
-        OR: [
-          { createdAt: { gt: priceTiersSince } },
-          { updatedAt: { gt: priceTiersSince } },
-          { deletedAt: { gt: priceTiersSince } },
-        ],
-      },
-    });
     const createdPriceTiers = priceTiers.filter(
       (t) => !t.deletedAt && t.createdAt > priceTiersWatermark,
     );
@@ -318,16 +342,6 @@ export async function GET(request: NextRequest) {
 
     /** Feature: master-pelanggan, Task 6.1 */
     // Pull customers for this tenant (Feature: master-pelanggan, Task 6.1)
-    const customers = await prisma.customer.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-          { deletedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdCustomers = customers.filter(
       (c) => !c.deletedAt && c.createdAt > lastPulledAt
     );
@@ -460,6 +474,7 @@ export async function POST(request: NextRequest) {
     let processedCount = 0;
     let failedCount = 0;
     const anomalies: { transactionId: string; productId: string; shortfall: number }[] = [];
+    const priceAnomalies: PriceAnomaly[] = [];
 
     const itemsByTransaction = new Map<string, WDBTransactionItemRecord[]>();
     for (const item of rawItems) {
@@ -478,6 +493,7 @@ export async function POST(request: NextRequest) {
           deviceId,
         });
         anomalies.push(...result.anomalies);
+        priceAnomalies.push(...result.priceAnomalies);
         processedCount++;
       } catch (error) {
         if (isTransientSyncError(error)) throw error;
@@ -606,7 +622,7 @@ export async function POST(request: NextRequest) {
         );
       }
     }
-    return NextResponse.json({ processedCount, failedCount, anomalies });
+    return NextResponse.json({ processedCount, failedCount, anomalies, priceAnomalies });
   } catch (error) {
     console.error('[POST /api/sync]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

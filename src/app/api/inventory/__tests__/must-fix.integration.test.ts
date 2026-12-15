@@ -450,6 +450,149 @@ describe.skipIf(!run)('production must-fix integration', () => {
     expect(ownerRes.status).toBe(403);
   });
 
+  it('applies customer discount, stores attribution, and flags price anomalies', async () => {
+    const suffix = Date.now().toString(36).toUpperCase();
+    const group = await prisma.customerGroup.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: `MD${suffix.slice(-6)}`,
+        name: `Discount Group ${suffix}`,
+        discount: 10,
+        priceLevel: 1,
+      },
+    });
+    const customer = await prisma.customer.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: `MC${suffix.slice(-6)}`,
+        name: `Discount Customer ${suffix}`,
+        phone: '081234567890',
+        customerGroupId: group.id,
+        discountType: 'PER_FAKTUR',
+      },
+    });
+    created.push(
+      () => prisma.customerGroup.delete({ where: { id: group.id } }),
+      () => prisma.customer.delete({ where: { id: customer.id } }),
+    );
+
+    const txId = randomUUID();
+    const push = (sellingPrice: number, discountAmount: number) =>
+      syncPost(
+        new NextRequest('http://localhost/api/sync', {
+          method: 'POST',
+          headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+          body: JSON.stringify({
+            changes: {
+              transactions: {
+                created: [
+                  {
+                    id: txId,
+                    branch_id: 'local',
+                    cashier_id: fx.adminId,
+                    customer_id: customer.id,
+                    payment_method: 'tunai',
+                    total_amount: sellingPrice * 2 - discountAmount,
+                    discount_amount: discountAmount,
+                    created_at: Date.now(),
+                  },
+                ],
+              },
+              transaction_items: {
+                created: [
+                  {
+                    id: randomUUID(),
+                    transaction_id: txId,
+                    product_id: fx.productId,
+                    product_name: 'Must Fix Product',
+                    quantity: 2,
+                    selling_price: sellingPrice,
+                  },
+                ],
+              },
+            },
+          }),
+        }),
+      ).then((r) => r.json());
+
+    const ok = await push(1000, 200);
+    expect(ok.failedCount).toBe(0);
+    expect(ok.priceAnomalies).toHaveLength(0);
+    const saved = await prisma.transaction.findUnique({
+      where: { id: txId },
+      include: { items: true },
+    });
+    expect(Number(saved?.totalAmount)).toBe(1800);
+    expect(Number(saved?.discountAmount)).toBe(200);
+    expect(saved?.customerId).toBe(customer.id);
+    expect(saved?.cashierId).toBe(fx.adminId);
+    expect(saved?.hasPriceAnomaly).toBe(false);
+    expect(Number(saved?.items[0].discountAmount)).toBe(200);
+
+    const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const profitRes = await profitGet(
+      new NextRequest(`http://localhost/api/reports/profit?from=${todayWib}&to=${todayWib}`, {
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+      }),
+    );
+    const profitJson = await profitRes.json();
+    expect(
+      profitJson.cashierBreakdown.some(
+        (row: { cashierId: string | null; totalRevenue: number }) =>
+          row.cashierId === fx.adminId && row.totalRevenue >= 1800,
+      ),
+    ).toBe(true);
+    expect(
+      profitJson.customerBreakdown.some(
+        (row: { customerId: string | null; totalRevenue: number }) =>
+          row.customerId === customer.id && row.totalRevenue >= 1800,
+      ),
+    ).toBe(true);
+
+    const anomalyTxId = randomUUID();
+    const anomalyRes = await syncPost(
+      new NextRequest('http://localhost/api/sync', {
+        method: 'POST',
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+        body: JSON.stringify({
+          changes: {
+            transactions: {
+              created: [
+                {
+                  id: anomalyTxId,
+                  branch_id: 'local',
+                  payment_method: 'tunai',
+                  total_amount: 2,
+                  discount_amount: 999,
+                  created_at: Date.now(),
+                },
+              ],
+            },
+            transaction_items: {
+              created: [
+                {
+                  id: randomUUID(),
+                  transaction_id: anomalyTxId,
+                  product_id: fx.productId,
+                  quantity: 2,
+                  selling_price: 1,
+                },
+              ],
+            },
+          },
+        }),
+      }),
+    ).then((r) => r.json());
+    expect(anomalyRes.priceAnomalies.length).toBeGreaterThanOrEqual(2);
+    const flagged = await prisma.transaction.findUnique({ where: { id: anomalyTxId } });
+    expect(flagged?.hasPriceAnomaly).toBe(true);
+
+    created.push(async () => {
+      await prisma.transactionItem.deleteMany({ where: { transactionId: { in: [txId, anomalyTxId] } } });
+      await prisma.transaction.deleteMany({ where: { id: { in: [txId, anomalyTxId] } } });
+    });
+  });
+
   it('owner can choose another branch at login; admin cannot', async () => {
     const makeLogin = (email: string, password: string, branchId: string, deviceId: string, branch: string) =>
       loginPost(

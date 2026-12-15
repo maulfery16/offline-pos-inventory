@@ -1,9 +1,9 @@
 interface ShiftPrisma {
   shiftReport: {
-    findFirst: (args: any) => Promise<{ closedAt: Date } | null>;
+    findFirst: (_args: any) => Promise<{ closedAt: Date } | null>;
   };
   transaction: {
-    findMany: (args: any) => Promise<Array<{ paymentMethod: string; totalAmount: unknown }>>;
+    findMany: (_args: any) => Promise<Array<{ paymentMethod: string; totalAmount: unknown }>>;
   };
 }
 

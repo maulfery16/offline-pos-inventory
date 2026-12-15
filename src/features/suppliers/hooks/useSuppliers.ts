@@ -70,11 +70,11 @@ export function useSuppliers({
     } finally {
       setIsLoading(false);
     }
-  }, [debouncedQ, page, pageSize, sort, order, tick]);
+  }, [debouncedQ, page, pageSize, sort, order]);
 
   useEffect(() => {
     void fetchSuppliers();
-  }, [fetchSuppliers]);
+  }, [fetchSuppliers, tick]);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
 

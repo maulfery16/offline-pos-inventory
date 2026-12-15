@@ -41,7 +41,7 @@ interface QuickAddConfig {
   secondaryLabel?: string;
   secondaryPlaceholder?: string;
   secondaryMaxLength?: number;
-  success: (value: string) => string;
+  success: (_value: string) => string;
 }
 
 const CONFIG: Record<OptionKind, QuickAddConfig> = {
@@ -99,7 +99,7 @@ const CONFIG: Record<OptionKind, QuickAddConfig> = {
 
 interface QuickAddOptionProps {
   kind: OptionKind;
-  onCreated: (option: CreatedOption) => void;
+  onCreated: (_option: CreatedOption) => void;
 }
 
 /** Tombol + dialog tambah cepat master data dari form produk. */

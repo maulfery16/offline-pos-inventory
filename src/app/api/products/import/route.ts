@@ -114,6 +114,21 @@ export async function POST(request: NextRequest) {
     const importBarcodes = new Set<string>();
 
     await prisma.$transaction(async (tx) => {
+      const categoryCache = new Map<string, string>();
+      const brandCache = new Map<string, string>();
+      const unitCache = new Map<string, string>();
+      const ensureUnit = async (codeRaw: string, nameRaw: string) => {
+        const code = codeRaw.toUpperCase();
+        const cached = unitCache.get(code);
+        if (cached) return cached;
+        const unit = await tx.unit.upsert({
+          where: { tenantId_code: { tenantId, code } },
+          update: {},
+          create: { tenantId, code, name: nameRaw || code },
+        });
+        unitCache.set(code, unit.id);
+        return unit.id;
+      };
       for (const [kodeItem, groupRows] of Array.from(groups.entries())) {
         // Find base row (Konversi = 1)
         const baseRows = groupRows.filter((r: { row: Record<string, unknown>; rowNum: number }) => {
@@ -200,34 +215,39 @@ export async function POST(request: NextRequest) {
         // Auto-create Category
         let categoryId: string | null = null;
         if (jenis) {
-          const category = await tx.category.upsert({
-            where: { tenantId_name: { tenantId, name: jenis } },
-            update: {},
-            create: { tenantId, name: jenis },
-          });
-          categoryId = category.id;
+          let id = categoryCache.get(jenis);
+          if (!id) {
+            const category = await tx.category.upsert({
+              where: { tenantId_name: { tenantId, name: jenis } },
+              update: {},
+              create: { tenantId, name: jenis },
+            });
+            id = category.id;
+            categoryCache.set(jenis, id);
+          }
+          categoryId = id;
         }
 
         // Auto-create Brand
         let brandId: string | null = null;
         if (merek) {
-          const brand = await tx.brand.upsert({
-            where: { tenantId_name: { tenantId, name: merek } },
-            update: {},
-            create: { tenantId, name: merek },
-          });
-          brandId = brand.id;
+          let id = brandCache.get(merek);
+          if (!id) {
+            const brand = await tx.brand.upsert({
+              where: { tenantId_name: { tenantId, name: merek } },
+              update: {},
+              create: { tenantId, name: merek },
+            });
+            id = brand.id;
+            brandCache.set(merek, id);
+          }
+          brandId = id;
         }
 
         // Auto-create Unit for base satuan
         let baseUnitId: string | null = null;
         if (satuanBase) {
-          const unit = await tx.unit.upsert({
-            where: { tenantId_code: { tenantId, code: satuanBase.toUpperCase() } },
-            update: {},
-            create: { tenantId, code: satuanBase.toUpperCase(), name: satuanBase },
-          });
-          baseUnitId = unit.id;
+          baseUnitId = await ensureUnit(satuanBase, satuanBase);
         }
 
         // Kalau ada harga satuan konversi, produk memakai skema BY_UNIT agar harga itu terpakai di kasir
@@ -347,18 +367,14 @@ export async function POST(request: NextRequest) {
             importBarcodes.add(barcodeKonv);
           }
 
-          // Auto-create conversion unit
-          const convUnit = await tx.unit.upsert({
-            where: { tenantId_code: { tenantId, code: satuanKonv.toUpperCase() } },
-            update: {},
-            create: { tenantId, code: satuanKonv.toUpperCase(), name: satuanKonv },
-          });
+          // Auto-create conversion unit (cached across rows)
+          const convUnitId = await ensureUnit(satuanKonv, satuanKonv);
 
           await tx.unitConversion.create({
             data: {
               tenantId,
               productId,
-              unitId: convUnit.id,
+              unitId: convUnitId,
               conversionFactor: konversi,
               barcode: barcodeKonv,
               unitCost: hargaPokokKonv,
@@ -370,7 +386,7 @@ export async function POST(request: NextRequest) {
             await tx.priceTier.create({
               data: {
                 productId,
-                unitId: convUnit.id,
+                unitId: convUnitId,
                 priceScheme: 'BY_UNIT',
                 price: hargaJualKonv,
               },

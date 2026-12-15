@@ -10,19 +10,21 @@ export interface CheckoutItem {
 export interface CheckoutInput {
   txRef: string;
   cashierId: string;
+  customerId?: string | null;
   paymentMethod: string;
   totalAmount: number;
+  discountAmount?: number;
   cashReceived: number;
   items: CheckoutItem[];
 }
 
 interface LocalCollection {
-  create: (fn: (record: any) => void) => Promise<unknown>;
+  create: (_fn: (_record: any) => void) => Promise<unknown>;
 }
 
 interface LocalDatabase {
-  write: (fn: () => Promise<void>) => Promise<void>;
-  collections: { get: (name: string) => LocalCollection };
+  write: (_fn: () => Promise<void>) => Promise<void>;
+  collections: { get: (_name: string) => LocalCollection };
 }
 
 /**
@@ -39,6 +41,8 @@ export async function persistSale(db: LocalDatabase, input: CheckoutInput): Prom
       tx.cashierId = input.cashierId;
       tx.paymentMethod = input.paymentMethod;
       tx.totalAmount = input.totalAmount;
+      tx.discountAmount = input.discountAmount ?? 0;
+      tx.customerId = input.customerId ?? null;
       tx.cashReceived = input.cashReceived;
       tx.status = 'pending_sync';
     });

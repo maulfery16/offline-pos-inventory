@@ -11,6 +11,7 @@ import { useDatabase, useProducts, useInventoryBatches, usePosMasterData } from 
 import { useCartStore, cartKey, type CartItem } from '@/features/pos/store';
 import { resolveSellingPrice } from '@/features/pos/priceResolver';
 import { persistSale } from '@/features/pos/checkout';
+import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 import { useSyncContext } from '@/core/sync/SyncContext';
 import { v4 as uuidv4 } from 'uuid';
 import { Q } from '@nozbe/watermelondb';
@@ -61,7 +62,6 @@ interface CartSnapshot {
 
 
 
-const discount = 0;
 
 export default function KasirPage() {
   useRequireAuth(['kasir']);
@@ -243,14 +243,27 @@ export default function KasirPage() {
   const storeClearCart = useCartStore(state => state.clearCart);
   const storeSubtotal = useCartStore(state => state.subtotal);
   const storeHeldTransactions = useCartStore(state => state.heldTransactions);
+  const hydrateHeld = useCartStore(state => state.hydrateHeld);
   const cart = cartItems; // alias for existing UI code
+
+  // Restore held carts saved before a reload/crash.
+  useEffect(() => {
+    hydrateHeld();
+  }, [hydrateHeld]);
 
   // P1-A: Auto-focus on mount
   useEffect(() => {
     scanInputRef.current?.focus();
   }, []);
 
-  const total = storeSubtotal();
+  const subtotal = storeSubtotal();
+  const discountPercent = selectedCustomer && selectedGroup ? Number(selectedGroup.discount) : 0;
+  const discountResult =
+    discountPercent > 0
+      ? calculateDiscount(subtotal, discountPercent)
+      : { discountedSubtotal: subtotal, discountAmount: 0 };
+  const discount = discountResult.discountAmount;
+  const total = discountResult.discountedSubtotal;
   const change = Math.max(0, cashReceived - total);
 
   const addToCart = useCallback((product: Product, unitId?: string) => {
@@ -446,8 +459,10 @@ export default function KasirPage() {
       await persistSale(db as any, {
         txRef,
         cashierId: sessionInfo?.userId ?? 'local',
+        customerId: selectedCustomer?.id ?? null,
         paymentMethod: paymentMethod.toLowerCase(),
         totalAmount: total,
+        discountAmount: discount,
         cashReceived: actualCash,
         items: cartItems,
       });
@@ -477,7 +492,8 @@ export default function KasirPage() {
         unitCode: i.unitCode,
         sellingPrice: i.sellingPrice,
       })),
-      subtotal: total,
+      subtotal,
+      discount,
       paymentMethod: paymentMethod,
       cashReceived: paymentMethod === 'Tunai' ? cashReceived : total,
       change: paymentMethod === 'Tunai' ? change : 0,
@@ -496,7 +512,7 @@ export default function KasirPage() {
     storeClearCart();
     setCustomerId('');
     setCashReceived(0);
-  }, [cartItems, paymentMethod, cashReceived, total, change, isOnline, db, triggerSync, storeClearCart]);
+  }, [cartItems, paymentMethod, cashReceived, subtotal, discount, total, change, isOnline, db, triggerSync, storeClearCart, selectedCustomer?.id, sessionInfo?.userId, storeName, branchName, printReceipt]);
 
   const handleCloseShift = async () => {
     const cash = Number(shiftCash);
@@ -910,12 +926,12 @@ export default function KasirPage() {
           <dl className="grid gap-2 p-4 lg:p-5 border-t border-[#e2e6ec]">
             <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
               <dt>Subtotal</dt>
-              <dd className="tabular-nums">{formatIDR(total)}</dd>
+              <dd className="tabular-nums">{formatIDR(subtotal)}</dd>
             </div>
             {/* P2-D: hide discount row when zero */}
             {discount > 0 && (
               <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
-                <dt>Diskon member</dt>
+                <dt>Diskon member{discountPercent > 0 ? ` (${discountPercent}%)` : ''}</dt>
                 <dd className="tabular-nums">−{formatIDR(discount)}</dd>
               </div>
             )}

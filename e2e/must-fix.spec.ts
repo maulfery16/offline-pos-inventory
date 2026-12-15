@@ -38,6 +38,14 @@ test('kasir sale syncs, shift closes, and offline reload/login still work', asyn
   const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
   await expect(product).toBeVisible({ timeout: 25_000 });
   await product.click();
+
+  // Held cart survives a reload (persisted in localStorage).
+  await page.getByRole('button', { name: 'Tahan' }).click();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: /Transaksi ditahan/i })).toBeVisible();
+  await page.getByRole('button', { name: 'Kembalikan' }).click();
+  await expect(page.getByText(/Keranjang ·/)).toContainText('1');
+
   await page.getByRole('button', { name: 'Uang pas' }).click();
 
   const syncResponse = page.waitForResponse(
@@ -102,6 +110,71 @@ test('admin login uses selected branch and reports/shift page loads', async ({ b
   await page.goto('/pengaturan/sinkronisasi');
   await expect(page.getByRole('heading', { name: 'Transaksi gagal sinkron' })).toBeVisible();
   await expect(page.getByText('Tidak ada transaksi yang gagal sinkron.')).toBeVisible();
+
+  await context.close();
+});
+
+test('customer group discount and cashier attribution show up in POS and sync', async ({ browser }) => {
+  const stamp = Date.now();
+  const groupCode = `E2E${stamp.toString(36).toUpperCase().slice(-8)}`;
+
+  // Admin creates a discount group and a member customer through the app APIs.
+  const adminContext = await browser.newContext();
+  const adminPage = await adminContext.newPage();
+  await registerDevice(adminPage, `E2E Discount Admin ${stamp}`);
+  await adminPage.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
+  await adminPage.getByLabel('Email kerja').fill('siti@rbbl.id');
+  await adminPage.locator('#password').fill('admin123');
+  await adminPage.getByRole('button', { name: 'Masuk ke dasbor' }).click();
+  await expect(adminPage).toHaveURL(/\/inventaris$/);
+
+  const groupRes = await adminPage.request.post('/api/customer-groups', {
+    data: { code: groupCode, name: `Grup ${groupCode}`, discount: 10, priceLevel: 1 },
+  });
+  expect(groupRes.status()).toBe(201);
+  const group = await groupRes.json();
+  const customerRes = await adminPage.request.post('/api/customers', {
+    data: {
+      name: 'Pelanggan Diskon Uji',
+      phone: '081234567890',
+      customerGroupId: group.id,
+      discountType: 'PER_FAKTUR',
+    },
+  });
+  const customerBody = await customerRes.json();
+  expect(customerRes.status(), JSON.stringify(customerBody)).toBe(201);
+  await adminContext.close();
+
+  // New till pulls master data and selects that customer at the counter.
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await registerDevice(page, `E2E Discount Kasir ${stamp}`);
+  await page.locator('#kasir').click();
+  await page.getByRole('option', { name: 'Budi Santoso' }).click();
+  await enterPinAndSubmit(page, '1234');
+  await expect(page).toHaveURL(/\/kasir$/);
+
+  const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
+  await expect(product).toBeVisible({ timeout: 25_000 });
+  await page.locator('#pos-customer').click();
+  await page.getByRole('option', { name: 'Pelanggan Diskon Uji' }).first().click();
+  await product.click();
+
+  const totals = page.locator('dl');
+  await expect(totals).toContainText(/Rp\s*3\.500/);
+  await expect(totals).toContainText('Diskon member (10%)');
+  await expect(totals).toContainText(/Rp\s*3\.150/);
+
+  await page.getByRole('button', { name: 'Uang pas' }).click();
+  const syncResponse = page.waitForResponse(
+    (res) => res.url().includes('/api/sync') && res.request().method() === 'POST',
+    { timeout: 20_000 },
+  );
+  await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
+  await expect(page.getByRole('heading', { name: 'Transaksi selesai' })).toBeVisible();
+  const syncJson = await (await syncResponse).json();
+  expect(syncJson.processedCount).toBeGreaterThanOrEqual(1);
+  expect(syncJson.priceAnomalies).toEqual([]);
 
   await context.close();
 });

@@ -23,7 +23,7 @@ interface TabDataUmumProps {
   categories: Option[];
   brands: Option[];
   /** Opsi baru ditambahkan ke state parent agar dropdown memuat data terbaru. */
-  onOptionCreated: (kind: OptionKind, option: CreatedOption) => void;
+  onOptionCreated: (_kind: OptionKind, _option: CreatedOption) => void;
 }
 
 export function TabDataUmum({

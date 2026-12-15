@@ -15,6 +15,7 @@ export interface ReceiptData {
     sellingPrice: number
   }>
   subtotal: number
+  discount?: number
   paymentMethod: string
   cashReceived: number
   change: number
@@ -91,9 +92,13 @@ export function buildReceipt(data: ReceiptData): Uint8Array {
   text('-'.repeat(32))
   lf()
 
-  // 11. Subtotal
+  // 11. Subtotal (and discount if any)
   text(`Subtotal:${formatRupiah(data.subtotal)}`)
   lf()
+  if (data.discount && data.discount > 0) {
+    text(`Diskon:-${formatRupiah(data.discount)}`)
+    lf()
+  }
 
   // 12. Payment method
   text(`Pembayaran:${data.paymentMethod}`)

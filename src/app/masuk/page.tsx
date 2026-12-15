@@ -36,11 +36,7 @@ export default function MasukPage() {
   const [selectedRole, setSelectedRole] = useState<Role>('kasir');
   const [pin, setPin] = useState('');
   const [selectedKasir, setSelectedKasir] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [selectedCabang, setSelectedCabang] = useState('semua');
-  const [rememberDevice, setRememberDevice] = useState(true);
   const [isOffline, setIsOffline] = useState(false);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -70,7 +66,6 @@ export default function MasukPage() {
   });
 
   const {
-    register: registerKasir,
     handleSubmit: handleSubmitKasir,
     control: controlKasir,
     setError: setKasirError,
@@ -330,37 +325,6 @@ export default function MasukPage() {
     } else if (k === 'Enter') {
       e.preventDefault();
       formRef.current?.requestSubmit();
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSubmitting) return;
-    setError('');
-
-    if (selectedRole === 'kasir') {
-      if (!selectedKasir) { setError('Pilih kasir aktif terlebih dahulu.'); return; }
-      if (pin.length < 4) { setError('PIN harus 4–6 digit angka.'); return; }
-      setIsSubmitting(true);
-      try {
-        const res = await fetch('/api/auth/pin-verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...getDeviceAuthHeaders() },
-          body: JSON.stringify({ userId: selectedKasir, pin }),
-        });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          setError(data.error || 'PIN salah. Coba lagi.');
-          return;
-        }
-        const data = await res.json();
-        persistSession(data);
-        router.push('/kasir');
-      } catch {
-        setError('Koneksi gagal. Periksa jaringan internet.');
-      } finally {
-        setIsSubmitting(false);
-      }
     }
   };
 

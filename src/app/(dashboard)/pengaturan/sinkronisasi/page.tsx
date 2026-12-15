@@ -18,9 +18,19 @@ interface SyncFailureRow {
   itemNames: string[];
 }
 
+interface PriceAnomalyRow {
+  id: string;
+  receiptNumber: string;
+  transactionDate: string;
+  totalAmount: number;
+  discountAmount: number;
+  paymentMethod: string;
+}
+
 export default function SinkronisasiPage() {
   const auth = useAuthPayload();
   const [rows, setRows] = useState<SyncFailureRow[]>([]);
+  const [priceAnomalies, setPriceAnomalies] = useState<PriceAnomalyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [replaying, setReplaying] = useState<string | null>(null);
 
@@ -29,8 +39,12 @@ export default function SinkronisasiPage() {
     try {
       const res = await apiFetch('/api/sync/failures');
       if (!res.ok) throw new Error('Gagal memuat data');
-      const json = (await res.json()) as { data: SyncFailureRow[] };
+      const json = (await res.json()) as {
+        data: SyncFailureRow[];
+        priceAnomalies?: PriceAnomalyRow[];
+      };
       setRows(json.data ?? []);
+      setPriceAnomalies(json.priceAnomalies ?? []);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal memuat data');
     } finally {
@@ -119,6 +133,37 @@ export default function SinkronisasiPage() {
                   <AlertTriangle className="h-3.5 w-3.5 flex-none mt-0.5" />
                   <span>{row.error}</span>
                 </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="rounded-[14px] border border-[#e2e6ec] bg-white overflow-hidden">
+        <div className="border-b border-[#e2e6ec] px-5 py-4">
+          <h2 className="text-[15px] font-semibold text-[#182230]">Transaksi dengan harga tidak sesuai master</h2>
+          <p className="mt-0.5 text-[12px] text-[#5a6675]">
+            Transaksi tetap tercatat, tetapi harga atau diskon dari perangkat berbeda dari aturan harga server.
+          </p>
+        </div>
+        {priceAnomalies.length === 0 ? (
+          <div className="px-5 py-6 text-[13px] text-[#5a6675]">Tidak ada anomali harga.</div>
+        ) : (
+          <ul className="divide-y divide-[#e2e6ec] list-none m-0 p-0">
+            {priceAnomalies.map((tx) => (
+              <li key={tx.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px]">
+                <div>
+                  <p className="m-0 font-semibold text-[#182230]">{tx.receiptNumber}</p>
+                  <p className="m-0 text-[12px] text-[#5a6675]">
+                    {new Date(tx.transactionDate).toLocaleString('id-ID')} · {tx.paymentMethod}
+                  </p>
+                </div>
+                <div className="text-right tabular-nums">
+                  <p className="m-0 font-semibold">{formatIDR(tx.totalAmount)}</p>
+                  {tx.discountAmount > 0 && (
+                    <p className="m-0 text-[12px] text-[#5a6675]">Diskon {formatIDR(tx.discountAmount)}</p>
+                  )}
+                </div>
               </li>
             ))}
           </ul>

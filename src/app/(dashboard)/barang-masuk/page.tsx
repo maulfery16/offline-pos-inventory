@@ -286,7 +286,7 @@ export default function BarangMasukPage() {
           productId = (products[0] as any).id as string;
         }
       } catch (error){
-        console.log('Error while fetching products from WatermelonDB: ', error)
+        console.error('Error while fetching products from WatermelonDB:', error)
       }
     }
 
@@ -299,7 +299,7 @@ export default function BarangMasukPage() {
           productId = (json.data ?? []).find(p => p.sku === sku)?.id ?? null;
         }
       } catch (error){
-        console.log('Error while fetching products from API: ', error)
+        console.error('Error while fetching products from API:', error)
       }
     }
 

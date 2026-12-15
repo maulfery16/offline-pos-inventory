@@ -27,13 +27,15 @@ describe('persistSale', () => {
       write: async (fn: () => Promise<void>) => fn(),
       collections: {
         get: (name: string) => ({
-          create: async (fn: (record: any) => void) => {
+          create: async (fn: (_record: any) => void) => {
             const record: any = { _raw: {} };
             fn(record);
             created.push(name);
             if (name === 'transactions') {
               expect(record._raw.id).toBe('tx-1');
-              expect(record.totalAmount).toBe(1000);
+              expect(record.totalAmount).toBe(900);
+              expect(record.discountAmount).toBe(100);
+              expect(record.customerId).toBe('cust-1');
               expect(record.status).toBe('pending_sync');
             } else {
               expect(record.transactionId).toBe('tx-1');
@@ -46,8 +48,10 @@ describe('persistSale', () => {
     await persistSale(db as any, {
       txRef: 'tx-1',
       cashierId: 'u-1',
+      customerId: 'cust-1',
       paymentMethod: 'tunai',
-      totalAmount: 1000,
+      totalAmount: 900,
+      discountAmount: 100,
       cashReceived: 2000,
       items: [
         {

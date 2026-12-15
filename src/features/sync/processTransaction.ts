@@ -2,6 +2,8 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { applyFefoDeduction } from '@/features/inventory/fefoDeduction';
 import { recordMovement } from '@/features/inventory/movements';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
+import { resolveSellingPrice, type PriceTierRule } from '@/features/pos/priceResolver';
+import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -9,8 +11,10 @@ export interface WDBTransactionRecord {
   id: string;
   branch_id: string;
   cashier_id?: string;
+  customer_id?: string | null;
   payment_method: string;
   total_amount: number;
+  discount_amount?: number;
   cash_received?: number;
   status?: string;
   created_at?: number;
@@ -34,6 +38,14 @@ export interface SyncAnomaly {
   shortfall: number;
 }
 
+export interface PriceAnomaly {
+  transactionId: string;
+  productId?: string;
+  field: 'unit_price' | 'discount';
+  expected: number;
+  actual: number;
+}
+
 export interface TransactionContext {
   tenantId: string;
   branchId: string;
@@ -42,12 +54,28 @@ export interface TransactionContext {
 
 export interface TransactionResult {
   anomalies: SyncAnomaly[];
+  priceAnomalies: PriceAnomaly[];
   replayed: boolean;
+}
+
+interface ResolvedLine {
+  item: WDBTransactionItemRecord;
+  productId: string;
+  productName?: string;
+  itemType: string;
+  baseCost: number;
+  unitId: string | null;
+  unitFactor: number;
+  baseQty: number;
+  clientPrice: number;
+  itemSubtotal: number;
+  discountAmount: number;
 }
 
 /**
  * Validates and applies one offline transaction with FEFO deduction.
  * Idempotent by transaction UUID; all writes are in one Prisma transaction.
+ * Product/unit/price-tier lookups are batched instead of one query per line.
  */
 export async function applyTransaction(
   prisma: PrismaClient,
@@ -80,14 +108,8 @@ export async function applyTransaction(
     }
   }
 
-  const computedTotal =
-    Math.round(
-      txItems.reduce(
-        (sum, item) => sum + Number(item.quantity) * Number(item.selling_price),
-        0,
-      ) * 100,
-    ) / 100;
   const txAnomalies: SyncAnomaly[] = [];
+  const priceAnomalies: PriceAnomaly[] = [];
   let replayed = false;
 
   await prisma.$transaction(async (prismaTx: Prisma.TransactionClient) => {
@@ -96,11 +118,209 @@ export async function applyTransaction(
       replayed = true;
       return;
     }
+
     const receiptNumber = `RCP-${tx.id.slice(0, 8).toUpperCase()}`;
     const createdMs = Number(tx.created_at);
     const transactionDate =
       Number.isFinite(createdMs) && createdMs > 0 ? new Date(createdMs) : new Date();
     const paymentMethod = String(tx.payment_method ?? 'tunai').toLowerCase();
+
+    const customer =
+      tx.customer_id && UUID_RE.test(tx.customer_id)
+        ? await prismaTx.customer.findFirst({
+            where: { id: tx.customer_id, tenantId, deletedAt: null },
+            select: {
+              id: true,
+              discountType: true,
+              customerGroup: { select: { id: true, discount: true } },
+            },
+          })
+        : null;
+
+    const cashier =
+      tx.cashier_id && UUID_RE.test(tx.cashier_id)
+        ? await prismaTx.user.findFirst({
+            where: { id: tx.cashier_id, tenantId },
+            select: { id: true },
+          })
+        : null;
+
+    // Preload products for every line (UUID or SKU) in a single query.
+    const lookupIds = Array.from(
+      new Set(txItems.filter((i) => UUID_RE.test(i.product_id)).map((i) => i.product_id)),
+    );
+    const lookupSkus = Array.from(
+      new Set(txItems.filter((i) => !UUID_RE.test(i.product_id)).map((i) => i.product_id)),
+    );
+    const products = await prismaTx.product.findMany({
+      where: {
+        tenantId,
+        deletedAt: null,
+        OR: [
+          ...(lookupIds.length ? [{ id: { in: lookupIds } }] : []),
+          ...(lookupSkus.length ? [{ sku: { in: lookupSkus } }] : []),
+        ],
+      },
+      select: {
+        id: true,
+        sku: true,
+        name: true,
+        itemType: true,
+        baseUnitId: true,
+        baseCost: true,
+        defaultPrice: true,
+        basePrice: true,
+        priceScheme: true,
+      },
+    });
+    const productById = new Map(products.map((p) => [p.id, p]));
+    const productBySku = new Map(products.map((p) => [p.sku, p]));
+
+    const resolvedProductIds = Array.from(
+      new Set(
+        txItems
+          .map((item) => {
+            const product = UUID_RE.test(item.product_id)
+              ? productById.get(item.product_id)
+              : productBySku.get(item.product_id);
+            return product?.id;
+          })
+          .filter((v): v is string => !!v),
+      ),
+    );
+
+    const [conversionRows, tierRows] = await Promise.all([
+      prismaTx.unitConversion.findMany({
+        where: { tenantId, productId: { in: resolvedProductIds }, deletedAt: null },
+        select: { productId: true, unitId: true, conversionFactor: true },
+      }),
+      prismaTx.priceTier.findMany({
+        where: { productId: { in: resolvedProductIds }, deletedAt: null },
+        select: {
+          productId: true,
+          unitId: true,
+          priceScheme: true,
+          qtyFrom: true,
+          qtyTo: true,
+          customerGroupId: true,
+          price: true,
+        },
+      }),
+    ]);
+    const conversionByKey = new Map(
+      conversionRows.map((c) => [`${c.productId}|${c.unitId}`, c.conversionFactor]),
+    );
+    const tiersByProduct = new Map<string, PriceTierRule[]>();
+    for (const tier of tierRows) {
+      const list = tiersByProduct.get(tier.productId) ?? [];
+      list.push({
+        unitId: tier.unitId,
+        priceScheme: tier.priceScheme,
+        qtyFrom: tier.qtyFrom,
+        qtyTo: tier.qtyTo,
+        customerGroupId: tier.customerGroupId,
+        price: Number(tier.price),
+      });
+      tiersByProduct.set(tier.productId, list);
+    }
+
+    const customerGroupId = customer?.customerGroup?.id ?? null;
+    let hasPriceAnomaly = false;
+
+    const lines: ResolvedLine[] = txItems.map((item) => {
+      const product = UUID_RE.test(item.product_id)
+        ? productById.get(item.product_id)
+        : productBySku.get(item.product_id);
+      if (!product) {
+        throw new Error(`Product not found: ${item.product_id}`);
+      }
+
+      let unitId: string | null = null;
+      let unitFactor = 1;
+      if (item.unit_id) {
+        if (item.unit_id === product.baseUnitId) {
+          unitId = item.unit_id;
+        } else {
+          const factor = conversionByKey.get(`${product.id}|${item.unit_id}`);
+          if (factor != null) {
+            unitId = item.unit_id;
+            unitFactor = factor;
+          } else {
+            console.warn(
+              `[POST /api/sync] unit ${item.unit_id} bukan satuan jual produk ${product.id}`,
+            );
+          }
+        }
+      }
+      const qty = Number(item.quantity);
+      const clientPrice = Number(item.selling_price);
+      const expectedPrice = resolveSellingPrice({
+        scheme: product.priceScheme ?? 'SINGLE',
+        basePrice: Number(product.basePrice ?? 0),
+        unitId: unitId ?? product.baseUnitId ?? '',
+        quantity: qty,
+        customerGroupId,
+        tiers: tiersByProduct.get(product.id) ?? [],
+      });
+      if (Math.abs(clientPrice - expectedPrice) > 0.01) {
+        hasPriceAnomaly = true;
+        priceAnomalies.push({
+          transactionId: tx.id,
+          productId: product.id,
+          field: 'unit_price',
+          expected: expectedPrice,
+          actual: clientPrice,
+        });
+      }
+      const itemSubtotal = Math.round(qty * clientPrice * 100) / 100;
+      return {
+        item,
+        productId: product.id,
+        productName: product.name,
+        itemType: product.itemType,
+        baseCost: Number(product.baseCost ?? 0),
+        unitId,
+        unitFactor,
+        baseQty: qty * unitFactor,
+        clientPrice,
+        itemSubtotal,
+        discountAmount: 0,
+      };
+    });
+
+    const subtotal = Math.round(lines.reduce((sum, line) => sum + line.itemSubtotal, 0) * 100) / 100;
+    const discountPercentRaw = Number(customer?.customerGroup?.discount ?? 0);
+    const discountPercent = Number.isFinite(discountPercentRaw)
+      ? Math.min(100, Math.max(0, discountPercentRaw))
+      : 0;
+    const expectedDiscount =
+      discountPercent > 0 ? calculateDiscount(subtotal, discountPercent).discountAmount : 0;
+    const serverTotal = Math.round((subtotal - expectedDiscount) * 100) / 100;
+    const clientDiscount = Number(tx.discount_amount ?? 0);
+    if (Number.isFinite(clientDiscount) && Math.abs(clientDiscount - expectedDiscount) > 0.01) {
+      hasPriceAnomaly = true;
+      priceAnomalies.push({
+        transactionId: tx.id,
+        field: 'discount',
+        expected: expectedDiscount,
+        actual: Number.isFinite(clientDiscount) ? clientDiscount : 0,
+      });
+    }
+
+    // Allocate the invoice discount across line items so profit reports show net revenue.
+    if (expectedDiscount > 0 && subtotal > 0) {
+      let allocated = 0;
+      lines.forEach((line, index) => {
+        if (index === lines.length - 1) {
+          line.discountAmount = Math.round((expectedDiscount - allocated) * 100) / 100;
+        } else {
+          const share =
+            Math.round(((line.itemSubtotal / subtotal) * expectedDiscount) * 100) / 100;
+          line.discountAmount = share;
+          allocated += share;
+        }
+      });
+    }
 
     await prismaTx.transaction.create({
       data: {
@@ -109,62 +329,26 @@ export async function applyTransaction(
         branchId,
         deviceId,
         receiptNumber,
-        totalAmount: computedTotal,
+        totalAmount: serverTotal,
+        discountAmount: expectedDiscount,
         paymentMethod,
+        customerId: customer?.id ?? null,
+        cashierId: cashier?.id ?? null,
+        hasPriceAnomaly,
         transactionDate,
       },
     });
 
-    for (const item of txItems) {
-      const isUuid = UUID_RE.test(item.product_id);
-      const product = await prismaTx.product.findFirst({
-        where: isUuid
-          ? { id: item.product_id, tenantId, deletedAt: null }
-          : { sku: item.product_id, tenantId, deletedAt: null },
-        select: { id: true, itemType: true, baseUnitId: true, baseCost: true },
-      });
-      if (!product) {
-        throw new Error(`Product not found: ${item.product_id}`);
-      }
-      const resolvedProductId = product.id;
-      const isStockItem =
-        product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV;
-
-      let unitId: string | null = null;
-      let unitFactor = 1;
-      if (item.unit_id) {
-        if (item.unit_id === product.baseUnitId) {
-          unitId = item.unit_id;
-        } else {
-          const conversion = await prismaTx.unitConversion.findFirst({
-            where: {
-              productId: resolvedProductId,
-              unitId: item.unit_id,
-              deletedAt: null,
-            },
-            select: { conversionFactor: true },
-          });
-          if (conversion) {
-            unitId = item.unit_id;
-            unitFactor = conversion.conversionFactor;
-          } else {
-            console.warn(
-              `[POST /api/sync] unit ${item.unit_id} bukan satuan jual produk ${resolvedProductId}`,
-            );
-          }
-        }
-      }
-      const baseQty = Number(item.quantity) * unitFactor;
-
+    for (const line of lines) {
       const txItem = await prismaTx.transactionItem.create({
         data: {
           transactionId: tx.id,
-          productId: resolvedProductId,
-          unitId,
-          unitFactor,
-          quantity: Number(item.quantity),
-          sellingPrice: Number(item.selling_price),
-          discountAmount: 0,
+          productId: line.productId,
+          unitId: line.unitId,
+          unitFactor: line.unitFactor,
+          quantity: Number(line.item.quantity),
+          sellingPrice: line.clientPrice,
+          discountAmount: line.discountAmount,
         },
       });
 
@@ -180,7 +364,7 @@ export async function applyTransaction(
         FROM inventory_batches
         WHERE "tenantId" = ${tenantId}::uuid
           AND "branchId" = ${branchId}::uuid
-          AND "productId" = ${resolvedProductId}::uuid
+          AND "productId" = ${line.productId}::uuid
           AND "deletedAt" IS NULL
           AND "isBlocked" = false
           AND (
@@ -195,8 +379,8 @@ export async function applyTransaction(
       const currentQtyById = new Map(batches.map((b) => [b.id, Number(b.currentQty)]));
       const batchNumberById = new Map(batches.map((b) => [b.id, b.batchNumber]));
       const deductions = applyFefoDeduction(
-        product,
-        baseQty,
+        { itemType: line.itemType },
+        line.baseQty,
         batches.map((b) => ({
           id: b.id,
           currentQty: Number(b.currentQty),
@@ -223,7 +407,7 @@ export async function applyTransaction(
         await recordMovement(prismaTx, {
           tenantId,
           branchId,
-          productId: resolvedProductId,
+          productId: line.productId,
           batchId: d.batchId,
           batchNumber: batchNumberById.get(d.batchId) ?? null,
           type: 'sale',
@@ -236,17 +420,21 @@ export async function applyTransaction(
         });
         applied += d.qtyDeducted;
       }
-      const remaining = baseQty - applied;
-      if (isStockItem && remaining > 0) {
+      const remaining = line.baseQty - applied;
+      if (
+        line.itemType !== ITEM_TYPE.SRV &&
+        line.itemType !== ITEM_TYPE.NON_INV &&
+        remaining > 0
+      ) {
         const lastCost =
           deductions.length > 0
             ? deductions[deductions.length - 1].costApplied
-            : Number(product.baseCost ?? 0);
+            : line.baseCost;
         const anomalyBatch = await prismaTx.inventoryBatch.create({
           data: {
             tenantId,
             branchId,
-            productId: resolvedProductId,
+            productId: line.productId,
             batchNumber: `ANOMALI-${tx.id.slice(0, 8)}`,
             receivedDate: new Date(),
             expiryDate: null,
@@ -259,7 +447,7 @@ export async function applyTransaction(
         await recordMovement(prismaTx, {
           tenantId,
           branchId,
-          productId: resolvedProductId,
+          productId: line.productId,
           batchId: anomalyBatch.id,
           batchNumber: anomalyBatch.batchNumber,
           type: 'anomaly',
@@ -273,13 +461,13 @@ export async function applyTransaction(
         });
         txAnomalies.push({
           transactionId: tx.id,
-          productId: resolvedProductId,
+          productId: line.productId,
           shortfall: remaining,
         });
       }
     }
   });
-  return { anomalies: txAnomalies, replayed };
+  return { anomalies: txAnomalies, priceAnomalies, replayed };
 }
 
 /** DB connectivity/timeout errors must fail the request so WatermelonDB retries. */

@@ -7,10 +7,10 @@ export interface ProductRefsInput {
 }
 
 interface RefClient {
-  category: { count: (args: any) => Promise<number> };
-  brand: { count: (args: any) => Promise<number> };
-  unit: { count: (args: any) => Promise<number> };
-  customerGroup: { count: (args: any) => Promise<number> };
+  category: { count: (_args: any) => Promise<number> };
+  brand: { count: (_args: any) => Promise<number> };
+  unit: { count: (_args: any) => Promise<number> };
+  customerGroup: { count: (_args: any) => Promise<number> };
 }
 
 function uniq(values: Array<string | null | undefined>): string[] {

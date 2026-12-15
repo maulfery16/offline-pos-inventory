@@ -43,7 +43,7 @@ interface TabSatuanProps {
   clearErrors: UseFormClearErrors<ProductFormValues>;
   units: UnitOption[];
   /** Satuan baru dari dialog tambah cepat — masukkan ke state parent. */
-  onUnitCreated: (unit: UnitOption) => void;
+  onUnitCreated: (_unit: UnitOption) => void;
 }
 
 export function TabSatuan({

@@ -28,6 +28,18 @@ interface ReportData {
   transactionCount: number;
   paymentBreakdown: { tunai: number; qris: number; kartu: number };
   items: ReportItem[];
+  cashierBreakdown?: Array<{
+    cashierId: string | null;
+    cashierName: string;
+    transactionCount: number;
+    totalRevenue: number;
+  }>;
+  customerBreakdown?: Array<{
+    customerId: string | null;
+    customerName: string;
+    transactionCount: number;
+    totalRevenue: number;
+  }>;
 }
 
 interface ShiftReport {
@@ -369,6 +381,17 @@ export default function LaporanPage() {
                     <p className="mt-1 text-xs text-[#5a6675]">Margin {marginPct.toFixed(1).replace('.', ',')}% dari target 22%</p>
                   </div>
                 )}
+              </div>
+            )}
+            {(reportData?.cashierBreakdown?.length ?? 0) > 0 && (
+              <div className="mt-4 grid gap-2">
+                <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[#5a6675]">Penjualan per kasir</p>
+                {reportData!.cashierBreakdown!.slice(0, 5).map((row) => (
+                  <div key={row.cashierId ?? 'unknown'} className="flex items-baseline justify-between gap-3 text-[13px]">
+                    <span className="text-[#5a6675]">{row.cashierName} · {row.transactionCount} trx</span>
+                    <strong className="tabular-nums">{formatIDR(row.totalRevenue)}</strong>
+                  </div>
+                ))}
               </div>
             )}
             <div className="flex gap-2 p-3 mt-4 rounded-[10px] bg-[#e8eef7] text-[#12507f] text-xs">

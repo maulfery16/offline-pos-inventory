@@ -39,7 +39,7 @@ import { Button } from '@/shared/components/ui/button';
 interface CustomerFormDialogProps {
   mode: 'tambah' | 'edit';
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onOpenChange: (_open: boolean) => void;
   record?: CustomerRow | null;
   onSuccess: () => void;
 }

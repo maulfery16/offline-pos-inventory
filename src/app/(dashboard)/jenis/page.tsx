@@ -55,8 +55,8 @@ function InlineReadRow({
 }: {
   category: Category;
   isAnyActive: boolean;
-  onEdit: (category: Category) => void;
-  onDelete: (category: Category) => void;
+  onEdit: (_e: Category) => void;
+  onDelete: (_e: Category) => void;
 }) {
   return (
     <TableRow>
@@ -114,8 +114,8 @@ function InlineEditRow({
   initialName: string;
   initialNote: string;
   nameError: string | null;
-  onNameChange: (val: string) => void;
-  onSave: (name: string, note: string) => void;
+  onNameChange: (_val: string) => void;
+  onSave: (_name: string, _note: string) => void;
   onCancel: () => void;
   saving: boolean;
 }) {
@@ -200,8 +200,8 @@ function InlineNewRow({
   saving,
 }: {
   nameError: string | null;
-  onNameChange: (val: string) => void;
-  onSave: (name: string, note: string) => void;
+  onNameChange: (_val: string) => void;
+  onSave: (_name: string, _note: string) => void;
   onCancel: () => void;
   saving: boolean;
 }) {

@@ -177,6 +177,19 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+    // Migration version 9 → 10: diskon faktur & pelanggan di transaksi lokal
+    {
+      toVersion: 10,
+      steps: [
+        addColumns({
+          table: 'transactions',
+          columns: [
+            { name: 'discount_amount', type: 'number' },
+            { name: 'customer_id', type: 'string', isOptional: true },
+          ],
+        }),
+      ],
+    },
   ],
 })
 

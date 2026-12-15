@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   MSG_CODE_EMPTY,
   MSG_CODE_FORMAT,
-  MSG_CODE_MAX,
   MSG_DISCOUNT,
   MSG_NAME_EMPTY,
   MSG_PRICE_LEVEL,

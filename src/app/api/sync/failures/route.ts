@@ -15,13 +15,36 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
-    const failures = await prisma.syncFailure.findMany({
-      where: { tenantId },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
+    const [failures, priceAnomalies] = await Promise.all([
+      prisma.syncFailure.findMany({
+        where: { tenantId },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      }),
+      prisma.transaction.findMany({
+        where: { tenantId, hasPriceAnomaly: true },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        select: {
+          id: true,
+          receiptNumber: true,
+          transactionDate: true,
+          totalAmount: true,
+          discountAmount: true,
+          paymentMethod: true,
+        },
+      }),
+    ]);
 
     return NextResponse.json({
+      priceAnomalies: priceAnomalies.map((tx) => ({
+        id: tx.id,
+        receiptNumber: tx.receiptNumber,
+        transactionDate: tx.transactionDate,
+        totalAmount: Number(tx.totalAmount),
+        discountAmount: Number(tx.discountAmount),
+        paymentMethod: tx.paymentMethod,
+      })),
       data: failures.map((failure) => {
         const payload = failure.payload as {
           transaction?: { payment_method?: string; created_at?: number };
@@ -46,6 +69,7 @@ export async function GET(request: NextRequest) {
       }),
     });
   } catch (error) {
+    // price anomalies are shown on the same admin page as sync failures
     console.error('[GET /api/sync/failures]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

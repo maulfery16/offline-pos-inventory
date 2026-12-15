@@ -124,13 +124,60 @@ export async function GET(request: NextRequest) {
     const itemSummary = Array.from(productMap.values());
     // Payment method breakdown — sum totalAmount per method
     const paymentBreakdown = { tunai: 0, qris: 0, kartu: 0 };
+    const cashierMap = new Map<string, { transactionCount: number; totalRevenue: number }>();
+    const customerMap = new Map<string, { transactionCount: number; totalRevenue: number }>();
     for (const tx of transactions) {
       const method = tx.paymentMethod.toLowerCase();
       const amount = Number(tx.totalAmount);
       if (method === 'tunai') paymentBreakdown.tunai += amount;
       else if (method === 'qris') paymentBreakdown.qris += amount;
       else if (method === 'kartu') paymentBreakdown.kartu += amount;
+
+      const cashierKey = tx.cashierId ?? 'unknown';
+      const cashier = cashierMap.get(cashierKey) ?? { transactionCount: 0, totalRevenue: 0 };
+      cashier.transactionCount += 1;
+      cashier.totalRevenue += amount;
+      cashierMap.set(cashierKey, cashier);
+
+      const customerKey = tx.customerId ?? 'walk-in';
+      const customer = customerMap.get(customerKey) ?? { transactionCount: 0, totalRevenue: 0 };
+      customer.transactionCount += 1;
+      customer.totalRevenue += amount;
+      customerMap.set(customerKey, customer);
     }
+
+    const cashierIds = Array.from(cashierMap.keys()).filter((id) => id !== 'unknown');
+    const customerIds = Array.from(customerMap.keys()).filter((id) => id !== 'walk-in');
+    const [cashiers, customers] = await Promise.all([
+      cashierIds.length
+        ? prisma.user.findMany({
+            where: { id: { in: cashierIds }, tenantId },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+      customerIds.length
+        ? prisma.customer.findMany({
+            where: { id: { in: customerIds }, tenantId },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const cashierNameById = new Map(cashiers.map((c) => [c.id, c.name]));
+    const customerNameById = new Map(customers.map((c) => [c.id, c.name]));
+    const cashierBreakdown = Array.from(cashierMap.entries())
+      .map(([cashierId, row]) => ({
+        cashierId: cashierId === 'unknown' ? null : cashierId,
+        cashierName: cashierNameById.get(cashierId) ?? 'Tidak diketahui',
+        ...row,
+      }))
+      .sort((a, b) => b.totalRevenue - a.totalRevenue);
+    const customerBreakdown = Array.from(customerMap.entries())
+      .map(([customerId, row]) => ({
+        customerId: customerId === 'walk-in' ? null : customerId,
+        customerName: customerNameById.get(customerId) ?? 'Umum',
+        ...row,
+      }))
+      .sort((a, b) => b.totalRevenue - a.totalRevenue);
 
     return NextResponse.json({
       from: fromDate.toISOString(),
@@ -146,6 +193,8 @@ export async function GET(request: NextRequest) {
       transactionCount: transactions.length,
       paymentBreakdown,
       items: itemSummary,
+      cashierBreakdown,
+      customerBreakdown,
     });
   } catch (error) {
     console.error('[GET /api/reports/profit]', error);

@@ -6,6 +6,7 @@ const LOCAL_KEYS = [
   'lastSyncAt',
   'pendingSyncCount',
   'syncBackfillVersion',
+  'pos.heldTransactions',
 ];
 
 /** Wipes local POS data when the device is ejected or re-registered to a new tenant. */
