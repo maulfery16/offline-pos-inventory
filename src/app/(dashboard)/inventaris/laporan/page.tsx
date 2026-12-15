@@ -140,24 +140,26 @@ export default function LaporanPersediaanPage() {
             Rekap mutasi per produk: saldo awal, masuk, keluar, dan saldo akhir menurut tanggal dokumen.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={exportCsv}
-          disabled={!data || data.rows.length === 0}
-          className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
-        >
-          <Download className="h-4 w-4" aria-hidden="true" />
-          Ekspor CSV
-        </button>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={isLoading}
-          className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
-        >
-          {isLoading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
-          Muat ulang
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={!data || data.rows.length === 0}
+            className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Ekspor CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={isLoading}
+            className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
+          >
+            {isLoading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
+            Muat ulang
+          </button>
+        </div>
       </section>
 
       <section className="rounded-[14px] border border-[#e2e6ec] bg-white p-4 lg:p-5">
@@ -222,12 +224,12 @@ export default function LaporanPersediaanPage() {
           <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-4">
               <span className="text-xs text-[#5a6675]">Masuk ({data.from} – {data.to})</span>
-              <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[#136b3f]">+{data.summary.inQty}</p>
+              <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[#136b3f]">{data.summary.inQty > 0 ? `+${data.summary.inQty}` : '0'}</p>
               <span className="text-xs tabular-nums text-[#5a6675]">{formatIDR(data.summary.inValue)}</span>
             </div>
             <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-4">
               <span className="text-xs text-[#5a6675]">Keluar</span>
-              <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[#a52b22]">−{data.summary.outQty}</p>
+              <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[#a52b22]">{data.summary.outQty > 0 ? `−${data.summary.outQty}` : '0'}</p>
               <span className="text-xs tabular-nums text-[#5a6675]">{formatIDR(data.summary.outValue)}</span>
             </div>
             <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-4">
@@ -282,8 +284,8 @@ export default function LaporanPersediaanPage() {
                           <p className="m-0 mt-0.5 text-xs text-[#5a6675]">{row.sku}</p>
                         </td>
                         <td className="p-4 text-right text-[13px] tabular-nums text-[#5a6675] lg:px-5">{row.openingQty}</td>
-                        <td className="p-4 text-right text-[13px] tabular-nums text-[#136b3f] lg:px-5">+{row.inQty}</td>
-                        <td className="p-4 text-right text-[13px] tabular-nums text-[#a52b22] lg:px-5">−{row.outQty}</td>
+                        <td className="p-4 text-right text-[13px] tabular-nums text-[#136b3f] lg:px-5">{row.inQty > 0 ? `+${row.inQty}` : '0'}</td>
+                        <td className="p-4 text-right text-[13px] tabular-nums text-[#a52b22] lg:px-5">{row.outQty > 0 ? `−${row.outQty}` : '0'}</td>
                         <td className="p-4 text-right text-[13px] font-semibold tabular-nums text-[#182230] lg:px-5">{row.closingQty}</td>
                         <td className="p-4 text-right text-[13px] tabular-nums text-[#5a6675] lg:px-5">{formatIDR(row.inValue)}</td>
                         <td className="p-4 text-right text-[13px] tabular-nums text-[#5a6675] lg:px-5">{formatIDR(row.outValue)}</td>

@@ -357,7 +357,7 @@ export default function SaldoAwalPage() {
                 'grid gap-3 rounded-[10px] border p-3 xl:grid-cols-[minmax(220px,1.5fr)_100px_130px_140px_150px_minmax(140px,1fr)_36px]',
                 error ? 'border-[#e8b4ae] bg-[#fffafa]' : 'border-[#e2e6ec] bg-[#fbfcfd]',
               )}>
-                <label className="grid gap-1 text-xs font-medium text-[#5a6675]">
+                <label className="grid min-w-0 gap-1 text-xs font-medium text-[#5a6675]">
                   Produk
                   <SearchableSelect
                     value={row.productId}
@@ -369,7 +369,7 @@ export default function SaldoAwalPage() {
                     ariaLabel={`Produk baris ${index + 1}`}
                   />
                 </label>
-                <label className="grid gap-1 text-xs font-medium text-[#5a6675]">
+                <label className="grid min-w-0 gap-1 text-xs font-medium text-[#5a6675]">
                   Qty
                   <input
                     type="text"
@@ -378,10 +378,10 @@ export default function SaldoAwalPage() {
                     onChange={(event) => updateRow(row.key, { qty: event.target.value })}
                     placeholder="0"
                     aria-label={`Qty saldo awal baris ${index + 1}`}
-                    className="min-h-[38px] rounded-[6px] border border-[#cbd2dc] px-2 text-right text-[13px] tabular-nums placeholder:text-[#8a94a3] focus:border-[#0f6d5f] focus:outline-none"
+                    className="min-h-[38px] w-full min-w-0 rounded-[6px] border border-[#cbd2dc] px-2 text-right text-[13px] tabular-nums placeholder:text-[#8a94a3] focus:border-[#0f6d5f] focus:outline-none"
                   />
                 </label>
-                <label className="grid gap-1 text-xs font-medium text-[#5a6675]">
+                <label className="grid min-w-0 gap-1 text-xs font-medium text-[#5a6675]">
                   HPP / {unit}
                   <input
                     type="text"
@@ -390,10 +390,10 @@ export default function SaldoAwalPage() {
                     onChange={(event) => updateRow(row.key, { unitCost: event.target.value })}
                     placeholder="0"
                     aria-label={`HPP saldo awal baris ${index + 1}`}
-                    className="min-h-[38px] rounded-[6px] border border-[#cbd2dc] px-2 text-right text-[13px] tabular-nums placeholder:text-[#8a94a3] focus:border-[#0f6d5f] focus:outline-none"
+                    className="min-h-[38px] w-full min-w-0 rounded-[6px] border border-[#cbd2dc] px-2 text-right text-[13px] tabular-nums placeholder:text-[#8a94a3] focus:border-[#0f6d5f] focus:outline-none"
                   />
                 </label>
-                <label className="grid gap-1 text-xs font-medium text-[#5a6675]">
+                <label className="grid min-w-0 gap-1 text-xs font-medium text-[#5a6675]">
                   Nomor batch
                   <input
                     type="text"
@@ -402,20 +402,20 @@ export default function SaldoAwalPage() {
                     onChange={(event) => updateRow(row.key, { batchNumber: event.target.value })}
                     placeholder={product?.trackExpiry ? 'Wajib' : 'Opsional'}
                     aria-label={`Nomor batch baris ${index + 1}`}
-                    className="min-h-[38px] rounded-[6px] border border-[#cbd2dc] px-2 text-[13px] placeholder:text-[#5a6675] focus:border-[#0f6d5f] focus:outline-none"
+                    className="min-h-[38px] w-full min-w-0 rounded-[6px] border border-[#cbd2dc] px-2 text-[13px] placeholder:text-[#5a6675] focus:border-[#0f6d5f] focus:outline-none"
                   />
                 </label>
-                <label className="grid gap-1 text-xs font-medium text-[#5a6675]">
+                <label className="grid min-w-0 gap-1 text-xs font-medium text-[#5a6675]">
                   Kedaluwarsa
                   <input
                     type="date"
                     value={row.expiryDate}
                     onChange={(event) => updateRow(row.key, { expiryDate: event.target.value })}
                     aria-label={`Kedaluwarsa baris ${index + 1}`}
-                    className="min-h-[38px] rounded-[6px] border border-[#cbd2dc] px-2 text-[13px] tabular-nums focus:border-[#0f6d5f] focus:outline-none"
+                    className="min-h-[38px] w-full min-w-0 rounded-[6px] border border-[#cbd2dc] px-2 text-[13px] tabular-nums focus:border-[#0f6d5f] focus:outline-none"
                   />
                 </label>
-                <label className="grid gap-1 text-xs font-medium text-[#5a6675]">
+                <label className="grid min-w-0 gap-1 text-xs font-medium text-[#5a6675]">
                   Catatan
                   <input
                     type="text"
@@ -424,7 +424,7 @@ export default function SaldoAwalPage() {
                     onChange={(event) => updateRow(row.key, { note: event.target.value })}
                     placeholder="Opsional"
                     aria-label={`Catatan baris ${index + 1}`}
-                    className="min-h-[38px] rounded-[6px] border border-[#cbd2dc] px-2 text-[13px] placeholder:text-[#5a6675] focus:border-[#0f6d5f] focus:outline-none"
+                    className="min-h-[38px] w-full min-w-0 rounded-[6px] border border-[#cbd2dc] px-2 text-[13px] placeholder:text-[#5a6675] focus:border-[#0f6d5f] focus:outline-none"
                   />
                 </label>
                 <button

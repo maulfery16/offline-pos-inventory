@@ -71,6 +71,7 @@ const mainNavigationItems: NavigationItem[] = [
   { label: 'Barang Masuk',       href: '/barang-masuk', icon: <PackagePlus   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
   {
     label: 'Inventaris',
+    href: '/inventaris',
     icon: <Boxes className="w-[18px] h-[18px]" />,
     group: 'Operasional',
     roles: ['admin'],
