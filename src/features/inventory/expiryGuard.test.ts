@@ -48,6 +48,17 @@ describe('checkProductExpiry pure', () => {
     expect(checkProductExpiry('p1', [{ productId: 'p1', expiryDate: new Date(now.getTime() + 86400000), isBlocked: false }], undefined, now).status).toBe('ok');
   });
 
+  it('ignores depleted batches when currentQty is provided', () => {
+    const batches: ExpiryBatch[] = [
+      { productId: 'p1', expiryDate: new Date('2020-01-01T00:00:00+07:00'), isBlocked: false, currentQty: 0 },
+      { productId: 'p1', expiryDate: new Date(now.getTime() + 86400000), isBlocked: false, currentQty: 5 },
+    ];
+    expect(checkProductExpiry('p1', batches, undefined, now).status).toBe('ok');
+    expect(
+      checkProductExpiry('p1', [{ productId: 'p1', expiryDate: new Date('2020-01-01T00:00:00+07:00'), isBlocked: false, currentQty: 0 }], undefined, now).status,
+    ).toBe('ok');
+  });
+
   it('returns warning when some batches are expired and some valid', () => {
     const batches: ExpiryBatch[] = [
       { productId: 'p1', expiryDate: new Date('2020-01-01T00:00:00+07:00'), isBlocked: false },

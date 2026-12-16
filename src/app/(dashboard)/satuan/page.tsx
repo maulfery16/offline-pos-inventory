@@ -236,7 +236,7 @@ function InlineNewRow({
 // ---------------------------------------------------------------------------
 
 export default function SatuanPage() {
-  const { units, isLoading, refetch } = useUnits();
+  const { units, isLoading, error, refetch } = useUnits();
 
   const [search, setSearch] = useState('');
   const filteredUnits = useMemo(() => {
@@ -458,6 +458,17 @@ export default function SatuanPage() {
           <div className="flex items-center justify-center py-10 text-[#5a6675]">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             Memuat…
+          </div>
+        ) : error ? (
+          <div role="alert" className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+            <p className="text-[13px] text-[#a52b22]">{error}</p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="rounded-[8px] border border-[#a52b22] px-4 py-2 text-[13px] font-medium text-[#a52b22] hover:bg-[#fff6f5]"
+            >
+              Coba lagi
+            </button>
           </div>
         ) : units.length === 0 && !state.isAddingNew ? (
           /* Empty state (Req 2.5) */

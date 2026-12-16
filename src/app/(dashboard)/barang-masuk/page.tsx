@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SearchableSelect } from '@/shared/components/ui/select';
 import { NumericFormat } from 'react-number-format';
 import { apiFetch, decodeSessionRole, getSessionInfo } from '@/core/auth/client';
+import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
 import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
 import { inboundHeaderSchema, inboundLineSchema } from '@/features/inventory/schemas';
@@ -390,6 +391,7 @@ export default function BarangMasukPage() {
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Gagal menyimpan');
       toast.success('Penerimaan barang berhasil disimpan.');
+      notifyInventoryChanged();
       setShowSaveDialog(false);
       reset(blankReceipt());
       setValue('warehouse', currentBranchId);

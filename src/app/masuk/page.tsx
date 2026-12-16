@@ -27,11 +27,13 @@ export default function MasukPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [kasirList, setKasirList] = useState<{ value: string; label: string }[]>([]);
+  const [kasirLoadError, setKasirLoadError] = useState('');
   const [deviceToken, setDeviceTokenState] = useState<string | null>(null);
   const [storedTenantInfo, setStoredTenantInfo] = useState<ReturnType<typeof getTenantInfo>>(null);
   // Re-read tenant info after hydration (localStorage unavailable during SSR)
   useEffect(() => { setStoredTenantInfo(getTenantInfo()); }, []);
   const [cabangOptions, setCabangOptions] = useState<{ value: string; label: string }[]>([]);
+  const [cabangLoadError, setCabangLoadError] = useState('');
   const [cabangLoading, setCabangLoading] = useState(false);
 
   // Device registration state
@@ -72,6 +74,7 @@ export default function MasukPage() {
   useEffect(() => { pinRef.current = pin; }, [pin]);
 
   const loadKasirList = (token: string) => {
+    setKasirLoadError('');
     fetch('/api/users?role=kasir', { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => {
         if (r.status === 401) {
@@ -80,7 +83,11 @@ export default function MasukPage() {
           setShowRegister(true);
           return null;
         }
-        return r.ok ? r.json() : null;
+        if (!r.ok) {
+          setKasirLoadError('Gagal memuat daftar kasir. Coba muat ulang halaman.');
+          return null;
+        }
+        return r.json();
       })
       .then((data) => {
         if (!data) return;
@@ -92,7 +99,7 @@ export default function MasukPage() {
           })));
         }
       })
-      .catch(() => {});
+      .catch(() => setKasirLoadError('Gagal memuat daftar kasir. Periksa koneksi lalu coba lagi.'));
   };
 
   useEffect(() => {
@@ -109,6 +116,7 @@ export default function MasukPage() {
   useEffect(() => {
     if (!deviceToken) return;
     setCabangLoading(true);
+    setCabangLoadError('');
     fetch('/api/branches', { headers: getDeviceAuthHeaders() })
       .then((r) => {
         if (r.status === 401) {
@@ -117,7 +125,11 @@ export default function MasukPage() {
           setShowRegister(true);
           return null;
         }
-        return r.ok ? r.json() : null;
+        if (!r.ok) {
+          setCabangLoadError('Gagal memuat daftar cabang. Coba muat ulang halaman.');
+          return null;
+        }
+        return r.json();
       })
       .then((data) => {
         if (!data) return;
@@ -126,7 +138,10 @@ export default function MasukPage() {
           setCabangOptions(branches.map((b) => ({ value: b.id, label: b.name })));
         }
       })
-      .catch(() => setCabangOptions([]))
+      .catch(() => {
+        setCabangOptions([]);
+        setCabangLoadError('Gagal memuat daftar cabang. Periksa koneksi lalu coba lagi.');
+      })
       .finally(() => setCabangLoading(false));
   }, [deviceToken]);
 
@@ -151,7 +166,7 @@ export default function MasukPage() {
         return;
       }
       const resData = await res.json();
-      await clearLegacyOfflineState();
+      await clearLegacyOfflineState({ clearHeldCart: true });
       setDeviceToken(resData.token);
       setDeviceTokenState(resData.token);
       if (resData.tenantName || resData.branchName) {
@@ -480,13 +495,16 @@ export default function MasukPage() {
                               ? kasirList.map((opt) => (
                                   <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                                 ))
-                              : <SelectItem value="__none__" disabled>— Tidak ada kasir terdaftar —</SelectItem>
+                              : <SelectItem value="__none__" disabled>— {kasirLoadError || 'Tidak ada kasir terdaftar'} —</SelectItem>
                             }
                           </SelectContent>
                         </Select>
                       )}
                     />
                   </div>
+                  {kasirLoadError && (
+                    <p role="alert" className="m-0 text-xs text-[#a52b22]">{kasirLoadError}</p>
+                  )}
                   <FieldError>{kasirErrors.kasirId?.message as string | undefined}</FieldError>
                 </div>
 
@@ -619,6 +637,9 @@ export default function MasukPage() {
                     />
                   </div>
                   <FieldError>{adminErrors.cabang?.message}</FieldError>
+                  {cabangLoadError && (
+                    <p role="alert" className="m-0 text-xs text-[#a52b22]">{cabangLoadError}</p>
+                  )}
                   <p className="text-xs text-[#5a6675]">Admin terkunci ke cabang perangkat ini; owner dapat memilih cabang tujuan laporan.</p>
                 </div>
 

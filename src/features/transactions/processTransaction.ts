@@ -66,6 +66,43 @@ export class TransactionServiceError extends Error {
 
 const roundMoney = (value: number) => Math.round(value * 100) / 100;
 
+interface ExistingTransactionRow {
+  id: string;
+  tenantId: string;
+  branchId: string;
+  receiptNumber: string;
+  totalAmount: Prisma.Decimal;
+  discountAmount: Prisma.Decimal;
+  roundingAmount: Prisma.Decimal;
+  paymentMethod: string;
+  cashReceived: Prisma.Decimal | null;
+  transactionDate: Date;
+  status: string;
+}
+
+function existingResultFor(
+  existing: ExistingTransactionRow,
+  tenantId: string,
+  branchId: string,
+): OnlineTransactionResult {
+  if (existing.tenantId !== tenantId || existing.branchId !== branchId) {
+    throw new TransactionServiceError(409, 'TRANSACTION_CONFLICT', 'ID transaksi sudah digunakan');
+  }
+  if (existing.status !== 'posted') {
+    throw new TransactionServiceError(409, 'TRANSACTION_NOT_POSTED', 'Transaksi sudah dibatalkan');
+  }
+  return existingResult(existing);
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  );
+}
+
 function existingResult(
   existing: {
     id: string;
@@ -190,16 +227,11 @@ export async function applyOnlineTransaction(
   const transactionDate = new Date();
   let result: OnlineTransactionResult | null = null;
 
-  await prisma.$transaction(async (prismaTx: Prisma.TransactionClient) => {
+  try {
+    await prisma.$transaction(async (prismaTx: Prisma.TransactionClient) => {
     const existing = await prismaTx.transaction.findUnique({ where: { id: input.id } });
     if (existing) {
-      if (existing.tenantId !== tenantId || existing.branchId !== branchId) {
-        throw new TransactionServiceError(409, 'TRANSACTION_CONFLICT', 'ID transaksi sudah digunakan');
-      }
-      if (existing.status !== 'posted') {
-        throw new TransactionServiceError(409, 'TRANSACTION_NOT_POSTED', 'Transaksi sudah dibatalkan');
-      }
-      result = existingResult(existing);
+      result = existingResultFor(existing, tenantId, branchId);
       return;
     }
 
@@ -209,7 +241,7 @@ export async function applyOnlineTransaction(
             where: { id: input.customerId, tenantId, deletedAt: null },
             select: {
               id: true,
-              customerGroup: { select: { id: true, discount: true } },
+              customerGroup: { select: { id: true, discount: true, deletedAt: true } },
             },
           })
         : null;
@@ -243,6 +275,7 @@ export async function applyOnlineTransaction(
       }),
       prismaTx.priceTier.findMany({
         where: { productId: { in: uniqueProductIds }, deletedAt: null },
+        orderBy: { createdAt: 'asc' },
         select: {
           productId: true,
           unitId: true,
@@ -326,7 +359,11 @@ export async function applyOnlineTransaction(
     });
 
     const subtotal = roundMoney(lines.reduce((sum, line) => sum + line.itemSubtotal, 0));
-    const discountPercentRaw = Number(customer?.customerGroup?.discount ?? 0);
+    const activeCustomerGroup =
+      customer?.customerGroup && customer.customerGroup.deletedAt === null
+        ? customer.customerGroup
+        : null;
+    const discountPercentRaw = Number(activeCustomerGroup?.discount ?? 0);
     const discountPercent = Number.isFinite(discountPercentRaw)
       ? Math.min(100, Math.max(0, discountPercentRaw))
       : 0;
@@ -482,13 +519,15 @@ export async function applyOnlineTransaction(
           AND "productId" = ${line.productId}::uuid
           AND "deletedAt" IS NULL
           AND "isBlocked" = false
+          AND "currentQty" > 0
           AND (
             "expiryDate" IS NULL
             OR "expiryDate"::date >= (NOW() AT TIME ZONE 'Asia/Jakarta')::date
           )
         ORDER BY
           "expiryDate" ASC NULLS LAST,
-          "receivedDate" ASC
+          "receivedDate" ASC,
+          "id" ASC
         FOR UPDATE
       `;
       const currentQtyById = new Map(batches.map((b) => [b.id, Number(b.currentQty)]));
@@ -559,7 +598,13 @@ export async function applyOnlineTransaction(
       status: 'posted',
       replayed: false,
     };
-  });
+    });
+  } catch (error) {
+    if (!isUniqueConstraintError(error)) throw error;
+    const existing = await prisma.transaction.findUnique({ where: { id: input.id } });
+    if (!existing) throw error;
+    result = existingResultFor(existing, tenantId, branchId);
+  }
 
   if (!result) {
     throw new TransactionServiceError(500, 'TRANSACTION_FAILED', 'Transaksi gagal diproses');

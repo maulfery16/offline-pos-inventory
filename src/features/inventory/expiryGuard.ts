@@ -4,6 +4,7 @@ export interface ExpiryBatch {
   productId: string;
   expiryDate: Date | string | null;
   isBlocked: boolean;
+  currentQty?: number;
 }
 
 export type ExpiryCheckResult =
@@ -35,7 +36,9 @@ export function checkProductExpiry(
     return { status: 'ok' };
   }
 
-  const productBatches = batches.filter((batch) => batch.productId === productId);
+  const productBatches = batches.filter(
+    (batch) => batch.productId === productId && (batch.currentQty === undefined || batch.currentQty > 0),
+  );
   if (productBatches.length === 0) {
     return { status: 'ok' };
   }

@@ -6,6 +6,7 @@ import { NumericFormat } from 'react-number-format';
 import { cn } from '@/shared/utils';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { apiFetch, getSessionInfo, getTenantInfo } from '@/core/auth/client';
+import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
 import { formatIDR } from '@/shared/utils';
 import { useCartStore, cartKey, type CartItem } from '@/features/pos/store';
 import { resolveSellingPrice } from '@/features/pos/priceResolver';
@@ -104,6 +105,7 @@ export default function KasirPage() {
   const [expiryBlockedMessage, setExpiryBlockedMessage] = useState<string | null>(null);
   const [isPaying, setIsPaying] = useState(false);
   const payingRef = useRef(false);
+  const pendingCheckoutRef = useRef<{ id: string; payloadKey: string } | null>(null);
   const [showShiftDialog, setShowShiftDialog] = useState(false);
   const [shiftCash, setShiftCash] = useState('');
   const [shiftNote, setShiftNote] = useState('');
@@ -542,7 +544,7 @@ export default function KasirPage() {
     }
     setIsVoidVerifying(true);
     try {
-      const res = await fetch('/api/auth/verify-admin-pin', {
+      const res = await apiFetch('/api/auth/verify-admin-pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: voidPin }),
@@ -587,7 +589,27 @@ export default function KasirPage() {
     if (cartItems.length === 0) return;
     if (paymentMethod === 'Tunai' && cashReceived < total) return;
     const actualCash = paymentMethod === 'Tunai' ? cashReceived : total;
-    const txRef = uuidv4();
+    const payload = {
+      customerId: selectedCustomer?.id ?? null,
+      paymentMethod: paymentMethod.toLowerCase(),
+      paymentReference: paymentMethod === 'Tunai' ? null : paymentReference.trim() || null,
+      manualDiscountAmount: manualDiscount,
+      roundingAmount,
+      discountApproval: manualDiscount > 0 ? discountApproval : null,
+      cashReceived: actualCash,
+      expectedTotal: total,
+      items: cartItems.map((item) => ({
+        productId: item.productId,
+        unitId: item.unitId || null,
+        quantity: item.quantity,
+        sellingPrice: item.sellingPrice,
+      })),
+    };
+    const payloadKey = JSON.stringify(payload);
+    if (pendingCheckoutRef.current?.payloadKey !== payloadKey) {
+      pendingCheckoutRef.current = { id: uuidv4(), payloadKey };
+    }
+    const txRef = pendingCheckoutRef.current.id;
 
     payingRef.current = true;
     setIsPaying(true);
@@ -596,26 +618,11 @@ export default function KasirPage() {
       const res = await apiFetch('/api/transactions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: txRef,
-          customerId: selectedCustomer?.id ?? null,
-          paymentMethod: paymentMethod.toLowerCase(),
-          paymentReference: paymentMethod === 'Tunai' ? null : paymentReference.trim() || null,
-          manualDiscountAmount: manualDiscount,
-          roundingAmount,
-          discountApproval: manualDiscount > 0 ? discountApproval : null,
-          cashReceived: actualCash,
-          expectedTotal: total,
-          items: cartItems.map((item) => ({
-            productId: item.productId,
-            unitId: item.unitId || null,
-            quantity: item.quantity,
-            sellingPrice: item.sellingPrice,
-          })),
-        }),
+        body: JSON.stringify({ id: txRef, ...payload }),
       });
       const json = await res.json().catch(() => ({})) as Partial<CheckoutResponse> & { error?: string; code?: string };
       if (!res.ok || !json.receiptNumber || typeof json.totalAmount !== 'number') {
+        if (res.status >= 400 && res.status < 500) pendingCheckoutRef.current = null;
         if (json.code === 'PRICE_CHANGED' || json.code === 'TOTAL_MISMATCH' || json.code === 'INSUFFICIENT_STOCK') {
           await refetchCatalog();
           toast.error(`${json.error ?? 'Data transaksi berubah'} Katalog sudah dimuat ulang — periksa keranjang.`);
@@ -624,6 +631,7 @@ export default function KasirPage() {
         }
         return;
       }
+      pendingCheckoutRef.current = null;
       saved = json as CheckoutResponse;
     } catch (err) {
       console.error('Failed to submit transaction:', err);
@@ -677,11 +685,12 @@ export default function KasirPage() {
     setRoundingEnabled(false);
     void refetchCatalog();
     void refetchTransactions();
+    notifyInventoryChanged();
   }, [cartItems, paymentMethod, cashReceived, subtotal, discountApproval, manualDiscount, roundingAmount, total, storeClearCart, selectedCustomer?.id, branchName, storeName, printReceipt, paymentReference, refetchCatalog, refetchTransactions]);
 
   const fetchCashSummary = useCallback(async () => {
     try {
-      const res = await fetch('/api/reports/shift/open');
+      const res = await apiFetch('/api/reports/shift/open');
       if (!res.ok) return;
       const json = await res.json();
       setCashSummary(json);
@@ -698,7 +707,7 @@ export default function KasirPage() {
     setIsApprovingDiscount(true);
     setDiscountError('');
     try {
-      const res = await fetch('/api/auth/verify-admin-pin', {
+      const res = await apiFetch('/api/auth/verify-admin-pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: discountPin }),
@@ -727,7 +736,7 @@ export default function KasirPage() {
     }
     setSavingCash(true);
     try {
-      const res = await fetch('/api/reports/shift/cash', {
+      const res = await apiFetch('/api/reports/shift/cash', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type, amount, note }),
@@ -777,7 +786,7 @@ export default function KasirPage() {
     }
     setIsClosingShift(true);
     try {
-      const res = await fetch('/api/reports/shift/close', {
+      const res = await apiFetch('/api/reports/shift/close', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cashAmount: cash, note: shiftNote }),

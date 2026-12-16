@@ -54,6 +54,12 @@ export interface InventoryStock {
   summary: { lowStockCount: number; expiringCount: number };
 }
 
+export const INVENTORY_CHANGED_EVENT = 'inventory:changed';
+
+export function notifyInventoryChanged(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(INVENTORY_CHANGED_EVENT));
+}
+
 export function useInventoryStock(): {
   stock: InventoryStock | null;
   isLoading: boolean;
@@ -71,6 +77,7 @@ export function useInventoryStock(): {
       const res = await apiFetch('/api/inventory/stock');
       if (!res.ok) throw new Error('Gagal memuat data stok');
       setStock((await res.json()) as InventoryStock);
+      notifyInventoryChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data stok');
     } finally {

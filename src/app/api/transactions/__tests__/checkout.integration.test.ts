@@ -236,6 +236,34 @@ describe.skipIf(!runDb)('REST checkout integration', () => {
     expect(await prisma.transaction.count({ where: { id, tenantId: fx.tenantId } })).toBe(1);
   });
 
+  it('concurrent retries with the same id replay one sale without double deduction', async () => {
+    const { product, batch } = await createProductWithBatch({
+      sku: `RACEID-${Date.now()}`,
+      name: 'Concurrent Idempotent Product',
+      price: 5000,
+      qty: 5,
+    });
+    const id = randomUUID();
+    const body = {
+      id,
+      paymentMethod: 'tunai',
+      cashReceived: 5000,
+      expectedTotal: 5000,
+      items: [{ productId: product.id, unitId: null, quantity: 1, sellingPrice: 5000 }],
+    };
+    const responses = await Promise.all([
+      transactionsPost(saleRequest(body)),
+      transactionsPost(saleRequest(body)),
+    ]);
+    const statuses = responses.map((r) => r.status).sort();
+    expect(statuses).toEqual([200, 201]);
+    const bodies = await Promise.all(responses.map((r) => r.json()));
+    expect(bodies.every((json) => json.id === id && json.totalAmount === 5000)).toBe(true);
+    expect(bodies.filter((json) => json.replayed === true)).toHaveLength(1);
+    expect((await prisma.inventoryBatch.findUnique({ where: { id: batch.id } }))?.currentQty).toBe(4);
+    expect(await prisma.transaction.count({ where: { id, tenantId: fx.tenantId } })).toBe(1);
+  });
+
   it('insufficient stock returns 409 and leaves batches and transactions unchanged', async () => {
     const { product, batch } = await createProductWithBatch({
       sku: `SHORT-${Date.now()}`,
@@ -476,21 +504,44 @@ describe.skipIf(!runDb)('REST checkout integration', () => {
     expect(item?.unitFactor).toBe(12);
   });
 
-  it('GET /api/transactions/recent returns only posted device sales with items and todayCount', async () => {
+  it('GET /api/transactions/recent returns only posted device sales with items and exact todayCount', async () => {
     const { product } = await createProductWithBatch({
       sku: `RECENT-${Date.now()}`,
       name: 'Recent Product',
       price: 2500,
       qty: 10,
     });
+    const isolatedDevice = await prisma.device.create({
+      data: {
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        name: `Recent Device ${Date.now()}`,
+      },
+    });
+    const isolatedToken = await signToken({
+      tenantId: fx.tenantId,
+      branchId: fx.branchId,
+      deviceId: isolatedDevice.id,
+      role: 'kasir',
+      userId: fx.kasirId,
+      userName: 'Recent Kasir',
+    });
+    const isolatedHeaders = headersFor(
+      { tenantId: fx.tenantId, branchId: fx.branchId, deviceId: isolatedDevice.id },
+      isolatedToken,
+    );
     const postedId = randomUUID();
     const postedRes = await transactionsPost(
-      saleRequest({
-        id: postedId,
-        paymentMethod: 'tunai',
-        cashReceived: 5000,
-        expectedTotal: 5000,
-        items: [{ productId: product.id, unitId: null, quantity: 2, sellingPrice: 2500 }],
+      new NextRequest('http://localhost/api/transactions', {
+        method: 'POST',
+        headers: isolatedHeaders,
+        body: JSON.stringify({
+          id: postedId,
+          paymentMethod: 'tunai',
+          cashReceived: 5000,
+          expectedTotal: 5000,
+          items: [{ productId: product.id, unitId: null, quantity: 2, sellingPrice: 2500 }],
+        }),
       }),
     );
     expect(postedRes.status).toBe(201);
@@ -530,20 +581,229 @@ describe.skipIf(!runDb)('REST checkout integration', () => {
     });
 
     const res = await recentGet(
-      new NextRequest('http://localhost/api/transactions/recent', {
-        headers: headersFor(fx, fx.token),
-      }),
+      new NextRequest('http://localhost/api/transactions/recent', { headers: isolatedHeaders }),
     );
     const json = await res.json();
     expect(res.status).toBe(200);
     const ids = json.data.map((row: { id: string }) => row.id);
-    expect(ids).toContain(postedId);
+    expect(ids).toEqual([postedId]);
     expect(ids).not.toContain(voidId);
     expect(ids).not.toContain(otherId);
     const posted = json.data.find((row: { id: string }) => row.id === postedId);
     expect(posted.items[0]).toMatchObject({ name: 'Recent Product', quantity: 2, sellingPrice: 2500 });
     expect(posted.cashReceived).toBe(5000);
-    expect(json.todayCount).toBeGreaterThanOrEqual(1);
+    expect(json.todayCount).toBe(1);
     expect(json.data.every((row: { status: string }) => row.status === 'posted')).toBe(true);
+  });
+
+  it('recent sales fall back to totalAmount when legacy cashReceived is null', async () => {
+    const device = await prisma.device.create({
+      data: {
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        name: `Legacy Device ${Date.now()}`,
+      },
+    });
+    const token = await signToken({
+      tenantId: fx.tenantId,
+      branchId: fx.branchId,
+      deviceId: device.id,
+      role: 'kasir',
+      userId: fx.kasirId,
+      userName: 'Legacy Kasir',
+    });
+    const legacyId = randomUUID();
+    await prisma.transaction.create({
+      data: {
+        id: legacyId,
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        deviceId: device.id,
+        receiptNumber: `RCP-${legacyId.slice(0, 8).toUpperCase()}`,
+        totalAmount: 2750,
+        paymentMethod: 'tunai',
+        cashReceived: null,
+        transactionDate: new Date(),
+        status: 'posted',
+      },
+    });
+    const res = await recentGet(
+      new NextRequest('http://localhost/api/transactions/recent', {
+        headers: headersFor(
+          { tenantId: fx.tenantId, branchId: fx.branchId, deviceId: device.id },
+          token,
+        ),
+      }),
+    );
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json.todayCount).toBe(1);
+    expect(json.data).toHaveLength(1);
+    expect(json.data[0]).toMatchObject({ id: legacyId, cashReceived: 2750, totalAmount: 2750 });
+  });
+
+  it('checkout isolates stock by branch and rejects other-tenant products/customers and id collisions', async () => {
+    const { product, batch } = await createProductWithBatch({
+      sku: `ISO-${Date.now()}`,
+      name: 'Isolated Product',
+      price: 3000,
+      qty: 5,
+    });
+    const otherBranch = await prisma.branch.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: `OB${Date.now().toString(36).slice(-8).toUpperCase()}`,
+        name: 'Other Branch',
+      },
+    });
+    const otherBranchBatch = await prisma.inventoryBatch.create({
+      data: {
+        tenantId: fx.tenantId,
+        branchId: otherBranch.id,
+        productId: product.id,
+        batchNumber: 'OTHER-BRANCH',
+        receivedDate: new Date(),
+        unitCost: 500,
+        initialQty: 3,
+        currentQty: 3,
+      },
+    });
+    const saleId = randomUUID();
+    const saleRes = await transactionsPost(
+      saleRequest({
+        id: saleId,
+        paymentMethod: 'tunai',
+        cashReceived: 3000,
+        expectedTotal: 3000,
+        items: [{ productId: product.id, unitId: null, quantity: 1, sellingPrice: 3000 }],
+      }),
+    );
+    expect(saleRes.status).toBe(201);
+    expect((await prisma.inventoryBatch.findUnique({ where: { id: batch.id } }))?.currentQty).toBe(4);
+    expect((await prisma.inventoryBatch.findUnique({ where: { id: otherBranchBatch.id } }))?.currentQty).toBe(3);
+
+    const otherBranchOnly = await prisma.product.create({
+      data: {
+        tenantId: fx.tenantId,
+        sku: `OBO-${Date.now()}`,
+        name: 'Other Branch Only',
+        itemType: 'INV',
+        defaultPrice: 2000,
+        basePrice: 2000,
+        baseCost: 500,
+        priceScheme: 'SINGLE',
+      },
+    });
+    await prisma.inventoryBatch.create({
+      data: {
+        tenantId: fx.tenantId,
+        branchId: otherBranch.id,
+        productId: otherBranchOnly.id,
+        batchNumber: 'OBO',
+        receivedDate: new Date(),
+        unitCost: 500,
+        initialQty: 2,
+        currentQty: 2,
+      },
+    });
+    const crossBranchRes = await transactionsPost(
+      saleRequest({
+        id: randomUUID(),
+        paymentMethod: 'tunai',
+        cashReceived: 2000,
+        expectedTotal: 2000,
+        items: [{ productId: otherBranchOnly.id, unitId: null, quantity: 1, sellingPrice: 2000 }],
+      }),
+    );
+    expect(crossBranchRes.status).toBe(409);
+    expect((await crossBranchRes.json()).code).toBe('INSUFFICIENT_STOCK');
+
+    const otherTenant = await prisma.tenant.create({
+      data: { name: `Other Tenant ${Date.now()}`, code: `OT${Date.now().toString(36).slice(-8).toUpperCase()}` },
+    });
+    const otherProduct = await prisma.product.create({
+      data: {
+        tenantId: otherTenant.id,
+        sku: `OTP-${Date.now()}`,
+        name: 'Other Tenant Product',
+        itemType: 'INV',
+        defaultPrice: 1000,
+        basePrice: 1000,
+        baseCost: 100,
+        priceScheme: 'SINGLE',
+      },
+    });
+    const otherGroup = await prisma.customerGroup.create({
+      data: {
+        tenantId: otherTenant.id,
+        code: 'OTG1',
+        name: 'Other Tenant Group',
+        discount: 0,
+        priceLevel: 1,
+      },
+    });
+    const otherCustomer = await prisma.customer.create({
+      data: {
+        tenantId: otherTenant.id,
+        code: 'OTC1',
+        name: 'Other Tenant Customer',
+        phone: '081234567890',
+        customerGroupId: otherGroup.id,
+      },
+    });
+    const wrongProductRes = await transactionsPost(
+      saleRequest({
+        id: randomUUID(),
+        paymentMethod: 'tunai',
+        cashReceived: 1000,
+        expectedTotal: 1000,
+        items: [{ productId: otherProduct.id, unitId: null, quantity: 1, sellingPrice: 1000 }],
+      }),
+    );
+    expect(wrongProductRes.status).toBe(404);
+    expect((await wrongProductRes.json()).code).toBe('PRODUCT_NOT_FOUND');
+    const wrongCustomerRes = await transactionsPost(
+      saleRequest({
+        id: randomUUID(),
+        customerId: otherCustomer.id,
+        paymentMethod: 'tunai',
+        cashReceived: 3000,
+        expectedTotal: 3000,
+        items: [{ productId: product.id, unitId: null, quantity: 1, sellingPrice: 3000 }],
+      }),
+    );
+    expect(wrongCustomerRes.status).toBe(404);
+    expect((await wrongCustomerRes.json()).code).toBe('CUSTOMER_NOT_FOUND');
+
+    const conflictId = randomUUID();
+    await prisma.transaction.create({
+      data: {
+        id: conflictId,
+        tenantId: fx.tenantId,
+        branchId: otherBranch.id,
+        deviceId: fx.deviceId,
+        receiptNumber: `RCP-${conflictId.slice(0, 8).toUpperCase()}`,
+        totalAmount: 1000,
+        paymentMethod: 'tunai',
+        status: 'posted',
+      },
+    });
+    const conflictRes = await transactionsPost(
+      saleRequest({
+        id: conflictId,
+        paymentMethod: 'tunai',
+        cashReceived: 3000,
+        expectedTotal: 3000,
+        items: [{ productId: product.id, unitId: null, quantity: 1, sellingPrice: 3000 }],
+      }),
+    );
+    expect(conflictRes.status).toBe(409);
+    expect((await conflictRes.json()).code).toBe('TRANSACTION_CONFLICT');
+    expect((await prisma.inventoryBatch.findUnique({ where: { id: batch.id } }))?.currentQty).toBe(4);
+
+    await prisma.customer.delete({ where: { id: otherCustomer.id } });
+    await prisma.customerGroup.delete({ where: { id: otherGroup.id } });
+    await prisma.product.delete({ where: { id: otherProduct.id } });
+    await prisma.tenant.delete({ where: { id: otherTenant.id } });
   });
 });

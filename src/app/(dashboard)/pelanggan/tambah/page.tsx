@@ -37,7 +37,7 @@ function stripNonDigits(value: string): string {
 
 export default function TambahPelangganPage() {
   const router = useRouter();
-  const { groups, isLoading: groupsLoading } = useCustomerGroups();
+  const { groups, isLoading: groupsLoading, error: groupsError, refetch: refetchGroups } = useCustomerGroups();
 
   // --- Role guard -----------------------------------------------------------
   const [roleChecked, setRoleChecked] = useState(false);
@@ -361,7 +361,12 @@ export default function TambahPelangganPage() {
                 <label htmlFor="tp-group" className="text-sm font-medium text-[#182230] mb-2">
                   Grup Pelanggan (opsional)
                 </label>
-                {!groupsLoading && groups.length === 0 ? (
+                {groupsError ? (
+                  <div role="alert" className="flex items-center justify-between gap-3 rounded-[10px] border border-[#f5c3b8] bg-[#fff6f5] px-4 py-3 text-sm text-[#a52b22]">
+                    <span>{groupsError}</span>
+                    <button type="button" onClick={() => void refetchGroups()} className="text-xs font-semibold underline">Coba lagi</button>
+                  </div>
+                ) : !groupsLoading && groups.length === 0 ? (
                   <div className="rounded-[10px] border border-[#e2e6ec] bg-[#f7f8fa] px-4 py-3 text-sm text-[#5a6675]">
                     Belum ada grup pelanggan.{' '}
                     <Link

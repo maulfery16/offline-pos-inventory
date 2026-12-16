@@ -256,9 +256,73 @@ test('manual discount requires admin approval, supports rounding and QRIS refere
 });
 
 
-test('legacy offline artifacts are cleaned on upgrade without clearing session or held cart', async ({ browser }) => {
+test('lost checkout response retry reuses the idempotency id and does not double-charge', async ({ browser }) => {
+  const stamp = Date.now();
   const context = await browser.newContext();
-  await context.addInitScript(async () => {
+  const page = await context.newPage();
+  await registerDevice(page, `E2E Retry Kasir ${stamp}`);
+  await page.locator('#kasir').click();
+  await page.getByRole('option', { name: 'Budi Santoso' }).click();
+  await enterPinAndSubmit(page, '1234');
+  await expect(page).toHaveURL(/\/kasir$/);
+
+  const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
+  await expect(product).toBeVisible({ timeout: 25_000 });
+  await product.click();
+  await page.getByRole('button', { name: 'Uang pas' }).click();
+
+  const ids: string[] = [];
+  let dropped = false;
+  await page.route('**/api/transactions', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const body = JSON.parse(route.request().postData() || '{}') as { id?: string };
+    if (body.id) ids.push(body.id);
+    if (!dropped) {
+      dropped = true;
+      await route.fetch();
+      await route.abort('failed');
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
+  await expect(page.getByText(/Transaksi gagal disimpan/)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/Keranjang ·/)).toContainText('1');
+
+  const retryResponse = page.waitForResponse(
+    (res) => res.url().includes('/api/transactions') && res.request().method() === 'POST',
+    { timeout: 20_000 },
+  );
+  await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
+  const res = await retryResponse;
+  expect(res.status()).toBe(200);
+  const json = await res.json();
+  expect(json.replayed).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Transaksi selesai' })).toBeVisible();
+  expect(ids).toHaveLength(2);
+  expect(ids[0]).toBe(ids[1]);
+
+  const recentRes = await page.request.get('/api/transactions/recent');
+  const recentJson = await recentRes.json();
+  expect(recentJson.data.filter((row: { id: string }) => row.id === ids[0])).toHaveLength(1);
+  await context.close();
+});
+
+test('legacy offline artifacts are cleaned on upgrade without clearing session or held cart', async ({ browser, request }) => {
+  const reg = await request.post('/api/auth/register', {
+    data: {
+      tenantCode: TENANT_CODE,
+      branchCode: BRANCH_CODE,
+      deviceName: `E2E Legacy ${Date.now()}`,
+      adminPassword: ADMIN_PASSWORD,
+    },
+  });
+  expect(reg.status()).toBe(200);
+  const { token: deviceToken } = (await reg.json()) as { token: string };
+  const context = await browser.newContext();
+  await context.addInitScript(async (validDeviceToken: string) => {
+    localStorage.setItem('deviceToken', validDeviceToken);
     localStorage.setItem('offlineCredentials', '[]');
     localStorage.setItem('offlineBranches', '[]');
     localStorage.setItem('lastSyncAt', new Date().toISOString());
@@ -270,11 +334,28 @@ test('legacy offline artifacts are cleaned on upgrade without clearing session o
       const cache = await caches.open('legacy-cache-v1');
       await cache.put('/legacy', new Response('legacy'));
     }
-  });
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('offline-pos-db', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('documents');
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('documents', 'readwrite');
+        tx.objectStore('documents').put({ legacy: true }, 'legacy-key');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }, deviceToken);
   const page = await context.newPage();
   await page.goto('/masuk');
-  await page.waitForFunction(() => localStorage.getItem('offlineCredentials') === null);
+  await page.waitForFunction(async () => {
+    if (localStorage.getItem('offlineCredentials') !== null) return false;
+    const dbs = typeof indexedDB.databases === 'function' ? await indexedDB.databases() : [];
+    return !dbs.some((db) => db.name === 'offline-pos-db');
+  });
   const result = await page.evaluate(async () => ({
+    deviceToken: localStorage.getItem('deviceToken'),
     offlineCredentials: localStorage.getItem('offlineCredentials'),
     offlineBranches: localStorage.getItem('offlineBranches'),
     lastSyncAt: localStorage.getItem('lastSyncAt'),
@@ -284,7 +365,9 @@ test('legacy offline artifacts are cleaned on upgrade without clearing session o
     held: localStorage.getItem('pos.heldTransactions'),
     cacheKeys: 'caches' in window ? await caches.keys() : [],
     swCount: 'serviceWorker' in navigator ? (await navigator.serviceWorker.getRegistrations()).length : 0,
+    dbNames: typeof indexedDB.databases === 'function' ? (await indexedDB.databases()).map((db) => db.name) : [],
   }));
+  expect(result.deviceToken).toBe(deviceToken);
   expect(result.offlineCredentials).toBeNull();
   expect(result.offlineBranches).toBeNull();
   expect(result.lastSyncAt).toBeNull();
@@ -294,6 +377,7 @@ test('legacy offline artifacts are cleaned on upgrade without clearing session o
   expect(result.held).toContain('held-1');
   expect(result.cacheKeys).toEqual([]);
   expect(result.swCount).toBe(0);
+  expect(result.dbNames).not.toContain('offline-pos-db');
   await context.close();
 });
 

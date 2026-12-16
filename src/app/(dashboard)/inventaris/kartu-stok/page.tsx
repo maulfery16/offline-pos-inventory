@@ -39,7 +39,7 @@ interface CardData {
 
 export default function KartuStokPage() {
   const router = useRouter();
-  const { stock } = useInventoryStock();
+  const { stock, error: stockError, refetch: refetchStock } = useInventoryStock();
   const products = useMemo(() => stock?.products ?? [], [stock]);
   const { categories } = useCategories();
 
@@ -218,6 +218,12 @@ export default function KartuStokPage() {
         </div>
       </section>
 
+      {stockError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
+          <span>{stockError}</span>
+          <button type="button" onClick={() => void refetchStock()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
+        </div>
+      )}
       {error ? (
         <p role="alert" className="rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
           {error}
