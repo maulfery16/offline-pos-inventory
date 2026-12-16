@@ -3,8 +3,6 @@ import { useState, type FormEvent } from 'react';
 import { Loader2, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
-import { useDatabase } from '@/core/db/hooks';
-import { syncDatabase } from '@/core/sync';
 import { newCategorySchema } from '@/features/categories/schemas';
 import { newBrandSchema } from '@/features/brands/schemas';
 import { newUnitSchema } from '@/features/units/schemas';
@@ -106,7 +104,6 @@ interface QuickAddOptionProps {
 export function QuickAddOption({ kind, onCreated }: QuickAddOptionProps) {
   const config = CONFIG[kind];
   const isUnit = kind === 'unit';
-  const db = useDatabase();
   const [open, setOpen] = useState(false);
   const [primary, setPrimary] = useState('');
   const [secondary, setSecondary] = useState('');
@@ -170,7 +167,6 @@ export function QuickAddOption({ kind, onCreated }: QuickAddOptionProps) {
       }
 
       const created = (await res.json()) as { id: string; code?: string | null; name?: string | null };
-      if (db) void syncDatabase(db);
       toast.success(config.success(isUnit ? (created.code ?? normalized) : (created.name ?? normalized)));
       onCreated({
         id: created.id,

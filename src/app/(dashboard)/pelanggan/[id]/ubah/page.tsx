@@ -13,8 +13,6 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 import { customerSchema, type CustomerInput } from '@/features/customers/schemas';
 import type { CustomerRow } from '@/features/customers/types';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
-import { useDatabase } from '@/core/db/hooks';
-import { syncDatabase } from '@/core/sync/index';
 import { WilayahCascadeSearchable } from '@/features/wilayah/components/WilayahCascadeSearchable';
 import { useCustomerGroups } from '@/features/customer-groups/hooks/useCustomerGroups';
 import {
@@ -41,7 +39,6 @@ export default function UbahPelangganPage() {
   const router = useRouter();
   const params = useParams();
   const id = typeof params.id === 'string' ? params.id : (params.id?.[0] ?? '');
-  const db = useDatabase();
   const { groups, isLoading: groupsLoading } = useCustomerGroups();
 
   // --- Role guard -----------------------------------------------------------
@@ -231,8 +228,6 @@ export default function UbahPelangganPage() {
       const saved = await res.json() as CustomerRow;
       toast.success(`Pelanggan "${saved.name}" berhasil diperbarui`);
 
-      // Non-blocking sync
-      if (db) void syncDatabase(db).catch(() => {});
 
       router.push('/pelanggan');
     } finally {

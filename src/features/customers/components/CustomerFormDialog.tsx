@@ -11,8 +11,6 @@ import { toast } from 'sonner';
 import { customerSchema, type CustomerInput } from '@/features/customers/schemas';
 import type { CustomerRow } from '@/features/customers/types';
 import { apiFetch } from '@/core/auth/client';
-import { useDatabase } from '@/core/db/hooks';
-import { syncDatabase } from '@/core/sync/index';
 import { WilayahCascadeSearchable } from '@/features/wilayah/components/WilayahCascadeSearchable';
 import { useCustomerGroups } from '@/features/customer-groups/hooks/useCustomerGroups';
 import {
@@ -70,7 +68,6 @@ export function CustomerFormDialog({
   record,
   onSuccess,
 }: CustomerFormDialogProps) {
-  const db = useDatabase();
   const { groups, isLoading: groupsLoading } = useCustomerGroups();
 
   // --- Next-code state (tambah mode only) ----------------------------------
@@ -266,8 +263,6 @@ export function CustomerFormDialog({
       onSuccess();
       onOpenChange(false);
 
-      // Non-blocking sync
-      if (db) void syncDatabase(db).catch(() => {});
     } finally {
       setIsSubmitting(false);
     }

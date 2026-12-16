@@ -1,30 +1,59 @@
 'use client';
-import { useState, useEffect } from 'react';
-import { Q } from '@nozbe/watermelondb';
-import { useDatabase } from '@/core/db/hooks';
-import CustomerGroup from '@/core/db/models/CustomerGroup';
+import { useCallback, useEffect, useState } from 'react';
+import { apiFetch } from '@/core/auth/client';
 
-export function useCustomerGroups(): { groups: CustomerGroup[]; isLoading: boolean } {
-  const db = useDatabase();
-  const [groups, setGroups] = useState<CustomerGroup[]>([]);
+export interface CustomerGroupRow {
+  id: string;
+  code: string;
+  name: string;
+  discount: number;
+  priceLevel: number;
+}
+
+interface CustomerGroupResponse {
+  id: string;
+  code: string;
+  name: string;
+  discount: number | string;
+  priceLevel: number;
+}
+
+export function useCustomerGroups(): {
+  groups: CustomerGroupRow[];
+  isLoading: boolean;
+  error: string | null;
+  refetch: () => Promise<void>;
+} {
+  const [groups, setGroups] = useState<CustomerGroupRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refetch = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch('/api/customer-groups');
+      if (!res.ok) throw new Error('Gagal memuat grup pelanggan');
+      const json = (await res.json()) as { data?: CustomerGroupResponse[] };
+      setGroups(
+        (json.data ?? []).map((group) => ({
+          id: group.id,
+          code: group.code,
+          name: group.name,
+          discount: Number(group.discount),
+          priceLevel: group.priceLevel,
+        })),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat grup pelanggan');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!db) return;
-    const subscription = db.collections
-      .get<CustomerGroup>('customer_groups')
-      .query(
-        Q.where('deleted_at', Q.eq(null)),
-        Q.sortBy('price_level', Q.asc),
-        Q.sortBy('code', Q.asc)
-      )
-      .observe()
-      .subscribe(result => {
-        setGroups(result);
-        setIsLoading(false);
-      });
-    return () => subscription.unsubscribe();
-  }, [db]);
+    void refetch();
+  }, [refetch]);
 
-  return { groups, isLoading };
+  return { groups, isLoading, error, refetch };
 }

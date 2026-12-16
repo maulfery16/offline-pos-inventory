@@ -21,20 +21,24 @@ function touchDeviceLastSeen(deviceId: string, tenantId: string): void {
   const previous = lastSeenTouchedAt.get(deviceId);
   if (previous && now - previous < LAST_SEEN_THROTTLE_MS) return;
   lastSeenTouchedAt.set(deviceId, now);
-  void prisma.device
-    .updateMany({
-      where: {
-        id: deviceId,
-        tenantId,
-        isRevoked: false,
-        OR: [
-          { lastSeenAt: null },
-          { lastSeenAt: { lt: new Date(now - LAST_SEEN_THROTTLE_MS) } },
-        ],
-      },
-      data: { lastSeenAt: new Date(now) },
-    })
-    .catch(() => {});
+  try {
+    void Promise.resolve(
+      prisma.device.updateMany({
+        where: {
+          id: deviceId,
+          tenantId,
+          isRevoked: false,
+          OR: [
+            { lastSeenAt: null },
+            { lastSeenAt: { lt: new Date(now - LAST_SEEN_THROTTLE_MS) } },
+          ],
+        },
+        data: { lastSeenAt: new Date(now) },
+      }),
+    ).catch(() => {});
+  } catch {
+    // Best-effort activity timestamp; never block an authenticated request.
+  }
 }
 
 /**
