@@ -18,6 +18,10 @@ export default class Transaction extends Model {
   // @ts-ignore
   @field('total_amount') totalAmount!: number
   // @ts-ignore
+  @field('discount_amount') discountAmount!: number
+  // @ts-ignore
+  @field('customer_id') customerId!: string | null
+  // @ts-ignore
   @field('cash_received') cashReceived!: number
   // @ts-ignore
   @readonly @date('created_at') createdAt!: Date

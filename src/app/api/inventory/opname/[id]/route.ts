@@ -10,8 +10,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // GET /api/inventory/opname/[id] — one posted count with its rows.
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   const auth = await authenticateRole(request, ['admin']);
   if (!auth.ok) return auth.response;
   const tenantId = request.headers.get('x-tenant-id');
@@ -19,13 +20,13 @@ export async function GET(
   if (!tenantId || !branchId) {
     return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
   }
-  if (!UUID_RE.test(params.id)) {
+  if (!UUID_RE.test(id)) {
     return NextResponse.json({ error: 'Dokumen tidak valid' }, { status: 400 });
   }
 
   try {
     const opname = await prisma.stockOpname.findFirst({
-      where: { id: params.id, tenantId, branchId },
+      where: { id: id, tenantId, branchId },
       select: {
         id: true,
         documentNumber: true,

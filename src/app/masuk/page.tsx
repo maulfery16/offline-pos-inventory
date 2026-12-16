@@ -6,7 +6,17 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Store, Wifi, WifiOff, Eye, EyeOff, Check, AlertCircle, CloudOff, Tablet } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
-import { getDeviceToken, setDeviceToken, clearDeviceToken, getDeviceAuthHeaders, clearSessionToken, setSessionInfo, setTenantInfo, getTenantInfo } from '@/core/auth/client';
+import { getDeviceToken, setDeviceToken, clearDeviceToken, getDeviceAuthHeaders, clearSessionToken, setSessionInfo, setTenantInfo, getTenantInfo, decodeSessionToken } from '@/core/auth/client';
+import {
+  loadOfflineBranches,
+  loadOfflineCashiers,
+  saveOfflineBranches,
+  saveOfflineCredential,
+  findOfflinePinCredential,
+  findOfflinePasswordCredential,
+  verifyOfflineSecret,
+} from '@/core/auth/offlineCache';
+import { resetLocalDeviceState } from '@/core/db/reset';
 import { usePendingSyncCount } from '@/core/sync/usePendingSyncCount';
 import { deviceRegistrationSchema, kasirLoginSchema, adminLoginSchema, type DeviceRegistrationForm, type AdminLoginForm } from '@/core/auth/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
@@ -26,11 +36,7 @@ export default function MasukPage() {
   const [selectedRole, setSelectedRole] = useState<Role>('kasir');
   const [pin, setPin] = useState('');
   const [selectedKasir, setSelectedKasir] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [selectedCabang, setSelectedCabang] = useState('semua');
-  const [rememberDevice, setRememberDevice] = useState(true);
   const [isOffline, setIsOffline] = useState(false);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -40,9 +46,7 @@ export default function MasukPage() {
   const [storedTenantInfo, setStoredTenantInfo] = useState<ReturnType<typeof getTenantInfo>>(null);
   // Re-read tenant info after hydration (localStorage unavailable during SSR)
   useEffect(() => { setStoredTenantInfo(getTenantInfo()); }, []);
-  const [cabangOptions, setCabangOptions] = useState<{ value: string; label: string }[]>([
-    { value: 'semua', label: 'Semua cabang (konsolidasi)' }, // default fallback
-  ]);
+  const [cabangOptions, setCabangOptions] = useState<{ value: string; label: string }[]>([]);
   const [cabangLoading, setCabangLoading] = useState(false);
   const [lastSyncDisplay, setLastSyncDisplay] = useState<string | null>(null);
 
@@ -62,7 +66,6 @@ export default function MasukPage() {
   });
 
   const {
-    register: registerKasir,
     handleSubmit: handleSubmitKasir,
     control: controlKasir,
     setError: setKasirError,
@@ -78,7 +81,7 @@ export default function MasukPage() {
     formState: { errors: adminErrors },
   } = useForm<AdminLoginForm>({
     resolver: zodResolver(adminLoginSchema),
-    defaultValues: { rememberDevice: true, cabang: 'semua' },
+    defaultValues: { rememberDevice: true, cabang: '' },
   });
 
   const pinRef = useRef('');
@@ -104,6 +107,7 @@ export default function MasukPage() {
         return r.ok ? r.json() : null;
       })
       .then((data) => {
+        if (!data) return;
         const list = data?.data ?? data?.users ?? [];
         if (list.length > 0) {
           setKasirList(list.map((u: { id: string; name: string; shift?: string }) => ({
@@ -112,10 +116,20 @@ export default function MasukPage() {
           })));
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        const cached = loadOfflineCashiers();
+        if (cached.length > 0) {
+          setKasirList(cached.map((c) => ({ value: c.userId, label: c.userName })));
+        }
+      });
   };
 
   useEffect(() => {
+    setIsOffline(!navigator.onLine);
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     const token = getDeviceToken();
     setDeviceTokenState(token);
     if (!token) {
@@ -123,6 +137,10 @@ export default function MasukPage() {
       return;
     }
     loadKasirList(token);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -140,20 +158,18 @@ export default function MasukPage() {
         return r.ok ? r.json() : null;
       })
       .then((data) => {
-        const branches = data?.data ?? data?.branches ?? [];
+        if (!data) return;
+        const branches = (data?.data ?? data?.branches ?? []) as Array<{ id: string; name: string }>;
         if (branches.length > 0) {
-          const options = [
-            { value: 'semua', label: 'Semua cabang (konsolidasi)' },
-            ...branches.map((b: { id: string; name: string; code?: string }) => ({
-              value: b.id,
-              label: b.name,
-            })),
-          ];
-          setCabangOptions(options);
+          saveOfflineBranches(branches);
+          setCabangOptions(branches.map((b) => ({ value: b.id, label: b.name })));
         }
       })
       .catch(() => {
-        // Keep default fallback options on error
+        const cached = loadOfflineBranches();
+        if (cached.length > 0) {
+          setCabangOptions(cached.map((b) => ({ value: b.id, label: b.name })));
+        }
       })
       .finally(() => setCabangLoading(false));
   }, [deviceToken]);
@@ -179,6 +195,7 @@ export default function MasukPage() {
         return;
       }
       const resData = await res.json();
+      await resetLocalDeviceState();
       setDeviceToken(resData.token);
       setDeviceTokenState(resData.token);
       if (resData.tenantName || resData.branchName) {
@@ -236,10 +253,39 @@ export default function MasukPage() {
         return;
       }
       const resData = await res.json();
+      await saveOfflineCredential({
+        key: `pin:${resData.userId}`,
+        userId: resData.userId,
+        userName: resData.userName,
+        role: resData.role,
+        tenantId: resData.tenantId,
+        branchId: resData.branchId,
+        deviceId: resData.deviceId,
+        secret: currentPin,
+      });
       persistSession(resData);
       router.push('/kasir');
     } catch {
-      setKasirError('pin', { type: 'manual', message: 'Koneksi gagal. Periksa jaringan internet.' });
+      const cached = findOfflinePinCredential(data.kasirId);
+      if (cached && (await verifyOfflineSecret(cached, currentPin))) {
+        persistSession({
+          role: cached.role,
+          userName: cached.userName,
+          userId: cached.userId,
+          tenantId: cached.tenantId,
+          branchId: cached.branchId,
+          deviceId: cached.deviceId,
+          expiresAt: Date.now() + 8 * 60 * 60 * 1000,
+        });
+        router.push('/kasir');
+        return;
+      }
+      setKasirError('pin', {
+        type: 'manual',
+        message: cached
+          ? 'PIN salah. Coba lagi.'
+          : 'Offline dan belum ada login tersimpan untuk kasir ini di perangkat. Sambungkan internet sekali.',
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -282,44 +328,17 @@ export default function MasukPage() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSubmitting) return;
-    setError('');
-
-    if (selectedRole === 'kasir') {
-      if (!selectedKasir) { setError('Pilih kasir aktif terlebih dahulu.'); return; }
-      if (pin.length < 4) { setError('PIN harus 4–6 digit angka.'); return; }
-      setIsSubmitting(true);
-      try {
-        const res = await fetch('/api/auth/pin-verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...getDeviceAuthHeaders() },
-          body: JSON.stringify({ userId: selectedKasir, pin }),
-        });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          setError(data.error || 'PIN salah. Coba lagi.');
-          return;
-        }
-        const data = await res.json();
-        persistSession(data);
-        router.push('/kasir');
-      } catch {
-        setError('Koneksi gagal. Periksa jaringan internet.');
-      } finally {
-        setIsSubmitting(false);
-      }
-    }
-  };
-
   const onAdminSubmit = handleSubmitAdmin(async (data: AdminLoginForm) => {
     setIsSubmitting(true);
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getDeviceAuthHeaders() },
-        body: JSON.stringify({ email: data.email, password: data.password }),
+        body: JSON.stringify({
+          email: data.email,
+          password: data.password,
+          branchId: selectedRole === 'owner' ? data.cabang : undefined,
+        }),
       });
       if (!res.ok) {
         const resData = await res.json().catch(() => ({}));
@@ -327,10 +346,40 @@ export default function MasukPage() {
         return;
       }
       const resData = await res.json();
+      await saveOfflineCredential({
+        key: `email:${data.email.toLowerCase().trim()}`,
+        userId: resData.userId,
+        userName: resData.userName,
+        role: resData.role,
+        tenantId: resData.tenantId,
+        branchId: resData.branchId,
+        deviceId: resData.deviceId,
+        secret: data.password,
+      });
       persistSession(resData);
       router.push(selectedRole === 'owner' ? '/laporan' : '/inventaris');
     } catch {
-      setError('Koneksi gagal. Periksa jaringan internet.');
+      const cached = findOfflinePasswordCredential(data.email);
+      if (cached && (await verifyOfflineSecret(cached, data.password))) {
+        const chosenBranch =
+          selectedRole === 'owner' ? data.cabang : cached.branchId;
+        persistSession({
+          role: cached.role,
+          userName: cached.userName,
+          userId: cached.userId,
+          tenantId: cached.tenantId,
+          branchId: chosenBranch || cached.branchId,
+          deviceId: cached.deviceId,
+          expiresAt: Date.now() + 8 * 60 * 60 * 1000,
+        });
+        router.push(cached.role === 'owner' ? '/laporan' : '/inventaris');
+        return;
+      }
+      setError(
+        cached
+          ? 'Email atau kata sandi salah.'
+          : 'Offline dan belum ada login tersimpan di perangkat ini. Sambungkan internet sekali.',
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -340,18 +389,30 @@ export default function MasukPage() {
 
   const handleRoleChange = (role: Role) => {
     setSelectedRole(role);
-    // Admin hanya melihat satu cabang — jangan biarkan 'semua' tetap terpilih.
     if (role === 'admin') {
-      setAdminValue('cabang', 'pusat');
+      setAdminValue('cabang', deviceBranchId || '');
     } else if (role === 'owner') {
-      setAdminValue('cabang', 'semua');
+      setAdminValue('cabang', cabangOptions[0]?.value ?? '');
     }
   };
 
   // Filter cabang by role: admin never sees the konsolidasi option.
   const adminCabang = watchAdmin('cabang');
+  const deviceBranchId = (() => {
+    if (!deviceToken) return '';
+    const payload = decodeSessionToken<{ branchId?: string }>(deviceToken);
+    return payload?.branchId ?? '';
+  })();
   const visibleCabangOptions =
-    selectedRole === 'admin' ? cabangOptions.filter((o) => o.value !== 'semua') : cabangOptions;
+    selectedRole === 'admin'
+      ? cabangOptions.filter((o) => o.value === deviceBranchId)
+      : cabangOptions;
+
+  useEffect(() => {
+    if (!adminCabang && visibleCabangOptions.length > 0) {
+      setAdminValue('cabang', visibleCabangOptions[0].value);
+    }
+  }, [adminCabang, visibleCabangOptions, setAdminValue]);
 
   return (
     <div className="min-h-screen flex items-start sm:items-center justify-center bg-[#f2f4f7] text-[#182230] p-4 sm:p-6 lg:p-8">
@@ -374,7 +435,11 @@ export default function MasukPage() {
                   : (lastSyncDisplay ?? 'Online — tersinkron')}
               </span>
               {isOffline && (
-                <span className="text-xs">Kamu tetap bisa masuk, transaksi akan tersinkron otomatis.</span>
+                <span className="text-xs">
+                  {kasirList.length > 0
+                    ? 'Kamu bisa masuk dengan PIN yang pernah dipakai di perangkat ini.'
+                    : 'Sambungkan internet sekali untuk menyimpan login offline di perangkat ini.'}
+                </span>
               )}
             </span>
           </div>
@@ -686,7 +751,7 @@ export default function MasukPage() {
                     />
                   </div>
                   <FieldError>{adminErrors.cabang?.message}</FieldError>
-                  <p className="text-xs text-[#5a6675]">Admin hanya melihat satu cabang; owner dapat melihat seluruh cabang sekaligus.</p>
+                  <p className="text-xs text-[#5a6675]">Admin terkunci ke cabang perangkat ini; owner dapat memilih cabang tujuan laporan.</p>
                 </div>
 
                 <div className="grid gap-1">

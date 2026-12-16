@@ -2,17 +2,19 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
-import type { Prisma } from '@prisma/client';
-import { applyFefoDeduction } from '@/features/inventory/fefoDeduction';
-import { recordMovement } from '@/features/inventory/movements';
-import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { countUnitReferences } from '@/features/units/lib/unitReferences';
+import {
+  applyTransaction,
+  isTransientSyncError,
+  type PriceAnomaly,
+  type WDBTransactionRecord,
+  type WDBTransactionItemRecord,
+} from '@/features/sync/processTransaction';
 
 // A pull and a concurrent write can cross: the row's timestamp is taken before
 // the read but it commits after it. Re-read a short window so the write is
 // visible on the next pull. Prisma interactive transactions time out at 5s.
 const SYNC_OVERLAP_MS = 60_000;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 import { requireActiveDevice } from '@/core/auth/requireRole';
 // ---------------------------------------------------------------------------
 // GET /api/sync?lastPulledAt={timestamp}
@@ -44,21 +46,112 @@ export async function GET(request: NextRequest) {
     const conversionsWatermark = newTables.has('unit_conversions') ? new Date(0) : lastPulledAt;
     const priceTiersSince = newTables.has('price_tiers') ? new Date(0) : pullSince;
     const priceTiersWatermark = newTables.has('price_tiers') ? new Date(0) : lastPulledAt;
+
+    // Pull independent tables in parallel to keep initial/changed sync fast.
+    const [
+      products,
+      batches,
+      units,
+      categories,
+      brands,
+      customerGroups,
+      unitConversions,
+      priceTiers,
+      customers,
+    ] = await Promise.all([
+      prisma.product.findMany({
+        where: {
+          tenantId,
+          ...(refillTables.has('products')
+            ? {}
+            : {
+                OR: [
+                  { createdAt: { gt: pullSince } },
+                  { updatedAt: { gt: pullSince } },
+                ],
+              }),
+        },
+      }),
+      prisma.inventoryBatch.findMany({
+        where: {
+          tenantId,
+          branchId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+      prisma.unit.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+      prisma.category.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+      prisma.brand.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+      prisma.customerGroup.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+            { deletedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+      prisma.unitConversion.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: conversionsSince } },
+            { updatedAt: { gt: conversionsSince } },
+            { deletedAt: { gt: conversionsSince } },
+          ],
+        },
+      }),
+      prisma.priceTier.findMany({
+        where: {
+          product: { tenantId },
+          OR: [
+            { createdAt: { gt: priceTiersSince } },
+            { updatedAt: { gt: priceTiersSince } },
+            { deletedAt: { gt: priceTiersSince } },
+          ],
+        },
+      }),
+      prisma.customer.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { createdAt: { gt: pullSince } },
+            { updatedAt: { gt: pullSince } },
+            { deletedAt: { gt: pullSince } },
+          ],
+        },
+      }),
+    ]);
     // Pull products for this tenant. A refill (new local columns) must send
     // every product, not only rows touched since the last pull.
-    const products = await prisma.product.findMany({
-      where: {
-        tenantId,
-        ...(refillTables.has('products')
-          ? {}
-          : {
-              OR: [
-                { createdAt: { gt: pullSince } },
-                { updatedAt: { gt: pullSince } },
-              ],
-            }),
-      },
-    });
     const createdProducts = products.filter(
       (p) => !p.deletedAt && p.createdAt > lastPulledAt
     );
@@ -75,16 +168,6 @@ export async function GET(request: NextRequest) {
       .filter((p) => p.deletedAt !== null)
       .map((p) => p.id);
     // Pull inventory batches for this tenant+branch
-    const batches = await prisma.inventoryBatch.findMany({
-      where: {
-        tenantId,
-        branchId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdBatches = batches.filter(
       (b) => !b.deletedAt && b.createdAt > lastPulledAt
     );
@@ -95,15 +178,6 @@ export async function GET(request: NextRequest) {
       .filter((b) => b.deletedAt !== null)
       .map((b) => b.id);
     // Pull units for this tenant (not branch-specific)
-    const units = await prisma.unit.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdUnits = units.filter(
       (u) => !u.deletedAt && u.createdAt > lastPulledAt
     );
@@ -115,15 +189,6 @@ export async function GET(request: NextRequest) {
       .map((u) => u.id);
 
     // Pull categories for this tenant
-    const categories = await prisma.category.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdCategories = categories.filter(
       (c) => !c.deletedAt && c.createdAt > lastPulledAt
     );
@@ -135,15 +200,6 @@ export async function GET(request: NextRequest) {
       .map((c) => c.id);
 
     // Pull brands for this tenant
-    const brands = await prisma.brand.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdBrands = brands.filter(
       (b) => !b.deletedAt && b.createdAt > lastPulledAt
     );
@@ -155,16 +211,6 @@ export async function GET(request: NextRequest) {
       .map((b) => b.id);
 
     // Pull customer groups for this tenant
-    const customerGroups = await prisma.customerGroup.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-          { deletedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdCustomerGroups = customerGroups.filter(
       (g) => !g.deletedAt && g.createdAt > lastPulledAt
     );
@@ -176,16 +222,6 @@ export async function GET(request: NextRequest) {
       .map((g) => g.id);
 
     // Pull unit conversions (soft delete → tombstone) untuk harga satuan di kasir
-    const unitConversions = await prisma.unitConversion.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: conversionsSince } },
-          { updatedAt: { gt: conversionsSince } },
-          { deletedAt: { gt: conversionsSince } },
-        ],
-      },
-    });
     const createdUnitConversions = unitConversions.filter(
       (c) => !c.deletedAt && c.createdAt > conversionsWatermark,
     );
@@ -200,16 +236,6 @@ export async function GET(request: NextRequest) {
       .map((c) => c.id);
 
     // Pull price tiers (soft delete → tombstone)
-    const priceTiers = await prisma.priceTier.findMany({
-      where: {
-        product: { tenantId },
-        OR: [
-          { createdAt: { gt: priceTiersSince } },
-          { updatedAt: { gt: priceTiersSince } },
-          { deletedAt: { gt: priceTiersSince } },
-        ],
-      },
-    });
     const createdPriceTiers = priceTiers.filter(
       (t) => !t.deletedAt && t.createdAt > priceTiersWatermark,
     );
@@ -316,16 +342,6 @@ export async function GET(request: NextRequest) {
 
     /** Feature: master-pelanggan, Task 6.1 */
     // Pull customers for this tenant (Feature: master-pelanggan, Task 6.1)
-    const customers = await prisma.customer.findMany({
-      where: {
-        tenantId,
-        OR: [
-          { createdAt: { gt: pullSince } },
-          { updatedAt: { gt: pullSince } },
-          { deletedAt: { gt: pullSince } },
-        ],
-      },
-    });
     const createdCustomers = customers.filter(
       (c) => !c.deletedAt && c.createdAt > lastPulledAt
     );
@@ -419,28 +435,6 @@ export async function GET(request: NextRequest) {
 // WatermelonDB sync push — processes offline transactions with FEFO deduction
 // ---------------------------------------------------------------------------
 // WatermelonDB pushes records with snake_case column names matching the local schema.
-// These interfaces reflect what actually arrives in the push payload.
-interface WDBTransactionRecord {
-  id: string;
-  branch_id: string;
-  cashier_id?: string;
-  payment_method: string;
-  total_amount: number;
-  cash_received?: number;
-  status?: string;
-  created_at?: number;  // ms timestamp from WatermelonDB
-  synced_at?: number | null;
-}
-interface WDBTransactionItemRecord {
-  id: string;
-  transaction_id: string;
-  product_id: string;
-  product_name?: string;
-  quantity: number;
-  selling_price: number;
-  unit_id?: string | null;
-  unit_factor?: number | null;
-}
 interface WDBUnitRecord {
   id: string;
   tenant_id: string;
@@ -480,255 +474,31 @@ export async function POST(request: NextRequest) {
     let processedCount = 0;
     let failedCount = 0;
     const anomalies: { transactionId: string; productId: string; shortfall: number }[] = [];
+    const priceAnomalies: PriceAnomaly[] = [];
+
+    const itemsByTransaction = new Map<string, WDBTransactionItemRecord[]>();
+    for (const item of rawItems) {
+      const key = String(item?.transaction_id ?? '');
+      const list = itemsByTransaction.get(key) ?? [];
+      list.push(item);
+      itemsByTransaction.set(key, list);
+    }
 
     for (const tx of rawTransactions) {
-      // transaction_items are pushed as a separate flat array keyed by transaction_id
-      const txItems = rawItems.filter((i) => i.transaction_id === tx?.id);
-      const txAnomalies: { transactionId: string; productId: string; shortfall: number }[] = [];
-
+      const txItems = itemsByTransaction.get(String(tx?.id ?? '')) ?? [];
       try {
-        // Validate before touching the DB. A malformed transaction is
-        // quarantined below instead of blocking every later sale on the device.
-        if (!tx || typeof tx.id !== 'string' || !UUID_RE.test(tx.id)) {
-          throw new Error('Invalid transaction id');
-        }
-        if (txItems.length === 0) {
-          throw new Error('Transaction has no items');
-        }
-        for (const item of txItems) {
-          if (typeof item.product_id !== 'string' || !item.product_id) {
-            throw new Error('Invalid product_id');
-          }
-          const qty = Number(item.quantity);
-          if (!Number.isInteger(qty) || qty <= 0) {
-            throw new Error(`Invalid quantity: ${item.quantity}`);
-          }
-          const price = Number(item.selling_price);
-          if (!Number.isFinite(price) || price < 0) {
-            throw new Error(`Invalid selling_price: ${item.selling_price}`);
-          }
-          if (item.unit_id != null && typeof item.unit_id !== 'string') {
-            throw new Error('Invalid unit_id');
-          }
-        }
-
-        // The client sends the line items; the server owns the bill total.
-        const computedTotal = Math.round(
-          txItems.reduce(
-            (sum, item) => sum + Number(item.quantity) * Number(item.selling_price),
-            0,
-          ) * 100,
-        ) / 100;
-
-        // Process each transaction in its own Prisma transaction for row-level safety
-        await prisma.$transaction(async (prismaTx: Prisma.TransactionClient) => {
-          // Idempotent upsert — skip if UUID already exists
-          const existing = await prismaTx.transaction.findUnique({
-            where: { id: tx.id },
-          });
-          if (existing) return;
-          // Generate receipt number server-side (WatermelonDB schema has no receiptNumber column)
-          const receiptNumber = `RCP-${tx.id.slice(0, 8).toUpperCase()}`;
-          const createdMs = Number(tx.created_at);
-          const transactionDate =
-            Number.isFinite(createdMs) && createdMs > 0 ? new Date(createdMs) : new Date();
-          const paymentMethod = String(tx.payment_method ?? 'tunai').toLowerCase();
-
-          // Create the transaction record — tenantId/branchId always from JWT
-          await prismaTx.transaction.create({
-            data: {
-              id: tx.id,
-              tenantId,
-              branchId,
-              deviceId,
-              receiptNumber,
-              totalAmount: computedTotal,
-              paymentMethod,
-              cashierPinUsed: undefined,
-              transactionDate,
-            },
-          });
-
-          for (const item of txItems) {
-            // Resolve the product — accept either a UUID or a SKU string (defensive,
-            // matches the same pattern used in /api/inbound). itemType drives FEFO.
-            const isUuid = UUID_RE.test(item.product_id);
-            const product = await prismaTx.product.findFirst({
-              where: isUuid
-                ? { id: item.product_id, tenantId, deletedAt: null }
-                : { sku: item.product_id, tenantId, deletedAt: null },
-              select: { id: true, itemType: true, baseUnitId: true, baseCost: true },
-            });
-            if (!product) {
-              throw new Error(`Product not found: ${item.product_id}`);
-            }
-            const resolvedProductId = product.id;
-            const isStockItem =
-              product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV;
-
-            // Satuan jual divalidasi di server — faktor dari DB, bukan dari payload klien
-            let unitId: string | null = null;
-            let unitFactor = 1;
-            if (item.unit_id) {
-              if (item.unit_id === product.baseUnitId) {
-                unitId = item.unit_id;
-              } else {
-                const conversion = await prismaTx.unitConversion.findFirst({
-                  where: {
-                    productId: resolvedProductId,
-                    unitId: item.unit_id,
-                    deletedAt: null,
-                  },
-                  select: { conversionFactor: true },
-                });
-                if (conversion) {
-                  unitId = item.unit_id;
-                  unitFactor = conversion.conversionFactor;
-                } else {
-                  // Satuan tidak dikenal untuk produk ini → jangan simpan referensi palsu
-                  console.warn(
-                    `[POST /api/sync] unit ${item.unit_id} bukan satuan jual produk ${resolvedProductId}`,
-                  );
-                }
-              }
-            }
-            // Stok & FEFO selalu dalam satuan dasar
-            const baseQty = Number(item.quantity) * unitFactor;
-
-            // Create transaction item
-            const txItem = await prismaTx.transactionItem.create({
-              data: {
-                transactionId: tx.id,
-                productId: resolvedProductId,
-                unitId,
-                unitFactor,
-                quantity: Number(item.quantity),
-                sellingPrice: Number(item.selling_price),
-                discountAmount: 0,
-              },
-            });
-            // FEFO deduction: lock batches with SELECT FOR UPDATE
-            // Sort by expiryDate ASC NULLS LAST, receivedDate ASC
-            const batches = await prismaTx.$queryRaw<
-              Array<{
-                id: string;
-                currentQty: number;
-                unitCost: string;
-                batchNumber: string | null;
-              }>
-            >`
-              SELECT id, "currentQty", "unitCost", "batchNumber"
-              FROM inventory_batches
-              WHERE "tenantId" = ${tenantId}::uuid
-                AND "branchId" = ${branchId}::uuid
-                AND "productId" = ${resolvedProductId}::uuid
-                AND "deletedAt" IS NULL
-                AND "isBlocked" = false
-                AND (
-                  "expiryDate" IS NULL
-                  OR "expiryDate"::date >= (NOW() AT TIME ZONE 'Asia/Jakarta')::date
-                )
-              ORDER BY
-                "expiryDate" ASC NULLS LAST,
-                "receivedDate" ASC
-              FOR UPDATE
-            `;
-            // SRV/NON-INV produce no deductions (see applyFefoDeduction)
-            const currentQtyById = new Map(batches.map(b => [b.id, Number(b.currentQty)]));
-            const batchNumberById = new Map(batches.map(b => [b.id, b.batchNumber]));
-            const deductions = applyFefoDeduction(
-              product,
-              baseQty,
-              batches.map(b => ({
-                id: b.id,
-                currentQty: Number(b.currentQty),
-                unitCost: parseFloat(b.unitCost),
-              })),
-            );
-            let applied = 0;
-            for (const d of deductions) {
-              // Insert FEFO ledger entry
-              await prismaTx.transactionItemBatch.create({
-                data: {
-                  transactionItemId: txItem.id,
-                  inventoryBatchId: d.batchId,
-                  qtyDeducted: d.qtyDeducted,
-                  costApplied: d.costApplied,
-                },
-              });
-              const newQty = (currentQtyById.get(d.batchId) ?? 0) - d.qtyDeducted;
-              await prismaTx.$executeRaw`
-                UPDATE inventory_batches
-                SET "currentQty" = ${newQty},
-                    "updatedAt" = NOW()
-                WHERE id = ${d.batchId}::uuid
-              `;
-              await recordMovement(prismaTx, {
-                tenantId,
-                branchId,
-                productId: resolvedProductId,
-                batchId: d.batchId,
-                batchNumber: batchNumberById.get(d.batchId) ?? null,
-                type: 'sale',
-                qtyDelta: -d.qtyDeducted,
-                unitCost: d.costApplied,
-                referenceType: 'transaction',
-                referenceId: tx.id,
-                referenceNumber: receiptNumber,
-                createdAt: transactionDate,
-              });
-              applied += d.qtyDeducted;
-            }
-            // If stock was insufficient, record the missing units as a negative
-            // anomaly batch. It is the quantity the admin has to review/correct.
-            const remaining = baseQty - applied;
-            if (isStockItem && remaining > 0) {
-              const lastCost = deductions.length > 0
-                ? deductions[deductions.length - 1].costApplied
-                : Number(product.baseCost ?? 0);
-              const anomalyBatch = await prismaTx.inventoryBatch.create({
-                data: {
-                  tenantId,
-                  branchId,
-                  productId: resolvedProductId,
-                  batchNumber: `ANOMALI-${tx.id.slice(0, 8)}`,
-                  receivedDate: new Date(),
-                  expiryDate: null,
-                  unitCost: lastCost,
-                  initialQty: 0,
-                  currentQty: -remaining,
-                  hasAnomalyFlag: true,
-                },
-              });
-              await recordMovement(prismaTx, {
-                tenantId,
-                branchId,
-                productId: resolvedProductId,
-                batchId: anomalyBatch.id,
-                batchNumber: anomalyBatch.batchNumber,
-                type: 'anomaly',
-                qtyDelta: -remaining,
-                unitCost: lastCost,
-                referenceType: 'transaction',
-                referenceId: tx.id,
-                referenceNumber: receiptNumber,
-                note: 'Stok kurang saat sinkronisasi',
-                createdAt: transactionDate,
-              });
-              txAnomalies.push({
-                transactionId: tx.id,
-                productId: resolvedProductId,
-                shortfall: remaining,
-              });
-            }
-          }
+        const result = await applyTransaction(prisma, tx, txItems, {
+          tenantId,
+          branchId,
+          deviceId,
         });
-        anomalies.push(...txAnomalies);
+        anomalies.push(...result.anomalies);
+        priceAnomalies.push(...result.priceAnomalies);
         processedCount++;
       } catch (error) {
-        // Quarantine the sale and let the rest of the queue through. WatermelonDB
-        // marks the whole push as synced on a 2xx, so the raw payload is kept
-        // here for manual repair/replay.
+        if (isTransientSyncError(error)) throw error;
+        // Permanent failure: quarantine the sale and let the rest of the queue
+        // through. Admins can review and replay it from Pengaturan → Sinkronisasi.
         failedCount++;
         const message = error instanceof Error ? error.message : String(error);
         console.error(`[POST /api/sync] transaction ${tx?.id} failed:`, message);
@@ -852,7 +622,7 @@ export async function POST(request: NextRequest) {
         );
       }
     }
-    return NextResponse.json({ processedCount, failedCount, anomalies });
+    return NextResponse.json({ processedCount, failedCount, anomalies, priceAnomalies });
   } catch (error) {
     console.error('[POST /api/sync]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

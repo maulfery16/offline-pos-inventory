@@ -60,7 +60,11 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { email, password } = body as { email?: string; password?: string };
+    const { email, password, branchId: requestedBranchId } = body as {
+      email?: string;
+      password?: string;
+      branchId?: string;
+    };
 
     if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
       return NextResponse.json(
@@ -105,10 +109,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let sessionBranchId = branchId;
+    if (requestedBranchId && requestedBranchId !== branchId) {
+      if (user.role !== 'owner') {
+        return NextResponse.json(
+          { error: 'Hanya owner yang dapat memilih cabang lain.' },
+          { status: 403 },
+        );
+      }
+      const branch = await prisma.branch.findFirst({
+        where: { id: requestedBranchId, tenantId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!branch) {
+        return NextResponse.json({ error: 'Cabang tidak ditemukan' }, { status: 400 });
+      }
+      sessionBranchId = branch.id;
+    }
+
     const sessionToken = await signJWT(
       {
         tenantId,
-        branchId,
+        branchId: sessionBranchId,
         deviceId,
         role: user.role as UserRole,
         userId: user.id,
@@ -121,7 +143,7 @@ export async function POST(request: NextRequest) {
       userName: user.name,
       role: user.role,
       userId: user.id,
-      branchId,
+      branchId: sessionBranchId,
       tenantId,
       deviceId,
       expiresAt: Date.now() + SESSION_MAX_AGE_SECONDS * 1000,

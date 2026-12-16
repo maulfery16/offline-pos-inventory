@@ -25,7 +25,7 @@ export function filterActive<T extends { deletedAt: Date | null }>(
 export function buildCustomerWhere(
   tenantId: string,
   q?: string,
-  sort?: SortField,
+  _sort?: SortField,
 ): Prisma.CustomerWhereInput {
   const where: Prisma.CustomerWhereInput = {
     tenantId,

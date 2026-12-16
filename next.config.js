@@ -4,6 +4,9 @@ const withPWA = require('next-pwa')({
   disable: process.env.NODE_ENV === 'development',
   register: true,
   skipWaiting: true,
+  // App Router webpack assets include server-only manifests that 404 in production;
+  // precaching any of them makes SW install fail. Precache only static chunks.
+  buildExcludes: [({ asset }) => !asset.name.startsWith('static/')],
   fallbacks: {
     document: '/offline.html',
   },
@@ -27,9 +30,7 @@ const withPWA = require('next-pwa')({
 
 const nextConfig = {
   reactStrictMode: true,
-  experimental: {
-    typedRoutes: false,
-  },
+  typedRoutes: false,
   async headers() {
     const isDev = process.env.NODE_ENV === 'development';
     const csp = [

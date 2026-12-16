@@ -21,6 +21,7 @@
  */
 
 import { existsSync, readFileSync } from 'fs';
+import { randomUUID } from 'crypto';
 import path from 'path';
 import { parse } from 'csv-parse/sync';
 import { PrismaClient } from '@prisma/client';
@@ -421,7 +422,8 @@ async function main() {
   }
 
   // ── Users ──────────────────────────────────────────────────────────────────
-  const dummyHash = await bcrypt.hash('0000', 12);
+  // Unusable PIN for email-only accounts; never share a known default PIN.
+  const dummyHash = await bcrypt.hash(`unused-${randomUUID()}-${Math.random()}`, 12);
 
   const existingKasir = await prisma.user.findUnique({
     where: { tenantId_email: { tenantId: tenant.id, email: 'budi@rbbl.id' } },

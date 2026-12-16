@@ -24,7 +24,7 @@ type WilayahErrors = Partial<Record<keyof WilayahValue, string>>;
 
 interface WilayahCascadeProps {
   value: WilayahValue;
-  onChange: (val: WilayahValue) => void;
+  onChange: (_val: WilayahValue) => void;
   disabled?: boolean;
 }
 

@@ -3,17 +3,19 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
+import { authenticateRole } from '@/core/auth/requireRole';
+import { summarizeShift } from '@/features/reports/shiftSummary';
+import { getOpenShiftSummary } from '@/features/reports/getOpenShiftSummary';
 
-import { requireRole } from '@/core/auth/requireRole';
 // POST /api/reports/shift/close
 // Body: { cashAmount: number, note?: string }
-// The shift window is per device (one till), and the status is derived from
-// the counted variance. A late-synced sale belongs to the shift that is open
-// when it reaches the server, so the window uses the server-side createdAt.
+// The shift window is per device (one till). Expected cash and status are
+// computed from the same transaction set as GET /api/reports/shift/open, so the
+// screen and the stored report always agree.
 export async function POST(request: NextRequest) {
   try {
-    const denied = await requireRole(request, ['admin', 'owner']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin', 'owner', 'kasir']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const branchId = request.headers.get('x-branch-id');
     const deviceId = request.headers.get('x-device-id');
@@ -22,48 +24,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
-    const body = await request.json();
+    let body: { cashAmount?: unknown; note?: unknown };
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Format permintaan tidak valid' }, { status: 400 });
+    }
     const { cashAmount, note } = body;
 
-    if (cashAmount === undefined || cashAmount === null || typeof cashAmount !== 'number') {
+    if (typeof cashAmount !== 'number' || !Number.isFinite(cashAmount) || cashAmount < 0) {
       return NextResponse.json(
-        { error: 'Missing required field: cashAmount (number)' },
+        { error: 'Missing required field: cashAmount (number >= 0)' },
         { status: 400 }
       );
     }
 
-    // Query all transactions since this device's last shift close.
-    const lastShift = await prisma.shiftReport.findFirst({
-      where: { tenantId, branchId, closedByDeviceId: deviceId },
-      orderBy: { closedAt: 'desc' },
-    });
-
-    const since = lastShift?.closedAt ?? new Date(0); // beginning of time if no prior shift
-
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        tenantId,
-        branchId,
-        deviceId,
-        createdAt: { gt: since },
-      },
-    });
-
-    const cashTransactions = transactions.filter(
-      (tx) => tx.paymentMethod.toLowerCase() === 'tunai'
-    );
-
-    const expectedCash = cashTransactions.reduce(
-      (sum, tx) => sum + Number(tx.totalAmount),
-      0
-    );
-
-    const totalRevenue = transactions.reduce(
-      (sum, tx) => sum + Number(tx.totalAmount),
-      0
-    );
-
-    const variance = cashAmount - expectedCash;
+    const summary = await getOpenShiftSummary(prisma, tenantId, branchId, deviceId);
+    const totals = summarizeShift(summary.transactions);
+    const expectedCash = totals.expectedCash;
+    const variance = Math.round((cashAmount - expectedCash) * 100) / 100;
     const resolvedStatus = Math.abs(variance) < 0.005 ? 'ok' : 'review';
 
     const shiftReport = await prisma.shiftReport.create({
@@ -74,10 +53,10 @@ export async function POST(request: NextRequest) {
         physicalCash: cashAmount,
         variance,
         status: resolvedStatus,
-        note: note ?? null,
+        note: typeof note === 'string' && note.trim() ? note.trim() : null,
         closedByDeviceId: deviceId,
-        transactionCount: transactions.length,
-        totalRevenue,
+        transactionCount: totals.transactionCount,
+        totalRevenue: totals.totalRevenue,
       },
     });
 
@@ -88,8 +67,9 @@ export async function POST(request: NextRequest) {
       expectedCash,
       physicalCash: cashAmount,
       variance,
-      transactionCount: transactions.length,
-      totalRevenue,
+      transactionCount: totals.transactionCount,
+      totalRevenue: totals.totalRevenue,
+      paymentBreakdown: totals.paymentBreakdown,
       status: resolvedStatus,
     });
   } catch (error) {

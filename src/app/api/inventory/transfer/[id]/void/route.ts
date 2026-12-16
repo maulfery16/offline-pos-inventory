@@ -32,8 +32,9 @@ class VoidError extends Error {
 // Reverses a transfer while the destination still holds the moved qty.
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   const auth = await authenticateRole(request, ['admin']);
   if (!auth.ok) return auth.response;
   const tenantId = request.headers.get('x-tenant-id');
@@ -47,7 +48,7 @@ export async function POST(
       { status: 403 },
     );
   }
-  if (!UUID_RE.test(params.id)) {
+  if (!UUID_RE.test(id)) {
     return NextResponse.json({ error: 'Dokumen tidak valid' }, { status: 400 });
   }
 
@@ -70,7 +71,7 @@ export async function POST(
     const result = await prisma.$transaction(
       async (tx) => {
         const doc = await tx.stockTransfer.findFirst({
-          where: { id: params.id, tenantId, branchId },
+          where: { id: id, tenantId, branchId },
           select: {
             id: true,
             documentNumber: true,

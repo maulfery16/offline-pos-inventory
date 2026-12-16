@@ -61,3 +61,7 @@ opencode.jsonc
 
 # Impeccable review artifacts
 .impeccable/review/
+
+# Playwright
+/test-results/
+/playwright-report/

@@ -5,11 +5,13 @@ import { ScanBarcode, Sparkles, Wifi, WifiOff, Pause, Trash2, Check, Banknote, Q
 import { NumericFormat } from 'react-number-format';
 import { cn } from '@/shared/utils';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
-import { getSessionInfo, getDeviceAuthHeaders, getTenantInfo } from '@/core/auth/client';
+import { getSessionInfo, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { useDatabase, useProducts, useInventoryBatches, usePosMasterData } from '@/core/db/hooks';
 import { useCartStore, cartKey, type CartItem } from '@/features/pos/store';
 import { resolveSellingPrice } from '@/features/pos/priceResolver';
+import { persistSale } from '@/features/pos/checkout';
+import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 import { useSyncContext } from '@/core/sync/SyncContext';
 import { v4 as uuidv4 } from 'uuid';
 import { Q } from '@nozbe/watermelondb';
@@ -60,7 +62,6 @@ interface CartSnapshot {
 
 
 
-const discount = 0;
 
 export default function KasirPage() {
   useRequireAuth(['kasir']);
@@ -91,6 +92,12 @@ export default function KasirPage() {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [pendingRestoreId, setPendingRestoreId] = useState<string | null>(null);
   const [expiryBlockedMessage, setExpiryBlockedMessage] = useState<string | null>(null);
+  const [isPaying, setIsPaying] = useState(false);
+  const payingRef = useRef(false);
+  const [showShiftDialog, setShowShiftDialog] = useState(false);
+  const [shiftCash, setShiftCash] = useState('');
+  const [shiftNote, setShiftNote] = useState('');
+  const [isClosingShift, setIsClosingShift] = useState(false);
 
   const scanInputRef = useRef<HTMLInputElement>(null);
   const clearConfirmBtnRef = useRef<HTMLButtonElement>(null);
@@ -236,14 +243,27 @@ export default function KasirPage() {
   const storeClearCart = useCartStore(state => state.clearCart);
   const storeSubtotal = useCartStore(state => state.subtotal);
   const storeHeldTransactions = useCartStore(state => state.heldTransactions);
+  const hydrateHeld = useCartStore(state => state.hydrateHeld);
   const cart = cartItems; // alias for existing UI code
+
+  // Restore held carts saved before a reload/crash.
+  useEffect(() => {
+    hydrateHeld();
+  }, [hydrateHeld]);
 
   // P1-A: Auto-focus on mount
   useEffect(() => {
     scanInputRef.current?.focus();
   }, []);
 
-  const total = storeSubtotal();
+  const subtotal = storeSubtotal();
+  const discountPercent = selectedCustomer && selectedGroup ? Number(selectedGroup.discount) : 0;
+  const discountResult =
+    discountPercent > 0
+      ? calculateDiscount(subtotal, discountPercent)
+      : { discountedSubtotal: subtotal, discountAmount: 0 };
+  const discount = discountResult.discountAmount;
+  const total = discountResult.discountedSubtotal;
   const change = Math.max(0, cashReceived - total);
 
   const addToCart = useCallback((product: Product, unitId?: string) => {
@@ -385,10 +405,10 @@ export default function KasirPage() {
     }
     setIsVoidVerifying(true);
     try {
-      const res = await fetch('/api/auth/pin-verify', {
+      const res = await fetch('/api/auth/verify-admin-pin', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getDeviceAuthHeaders() },
-        body: JSON.stringify({ userId: session.userId, pin: voidPin }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: voidPin }),
       });
       if (res.ok) {
         removeFromCart(voidTargetKey!);
@@ -426,46 +446,37 @@ export default function KasirPage() {
 
   // processPayment — writes to WatermelonDB (5.3), never fetch/API (critical constraint)
   const processPayment = useCallback(async () => {
+    if (payingRef.current) return;
     if (cartItems.length === 0) return;
     if (paymentMethod === 'Tunai' && cashReceived < total) return;
     const actualCash = paymentMethod === 'Tunai' ? cashReceived : total;
     const txRef = uuidv4();
     const receiptNumber = `RCP-${txRef.slice(0, 8).toUpperCase()}`;
 
-    // Write transaction to WatermelonDB — NEVER call fetch/API directly
-    if (db) {
-      try {
-        await db.write(async () => {
-          const txCollection = db.collections.get('transactions');
-          await txCollection.create((tx: any) => {
-            tx._raw.id = txRef;
-            tx.branchId = 'local'; // will be overwritten by sync with real branchId from JWT
-            tx.cashierId = sessionInfo?.userId ?? 'local';
-            tx.paymentMethod = paymentMethod.toLowerCase();
-            tx.totalAmount = total;
-            tx.cashReceived = actualCash;
-            tx.status = 'pending_sync';
-            // synced_at stays null until sync engine processes it
-          });
-          const itemsCollection = db.collections.get('transaction_items');
-          for (const item of cartItems) {
-            await itemsCollection.create((ti: any) => {
-              ti.transactionId = txRef;
-              ti.productId = item.productId;
-              ti.productName = item.name;
-              ti.quantity = item.quantity;
-              ti.sellingPrice = item.sellingPrice;
-              ti.unitId = item.unitId || null;
-              ti.unitFactor = item.unitFactor;
-            });
-          }
-        });
-        // Trigger background sync after write (5.4)
-        triggerSync();
-      } catch (err) {
-        console.error('Failed to write transaction to WatermelonDB:', err);
-      }
+    payingRef.current = true;
+    setIsPaying(true);
+    try {
+      await persistSale(db as any, {
+        txRef,
+        cashierId: sessionInfo?.userId ?? 'local',
+        customerId: selectedCustomer?.id ?? null,
+        paymentMethod: paymentMethod.toLowerCase(),
+        totalAmount: total,
+        discountAmount: discount,
+        cashReceived: actualCash,
+        items: cartItems,
+      });
+    } catch (err) {
+      console.error('Failed to write transaction to WatermelonDB:', err);
+      toast.error('Transaksi gagal disimpan. Keranjang tidak diubah — coba lagi.');
+      return;
+    } finally {
+      payingRef.current = false;
+      setIsPaying(false);
     }
+
+    // Trigger background sync after the local commit succeeds.
+    triggerSync();
 
     // Build and print receipt — fire-and-forget; never blocks the WatermelonDB write
     const receiptStoreName = storeName;
@@ -481,7 +492,8 @@ export default function KasirPage() {
         unitCode: i.unitCode,
         sellingPrice: i.sellingPrice,
       })),
-      subtotal: total,
+      subtotal,
+      discount,
       paymentMethod: paymentMethod,
       cashReceived: paymentMethod === 'Tunai' ? cashReceived : total,
       change: paymentMethod === 'Tunai' ? change : 0,
@@ -500,7 +512,37 @@ export default function KasirPage() {
     storeClearCart();
     setCustomerId('');
     setCashReceived(0);
-  }, [cartItems, paymentMethod, cashReceived, total, change, isOnline, db, triggerSync, storeClearCart]);
+  }, [cartItems, paymentMethod, cashReceived, subtotal, discount, total, change, isOnline, db, triggerSync, storeClearCart, selectedCustomer?.id, sessionInfo?.userId, storeName, branchName, printReceipt]);
+
+  const handleCloseShift = async () => {
+    const cash = Number(shiftCash);
+    if (!Number.isFinite(cash) || cash < 0 || shiftCash === '') {
+      toast.error('Masukkan jumlah kas fisik.');
+      return;
+    }
+    setIsClosingShift(true);
+    try {
+      const res = await fetch('/api/reports/shift/close', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cashAmount: cash, note: shiftNote }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Gagal menutup shift');
+      toast.success(
+        json.status === 'ok'
+          ? 'Shift ditutup. Kas sesuai.'
+          : `Shift ditutup. Selisih ${formatIDR(json.variance)} perlu ditinjau.`,
+      );
+      setShowShiftDialog(false);
+      setShiftCash('');
+      setShiftNote('');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menutup shift');
+    } finally {
+      setIsClosingShift(false);
+    }
+  };
 
   // Keyboard shortcuts: F4 = Hold, F9 = Pay
   useEffect(() => {
@@ -560,6 +602,13 @@ export default function KasirPage() {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">Antrean normal</span>
+            <button
+              type="button"
+              onClick={() => setShowShiftDialog(true)}
+              className="px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#cbd2dc] bg-white text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] cursor-pointer"
+            >
+              Tutup shift
+            </button>
             {/* Printer connect button — hidden if WebUSB not supported */}
             {printerSupported ? (
               <button
@@ -877,12 +926,12 @@ export default function KasirPage() {
           <dl className="grid gap-2 p-4 lg:p-5 border-t border-[#e2e6ec]">
             <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
               <dt>Subtotal</dt>
-              <dd className="tabular-nums">{formatIDR(total)}</dd>
+              <dd className="tabular-nums">{formatIDR(subtotal)}</dd>
             </div>
             {/* P2-D: hide discount row when zero */}
             {discount > 0 && (
               <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
-                <dt>Diskon member</dt>
+                <dt>Diskon member{discountPercent > 0 ? ` (${discountPercent}%)` : ''}</dt>
                 <dd className="tabular-nums">−{formatIDR(discount)}</dd>
               </div>
             )}
@@ -1002,7 +1051,7 @@ export default function KasirPage() {
             <button
               type="button"
               onClick={processPayment}
-              disabled={cart.length === 0 || (paymentMethod === 'Tunai' && cashReceived < total)}
+              disabled={isPaying || cart.length === 0 || (paymentMethod === 'Tunai' && cashReceived < total)}
               className="flex items-center justify-center gap-2 min-h-[48px] w-full px-4 text-[15px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
             >
               <Check className="w-4 h-4" />
@@ -1193,6 +1242,59 @@ export default function KasirPage() {
                 className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer"
               >
                 Ganti keranjang
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Close shift dialog */}
+      {showShiftDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="shift-dialog-title" className="w-[min(440px,92vw)] bg-white border border-[#e2e6ec] rounded-[14px]">
+            <div className="p-5 grid gap-3">
+              <h2 id="shift-dialog-title" className="m-0 text-lg font-bold">Tutup shift kasir</h2>
+              <p className="m-0 text-xs text-[#5a6675]">
+                Hitung uang tunai di laci, lalu masukkan jumlahnya. Sistem menghitung kas seharusnya dari transaksi tunai sejak tutup shift terakhir di perangkat ini.
+              </p>
+              <div className="grid gap-1">
+                <label htmlFor="shift-cash-pos" className="text-xs font-medium text-[#5a6675]">Kas fisik (Rp)</label>
+                <input
+                  id="shift-cash-pos"
+                  type="number"
+                  min={0}
+                  step={1000}
+                  value={shiftCash}
+                  onChange={(e) => setShiftCash(e.target.value)}
+                  placeholder="0"
+                  className="min-h-[44px] px-3 text-[15px] tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                />
+              </div>
+              <div className="grid gap-1">
+                <label htmlFor="shift-note-pos" className="text-xs font-medium text-[#5a6675]">Catatan (opsional)</label>
+                <textarea
+                  id="shift-note-pos"
+                  value={shiftNote}
+                  onChange={(e) => setShiftNote(e.target.value)}
+                  className="min-h-[70px] px-3 py-2 text-sm border border-[#cbd2dc] rounded-[10px] resize-y focus:outline-none focus:border-[#0f6d5f]"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
+              <button
+                type="button"
+                onClick={() => setShowShiftDialog(false)}
+                className="min-h-[42px] px-4 text-sm font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseShift}
+                disabled={isClosingShift}
+                className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer disabled:opacity-55"
+              >
+                {isClosingShift ? 'Menutup…' : 'Tutup shift'}
               </button>
             </div>
           </div>

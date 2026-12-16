@@ -68,7 +68,7 @@ export default function InfoTokoPage() {
       }
     }
     loadTenant();
-  }, [auth?.tenantId, reset]);
+  }, [auth, reset]);
 
   const onSave = handleSubmit(async (data) => {
     if (!originalRef.current || !auth?.tenantId) return;

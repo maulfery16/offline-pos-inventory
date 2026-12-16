@@ -63,8 +63,8 @@ function InlineReadRow({
 }: {
   unit: Unit;
   isAnyActive: boolean;
-  onEdit: (unit: Unit) => void;
-  onDelete: (unit: Unit) => void;
+  onEdit: (_e: Unit) => void;
+  onDelete: (_e: Unit) => void;
 }) {
   return (
     <TableRow>
@@ -125,8 +125,8 @@ function InlineEditRow({
   initialCode: string;
   initialName: string;
   codeError: string | null;
-  onCodeChange: (val: string) => void;
-  onSave: (code: string, name: string) => void;
+  onCodeChange: (_val: string) => void;
+  onSave: (_code: string, _name: string) => void;
   onCancel: () => void;
   saving: boolean;
   maxCode: number;
@@ -215,8 +215,8 @@ function InlineNewRow({
   saving,
 }: {
   codeError: string | null;
-  onCodeChange: (val: string) => void;
-  onSave: (code: string, name: string) => void;
+  onCodeChange: (_val: string) => void;
+  onSave: (_code: string, _name: string) => void;
   onCancel: () => void;
   saving: boolean;
 }) {

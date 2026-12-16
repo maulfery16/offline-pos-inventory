@@ -225,7 +225,7 @@ describe('Property 9 — Soft delete prerequisite check', () => {
           store.customers.set(group.id, customers);
 
           const response = await DELETE(buildDeleteRequest(tenantId, group.id), {
-            params: { id: group.id },
+            params: Promise.resolve({ id: group.id }),
           });
 
           const row = store.groups.find((g) => g.id === group.id)!;

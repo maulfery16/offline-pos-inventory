@@ -3,13 +3,12 @@ import { verifyJWT } from '@/core/auth';
 import type { JWTPayload } from '@/core/auth/types';
 import { SESSION_COOKIE } from '@/core/auth/session';
 
-// NOTE: Middleware runs on the Edge runtime (default) so it can mutate
-// request headers via NextResponse.next({ request: { headers } }).
-// Device revocation (isRevoked) is enforced inside each API route handler
-// via the injected x-device-id header, not here, because Prisma cannot
-// run in the Edge runtime.
+// NOTE: Next 16 proxy convention (formerly middleware). It mutates request
+// headers via NextResponse.next({ request: { headers } }). Device revocation
+// (isRevoked) is enforced inside each API route handler via the injected
+// x-device-id header; keep this file Prisma-free and Edge-compatible.
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Skip auth routes — let them through without JWT verification

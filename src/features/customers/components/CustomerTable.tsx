@@ -27,8 +27,8 @@ import type { CustomerRow, SortField } from '@/features/customers/types'
 // Props
 // ---------------------------------------------------------------------------
 interface CustomerTableProps {
-  onEdit: (customer: CustomerRow) => void
-  onDelete: (customer: CustomerRow) => void
+  onEdit: (_customer: CustomerRow) => void
+  onDelete: (_customer: CustomerRow) => void
 }
 
 // ---------------------------------------------------------------------------
@@ -39,16 +39,6 @@ const ALL_GROUPS = '__all__'
 function formatDiscountType(type: 'PER_ITEM' | 'PER_FAKTUR' | null | undefined): string {
   if (!type) return '-'
   return type === 'PER_ITEM' ? 'Per Item' : 'Per Faktur'
-}
-
-function formatWilayah(customer: CustomerRow): string {
-  const parts = [
-    customer.provinsiId,
-    customer.kabupatenId,
-    customer.kecamatanId,
-    customer.kelurahanId,
-  ].filter(Boolean)
-  return parts.length > 0 ? parts.join(' / ') : '-'
 }
 
 // ---------------------------------------------------------------------------

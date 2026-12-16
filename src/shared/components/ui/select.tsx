@@ -162,7 +162,7 @@ export interface SearchableSelectOption {
 interface SearchableSelectProps {
   id?: string;
   value: string;
-  onValueChange: (next: string) => void;
+  onValueChange: (_next: string) => void;
   options: readonly SearchableSelectOption[];
   placeholder?: string;
   searchPlaceholder?: string;
@@ -178,7 +178,7 @@ function SelectSearchInput({
   placeholder,
 }: {
   value: string;
-  onChange: (next: string) => void;
+  onChange: (_next: string) => void;
   placeholder: string;
 }) {
   const ref = React.useRef<HTMLInputElement>(null);

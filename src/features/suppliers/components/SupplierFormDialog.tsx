@@ -24,7 +24,7 @@ type ApiFieldError = { field: string; message: string };
 interface SupplierFormDialogProps {
   mode: 'tambah' | 'edit';
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onOpenChange: (_open: boolean) => void;
   record?: SupplierRow | null;
   onSuccess: () => void;
 }

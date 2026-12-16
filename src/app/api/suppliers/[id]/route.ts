@@ -14,8 +14,9 @@ import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
 // GET /api/suppliers/[id]
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   const denied = await requireActiveDevice(request);
   if (denied) return denied;
   const tenantId = request.headers.get('x-tenant-id');
@@ -24,7 +25,7 @@ export async function GET(
   }
 
   const supplier = await prisma.supplier.findFirst({
-    where: { id: params.id, tenantId, deletedAt: null },
+    where: { id: id, tenantId, deletedAt: null },
   });
 
   if (!supplier) {
@@ -37,8 +38,9 @@ export async function GET(
 // PATCH /api/suppliers/[id]
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   const denied = await requireRole(request, ['admin']);
   if (denied) return denied;
   const tenantId = request.headers.get('x-tenant-id');
@@ -47,7 +49,7 @@ export async function PATCH(
   }
 
   const existing = await prisma.supplier.findFirst({
-    where: { id: params.id, tenantId, deletedAt: null },
+    where: { id: id, tenantId, deletedAt: null },
   });
   if (!existing) {
     return NextResponse.json({ error: 'Supplier tidak ditemukan' }, { status: 404 });
@@ -59,7 +61,7 @@ export async function PATCH(
 
   const parsed = supplierUpdateSchema.safeParse(rest);
   if (!parsed.success) {
-    const fields = parsed.error.errors.map((e) => ({
+    const fields = parsed.error.issues.map((e) => ({
       field: e.path.join('.'),
       message: e.message,
     }));
@@ -67,7 +69,7 @@ export async function PATCH(
   }
 
   try {
-    const updated = await updateSupplier(tenantId, params.id, parsed.data);
+    const updated = await updateSupplier(tenantId, id, parsed.data);
     return NextResponse.json(updated);
   } catch (e: unknown) {
     if (e instanceof Error && e.message === 'NOT_FOUND') {
@@ -81,8 +83,9 @@ export async function PATCH(
 // DELETE /api/suppliers/[id]
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   const denied = await requireRole(request, ['admin']);
   if (denied) return denied;
   const tenantId = request.headers.get('x-tenant-id');
@@ -90,7 +93,7 @@ export async function DELETE(
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const deleted = await softDeleteSupplier(tenantId, params.id);
+  const deleted = await softDeleteSupplier(tenantId, id);
 
   if (deleted === null) {
     return NextResponse.json({ error: 'Supplier tidak ditemukan' }, { status: 404 });

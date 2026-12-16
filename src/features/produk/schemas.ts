@@ -2,10 +2,7 @@ import { z } from 'zod';
 
 // Tab 1 — Data Umum
 export const productDataUmumSchema = z.object({
-  itemType: z.enum(['INV', 'ASM', 'NON-INV', 'SRV'], {
-    required_error: 'Tipe item wajib dipilih',
-    invalid_type_error: 'Tipe item tidak valid',
-  }),
+  itemType: z.enum(['INV', 'ASM', 'NON-INV', 'SRV'], { error: 'Tipe item tidak valid' }),
   trackExpiry: z.boolean().default(false),
   sku: z.string().min(1, 'Kode item wajib diisi').max(50, 'Kode item maksimal 50 karakter'),
   name: z.string().min(1, 'Nama item wajib diisi').max(200, 'Nama item maksimal 200 karakter'),
@@ -61,9 +58,7 @@ export type PriceTierRow = z.infer<typeof priceTierRowSchema>;
 
 // Tab 3 — Harga Jual
 export const productHargaJualSchema = z.object({
-  priceScheme: z.enum(['SINGLE', 'BY_QTY', 'BY_LEVEL', 'BY_UNIT'], {
-    required_error: 'Skema harga wajib dipilih',
-  }),
+  priceScheme: z.enum(['SINGLE', 'BY_QTY', 'BY_LEVEL', 'BY_UNIT'], { error: 'Skema harga wajib dipilih' }),
   basePrice: z.coerce
     .number()
     .min(0.01, 'Harga jual minimal Rp 1')

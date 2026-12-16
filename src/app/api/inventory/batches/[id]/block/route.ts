@@ -17,8 +17,9 @@ const blockSchema = z.object({
 // Blocking is a server decision: every till and FEFO deduction must see it.
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   const auth = await authenticateRole(request, ['admin']);
   if (!auth.ok) return auth.response;
   const tenantId = request.headers.get('x-tenant-id');
@@ -26,7 +27,7 @@ export async function POST(
   if (!tenantId || !branchId) {
     return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
   }
-  if (!UUID_RE.test(params.id)) {
+  if (!UUID_RE.test(id)) {
     return NextResponse.json({ error: 'Batch tidak valid' }, { status: 400 });
   }
 
@@ -43,7 +44,7 @@ export async function POST(
 
   try {
     const batch = await prisma.inventoryBatch.findFirst({
-      where: { id: params.id, tenantId, branchId, deletedAt: null },
+      where: { id: id, tenantId, branchId, deletedAt: null },
       select: { id: true },
     });
     if (!batch) {

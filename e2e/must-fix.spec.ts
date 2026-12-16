@@ -1,0 +1,180 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const TENANT_CODE = process.env.E2E_TENANT_CODE ?? 'RBBL';
+const BRANCH_CODE = process.env.E2E_BRANCH_CODE ?? 'BGBGN';
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'admin123';
+
+async function registerDevice(page: Page, deviceName: string) {
+  await page.goto('/masuk');
+  await expect(page.getByRole('heading', { name: 'Daftarkan perangkat ini' })).toBeVisible();
+  await page.getByLabel('Kode Toko').fill(TENANT_CODE);
+  await page.getByLabel('Kode Cabang').fill(BRANCH_CODE);
+  await page.getByLabel('Nama Perangkat').fill(deviceName);
+  await page.getByLabel('Kata Sandi Admin').fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Daftarkan Perangkat' }).click();
+  await expect(page.getByRole('heading', { name: 'Pilih peran kamu' })).toBeVisible();
+}
+
+async function enterPinAndSubmit(page: Page, pin: string) {
+  for (const digit of pin) {
+    await page.getByRole('button', { name: digit, exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Masuk', exact: true }).click();
+}
+
+test('kasir sale syncs, shift closes, and offline reload/login still work', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const stamp = Date.now();
+
+  // 1. Register device online and log in as cashier.
+  await registerDevice(page, `E2E Kasir ${stamp}`);
+  await page.locator('#kasir').click();
+  await page.getByRole('option', { name: 'Budi Santoso' }).click();
+  await enterPinAndSubmit(page, '1234');
+  await expect(page).toHaveURL(/\/kasir$/);
+
+  // 2. Wait for product catalog pulled by sync, then make one cash sale.
+  const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
+  await expect(product).toBeVisible({ timeout: 25_000 });
+  await product.click();
+
+  // Held cart survives a reload (persisted in localStorage).
+  await page.getByRole('button', { name: 'Tahan' }).click();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: /Transaksi ditahan/i })).toBeVisible();
+  await page.getByRole('button', { name: 'Kembalikan' }).click();
+  await expect(page.getByText(/Keranjang ·/)).toContainText('1');
+
+  await page.getByRole('button', { name: 'Uang pas' }).click();
+
+  const syncResponse = page.waitForResponse(
+    (res) => res.url().includes('/api/sync') && res.request().method() === 'POST',
+    { timeout: 20_000 },
+  );
+  await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
+  await expect(page.getByRole('heading', { name: 'Transaksi selesai' })).toBeVisible();
+  const syncJson = await (await syncResponse).json();
+  expect(syncJson.processedCount).toBeGreaterThanOrEqual(1);
+  await page.getByRole('button', { name: 'Transaksi baru' }).click();
+
+  // 3. Cashier closes shift from POS; expected cash comes from the server's open shift.
+  await page.getByRole('button', { name: 'Tutup shift' }).click();
+  await page.getByLabel('Kas fisik (Rp)').fill('3500');
+  await page.getByRole('dialog', { name: /Tutup shift kasir/ }).getByRole('button', { name: 'Tutup shift' }).click();
+  await expect(page.getByText(/Shift ditutup\. Kas sesuai\./)).toBeVisible();
+
+  // 4. Online reload once so the service worker caches /kasir, then verify offline reload.
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
+
+  // 5. Offline login using the PIN credential cached from the earlier online login.
+  await context.setOffline(false);
+  await page.goto('/masuk');
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await page.evaluate(() => localStorage.removeItem('sessionInfo'));
+  await context.setOffline(true);
+  await page.goto('/masuk');
+  await expect(page.getByRole('heading', { name: 'Pilih peran kamu' })).toBeVisible();
+  await page.locator('#kasir').click();
+  await page.getByRole('option', { name: 'Budi Santoso' }).click();
+  await enterPinAndSubmit(page, '1234');
+  await expect(page).toHaveURL(/\/kasir$/);
+  await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
+
+  await context.close();
+});
+
+test('admin login uses selected branch and reports/shift page loads', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const stamp = Date.now();
+
+  await registerDevice(page, `E2E Admin ${stamp}`);
+  await page.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
+  await page.getByLabel('Email kerja').fill('siti@rbbl.id');
+  await page.locator('#password').fill('admin123');
+  await expect(page.getByLabel('Cabang')).not.toHaveText(/Semua cabang/);
+  await page.getByRole('button', { name: 'Masuk ke dasbor' }).click();
+  await expect(page).toHaveURL(/\/inventaris$/);
+
+  await page.goto('/laporan');
+  await expect(page.getByText('Rekonsiliasi tutup kasir')).toBeVisible();
+  await expect(page.getByText('Kontribusi laba per produk')).toBeVisible();
+
+  await page.goto('/pengaturan/sinkronisasi');
+  await expect(page.getByRole('heading', { name: 'Transaksi gagal sinkron' })).toBeVisible();
+  await expect(page.getByText('Tidak ada transaksi yang gagal sinkron.')).toBeVisible();
+
+  await context.close();
+});
+
+test('customer group discount and cashier attribution show up in POS and sync', async ({ browser }) => {
+  const stamp = Date.now();
+  const groupCode = `E2E${stamp.toString(36).toUpperCase().slice(-8)}`;
+
+  // Admin creates a discount group and a member customer through the app APIs.
+  const adminContext = await browser.newContext();
+  const adminPage = await adminContext.newPage();
+  await registerDevice(adminPage, `E2E Discount Admin ${stamp}`);
+  await adminPage.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
+  await adminPage.getByLabel('Email kerja').fill('siti@rbbl.id');
+  await adminPage.locator('#password').fill('admin123');
+  await adminPage.getByRole('button', { name: 'Masuk ke dasbor' }).click();
+  await expect(adminPage).toHaveURL(/\/inventaris$/);
+
+  const groupRes = await adminPage.request.post('/api/customer-groups', {
+    data: { code: groupCode, name: `Grup ${groupCode}`, discount: 10, priceLevel: 1 },
+  });
+  expect(groupRes.status()).toBe(201);
+  const group = await groupRes.json();
+  const customerRes = await adminPage.request.post('/api/customers', {
+    data: {
+      name: 'Pelanggan Diskon Uji',
+      phone: '081234567890',
+      customerGroupId: group.id,
+      discountType: 'PER_FAKTUR',
+    },
+  });
+  const customerBody = await customerRes.json();
+  expect(customerRes.status(), JSON.stringify(customerBody)).toBe(201);
+  await adminContext.close();
+
+  // New till pulls master data and selects that customer at the counter.
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await registerDevice(page, `E2E Discount Kasir ${stamp}`);
+  await page.locator('#kasir').click();
+  await page.getByRole('option', { name: 'Budi Santoso' }).click();
+  await enterPinAndSubmit(page, '1234');
+  await expect(page).toHaveURL(/\/kasir$/);
+
+  const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
+  await expect(product).toBeVisible({ timeout: 25_000 });
+  await page.locator('#pos-customer').click();
+  await page.getByRole('option', { name: 'Pelanggan Diskon Uji' }).first().click();
+  await product.click();
+
+  const totals = page.locator('dl');
+  await expect(totals).toContainText(/Rp\s*3\.500/);
+  await expect(totals).toContainText('Diskon member (10%)');
+  await expect(totals).toContainText(/Rp\s*3\.150/);
+
+  await page.getByRole('button', { name: 'Uang pas' }).click();
+  const syncResponse = page.waitForResponse(
+    (res) => res.url().includes('/api/sync') && res.request().method() === 'POST',
+    { timeout: 20_000 },
+  );
+  await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
+  await expect(page.getByRole('heading', { name: 'Transaksi selesai' })).toBeVisible();
+  const syncJson = await (await syncResponse).json();
+  expect(syncJson.processedCount).toBeGreaterThanOrEqual(1);
+  expect(syncJson.priceAnomalies).toEqual([]);
+
+  await context.close();
+});

@@ -50,7 +50,7 @@ let fx: Fixture;
 const today = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 async function call(
-  handler: (_req: NextRequest, _ctx: { params: { id: string } }) => Promise<Response>,
+  handler: (_req: NextRequest, _ctx: { params: Promise<{ id: string }> }) => Promise<Response>,
   path: string,
   body: unknown,
   id = 'unused',
@@ -67,7 +67,7 @@ async function call(
     },
     body: JSON.stringify(body),
   });
-  const response = await handler(request, { params: { id } });
+  const response = await handler(request, { params: Promise.resolve({ id }) });
   return { status: response.status, body: await response.json().catch(() => null) };
 }
 

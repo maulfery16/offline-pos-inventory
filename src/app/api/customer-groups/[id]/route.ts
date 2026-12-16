@@ -8,8 +8,9 @@ import { requireRole } from '@/core/auth/requireRole';
 // PATCH /api/customer-groups/[id]
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   try {
     const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
@@ -17,8 +18,6 @@ export async function PATCH(
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
-
-    const { id } = params;
 
     // Verify ownership and existence
     const existing = await prisma.customerGroup.findFirst({
@@ -102,8 +101,9 @@ export async function PATCH(
 // DELETE /api/customer-groups/[id]
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   try {
     const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
@@ -111,8 +111,6 @@ export async function DELETE(
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
-
-    const { id } = params;
 
     // Verify ownership and existence
     const existing = await prisma.customerGroup.findFirst({

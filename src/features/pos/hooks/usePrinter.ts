@@ -15,7 +15,7 @@ export interface UsePrinterReturn {
   isConnected: boolean
   isSupported: boolean
   connect: () => Promise<void>
-  print: (data: ReceiptData) => Promise<void>
+  print: (_data: ReceiptData) => Promise<void>
 }
 
 /**

@@ -14,16 +14,15 @@ import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
 // GET /api/customers/[id]
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   const denied = await requireActiveDevice(request);
   if (denied) return denied;
   const tenantId = request.headers.get('x-tenant-id');
   if (!tenantId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-
-  const { id } = params;
 
   const customer = await prisma.customer.findFirst({
     where: { id, tenantId, deletedAt: null },
@@ -43,16 +42,15 @@ export async function GET(
 // PATCH /api/customers/[id]
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   const denied = await requireRole(request, ['admin']);
   if (denied) return denied;
   const tenantId = request.headers.get('x-tenant-id');
   if (!tenantId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-
-  const { id } = params;
 
   const existing = await prisma.customer.findFirst({
     where: { id, tenantId, deletedAt: null },
@@ -70,7 +68,7 @@ export async function PATCH(
 
   const parsed = customerUpdateSchema.safeParse(rest);
   if (!parsed.success) {
-    const fields = parsed.error.errors.map((e) => ({
+    const fields = parsed.error.issues.map((e) => ({
       field: e.path.join('.'),
       message: e.message,
     }));
@@ -112,16 +110,15 @@ export async function PATCH(
 // DELETE /api/customers/[id]
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   const denied = await requireRole(request, ['admin']);
   if (denied) return denied;
   const tenantId = request.headers.get('x-tenant-id');
   if (!tenantId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-
-  const { id } = params;
 
   const deleted = await softDeleteCustomer(tenantId, id);
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cartKey, useCartStore, type CartItem } from './store';
 
 const item = (overrides: Partial<Omit<CartItem, 'quantity'>> = {}): Omit<CartItem, 'quantity'> => ({
@@ -51,5 +51,30 @@ describe('cart store — multi satuan', () => {
     useCartStore.getState().addItem(item({ unitId: 'dus', unitCode: 'DUS', unitFactor: 40, sellingPrice: 40000 }));
     useCartStore.getState().updateQty(cartKey('p1', 'dus'), 2);
     expect(useCartStore.getState().subtotal()).toBe(80000);
+  });
+
+  it('menyimpan transaksi ditahan ke localStorage dan memulihkannya setelah reload', () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => storage.set(k, v),
+        removeItem: (k: string) => storage.delete(k),
+      },
+    });
+    useCartStore.getState().addItem(item());
+    useCartStore.getState().holdTransaction();
+    expect(storage.get('pos.heldTransactions')).toContain('p1');
+
+    // Simulate a page reload: memory state is empty, then hydrate from storage.
+    useCartStore.setState({ heldTransactions: [] });
+    useCartStore.getState().hydrateHeld();
+    expect(useCartStore.getState().heldTransactions).toHaveLength(1);
+
+    const heldId = useCartStore.getState().heldTransactions[0].id;
+    useCartStore.getState().restoreTransaction(heldId);
+    expect(items()).toHaveLength(1);
+    expect(useCartStore.getState().heldTransactions).toHaveLength(0);
+    vi.unstubAllGlobals();
   });
 });
