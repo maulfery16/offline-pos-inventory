@@ -21,7 +21,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "prisma:seed:prod": "npx --yes dotenv-cli -e .env -- node prisma/seed-production.mjs",
-    "test:db": "RUN_DB_TESTS=1 npx --yes dotenv-cli -e .env -- vitest run src/app/api/inventory/__tests__",
+    "test:db": "RUN_DB_TESTS=1 npx --yes dotenv-cli -e .env -- vitest run src/app/api/inventory/__tests__ src/app/api/transactions/__tests__",
     "db:backup": "npx --yes dotenv-cli -e .env -- bash scripts/backup-db.sh",
     "db:restore": "npx --yes dotenv-cli -e .env -- bash scripts/restore-db.sh",
     "load:test": "node scripts/load-test.mjs"
