@@ -74,8 +74,11 @@ test('kasir sale syncs, shift closes, and offline reload/login still work', asyn
 
   // 3. Cashier closes shift from POS; expected cash comes from the server's open shift.
   await page.getByRole('button', { name: 'Tutup shift' }).click();
-  await page.getByLabel('Kas fisik (Rp)').fill('58500');
-  await page.getByRole('dialog', { name: /Tutup shift kasir/ }).getByRole('button', { name: 'Tutup shift' }).click();
+  const shiftDialog = page.getByRole('dialog', { name: /Tutup shift kasir/ });
+  await expect(shiftDialog).toBeVisible();
+  await shiftDialog.getByLabel('Kas fisik (Rp)').fill('58500');
+  await expect(shiftDialog.getByLabel('Kas fisik (Rp)')).toHaveValue('58500');
+  await shiftDialog.getByRole('button', { name: 'Tutup shift' }).click();
   await expect(page.getByText(/Shift ditutup\. Kas sesuai\./)).toBeVisible();
 
   // 4. Online reload once so the service worker caches /kasir, then verify offline reload.

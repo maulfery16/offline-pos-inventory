@@ -129,6 +129,17 @@ export default function KasirPage() {
   const scanInputRef = useRef<HTMLInputElement>(null);
   const clearConfirmBtnRef = useRef<HTMLButtonElement>(null);
   const restoreConfirmBtnRef = useRef<HTMLButtonElement>(null);
+  const modalOpen = () =>
+    !!document.querySelector(
+      '[role="dialog"][aria-modal="true"]:not(#nav-drawer), [role="alertdialog"][aria-modal="true"]',
+    );
+  const scheduleScanFocus = useCallback((delay = 0) => {
+    const focus = () => {
+      if (!modalOpen()) scanInputRef.current?.focus();
+    };
+    if (delay > 0) setTimeout(focus, delay);
+    else focus();
+  }, []);
 
   // WatermelonDB hooks (5.1)
   const db = useDatabase();
@@ -330,8 +341,8 @@ export default function KasirPage() {
       sellingPrice: priceFor(product, unit.unitId, nextQty),
       expiryStatus: product.days <= 0 ? 'blocked' : product.days <= 7 ? 'warning' : 'ok',
     });
-    setTimeout(() => scanInputRef.current?.focus(), 0);
-  }, [cartItems, storeAddItem, unitOptionsFor, priceFor]);
+    scheduleScanFocus(0);
+  }, [cartItems, storeAddItem, unitOptionsFor, priceFor, scheduleScanFocus]);
 
   // One gate for every way of adding to the cart: scan, suggestion, or card.
   const addWithExpiryCheck = useCallback(async (product: Product, unitId?: string) => {
@@ -970,7 +981,7 @@ export default function KasirPage() {
                         return;
                       }
                       void addWithExpiryCheck(item);
-                      setScanInput('');                      setTimeout(() => scanInputRef.current?.focus(), 0);
+                      setScanInput('');                      scheduleScanFocus(0);
                     }}
                     className="flex w-full items-center justify-between gap-3 px-3 py-2.5 border border-transparent rounded-[10px] bg-[#f7f8fa] text-left cursor-pointer hover:border-[#0f6d5f] hover:bg-[#e2f2ee] disabled:opacity-60 disabled:cursor-not-allowed"
                   >
@@ -1000,7 +1011,7 @@ export default function KasirPage() {
                 <li key={product.sku}>
                   <button
                     type="button"
-                    onClick={() => { void addWithExpiryCheck(product); setTimeout(() => scanInputRef.current?.focus(), 0); }}
+                    onClick={() => { void addWithExpiryCheck(product); scheduleScanFocus(0); }}
                     disabled={product.blocked}
                     className={cn(
                       'w-full h-full grid gap-2 content-start p-3 text-left border rounded-[10px] transition-all cursor-pointer',
@@ -1108,18 +1119,18 @@ export default function KasirPage() {
                           onBlur={(e) => {
                             const v = parseInt(e.target.value, 10);
                             setLineQty(key, v > 0 ? v : 1);
-                            setTimeout(() => scanInputRef.current?.focus(), 0);
+                            scheduleScanFocus(0);
                           }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               e.preventDefault();
                               const v = parseInt((e.target as HTMLInputElement).value, 10);
                               setLineQty(key, v > 0 ? v : 1);
-                              setTimeout(() => scanInputRef.current?.focus(), 0);
+                              scheduleScanFocus(0);
                             }
                             if (e.key === 'Escape') {
                               e.preventDefault();
-                              setTimeout(() => scanInputRef.current?.focus(), 0);
+                              scheduleScanFocus(0);
                             }
                           }}
                           aria-label={`Jumlah ${item.name}`}
@@ -1518,7 +1529,7 @@ export default function KasirPage() {
                   setShowReceiptDialog(false);
                   setLastTransaction(null);
                   // P1-A: refocus scan input on new transaction
-                  setTimeout(() => scanInputRef.current?.focus(), 50);
+                  scheduleScanFocus(50);
                 }}
                 className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer"
               >
@@ -1827,7 +1838,7 @@ export default function KasirPage() {
             <div className="flex justify-end p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
               <button
                 type="button"
-                onClick={() => { setExpiryBlockedMessage(null); setTimeout(() => scanInputRef.current?.focus(), 50); }}
+                onClick={() => { setExpiryBlockedMessage(null); scheduleScanFocus(50); }}
                 className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#a52b22] border border-[#a52b22] rounded-[10px] hover:opacity-90 cursor-pointer"
               >
                 Mengerti
