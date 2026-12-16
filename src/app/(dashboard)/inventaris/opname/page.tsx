@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, Ban, CheckCircle2, Download, History, Loader2, PackageSearch, Printer,
-  RotateCcw, Search, TriangleAlert,
+  RotateCcw, ScanBarcode, Search, TriangleAlert,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -28,6 +28,7 @@ import {
   OPNAME_REASONS, OPNAME_REASON_LABELS,
 } from '@/features/inventory/opname';
 import { buildOpnameCsv, buildOpnameSheetHtml } from '@/features/inventory/opnameSheet';
+import { scanFeedback } from '@/features/pos/hardware/feedback';
 
 interface CountRow {
   key: string;
@@ -215,7 +216,7 @@ export default function StokOpnamePage() {
   const { triggerSync, pendingCount, isSyncing } = useSyncContext();
   const { products, isLoading: productsLoading } = useProducts();
   const { batches, isLoading: batchesLoading } = useInventoryBatches();
-  const { units } = usePosMasterData();
+  const { units, unitConversions } = usePosMasterData();
   const { categories } = useCategories();
   const isOnline = useOnlineStatus();
 
@@ -231,6 +232,7 @@ export default function StokOpnamePage() {
   const [countedDate, setCountedDate] = useState(todayInput);
   const [sessionNote, setSessionNote] = useState('');
   const [search, setSearch] = useState('');
+  const [scanBarcode, setScanBarcode] = useState('');
   const [filter, setFilter] = useState<RowFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [rackFilter, setRackFilter] = useState('all');
@@ -266,6 +268,26 @@ export default function StokOpnamePage() {
       products.map((product) => [product.id, product.baseUnitId ? codeById.get(product.baseUnitId) : undefined]),
     );
   }, [units, products]);
+
+  const handleOpnameScan = (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code) return;
+    const lower = code.toLowerCase();
+    const direct = products.find(
+      (product) => product.sku.toLowerCase() === lower || (product.baseBarcode ?? '') === code,
+    );
+    const conversion = direct ? undefined : unitConversions.find((c) => c.barcode === code);
+    const product = direct ?? (conversion ? products.find((p) => p.id === conversion.productId) : undefined);
+    if (product) {
+      setSearch(product.sku);
+      setScanBarcode('');
+      scanFeedback(true);
+      toast.success(`${product.name} ditampilkan.`);
+    } else {
+      scanFeedback(false);
+      toast.error('Barcode tidak ditemukan.');
+    }
+  };
 
   const categoryNameById = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
@@ -774,6 +796,23 @@ export default function StokOpnamePage() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Cari barang, SKU, atau batch…"
+                className="min-h-[40px] w-full rounded-[10px] border border-[#cbd2dc] pl-9 pr-3 text-[14px] placeholder:text-[#5a6675] focus:border-[#0f6d5f] focus:outline-none"
+              />
+            </div>
+            <div className="relative w-[210px]">
+              <ScanBarcode className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a94a3]" aria-hidden="true" />
+              <input
+                type="text"
+                value={scanBarcode}
+                onChange={(event) => setScanBarcode(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    handleOpnameScan(scanBarcode);
+                  }
+                }}
+                aria-label="Scan barcode opname"
+                placeholder="Scan barcode…"
                 className="min-h-[40px] w-full rounded-[10px] border border-[#cbd2dc] pl-9 pr-3 text-[14px] placeholder:text-[#5a6675] focus:border-[#0f6d5f] focus:outline-none"
               />
             </div>

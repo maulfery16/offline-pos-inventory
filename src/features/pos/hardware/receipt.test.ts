@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from 'vitest'
 import * as fc from 'fast-check'
-import { buildReceipt, formatRupiah, type ReceiptData } from './receipt'
+import { buildReceipt, buildReceiptHtml, escapeHtml, formatRupiah, sanitizeReceiptText, wrapReceiptText, type ReceiptData } from './receipt'
 
 // ---------------------------------------------------------------------------
 // Arbitraries
@@ -115,3 +115,46 @@ describe('Property 5: formatRupiah produces Indonesian Rupiah format', () => {
     expect(formatRupiah(1500000)).toBe('Rp 1.500.000')
   })
 })
+
+
+describe('receipt profiles and HTML fallback', () => {
+  const sample: ReceiptData = {
+    storeName: 'Toko <b>Aman</b> & Co',
+    branchName: 'Cabang "Utama"',
+    receiptRef: 'RCP-1',
+    transactionDate: new Date('2026-12-16T03:00:00Z'),
+    items: [{ name: 'Produk <script>alert(1)</script>', quantity: 2, unitCode: 'PCS', sellingPrice: 10000 }],
+    subtotal: 20000,
+    discount: 2000,
+    rounding: 500,
+    total: 18500,
+    paymentMethod: 'QRIS',
+    paymentReference: 'QRIS-<123>',
+    cashReceived: 20000,
+    change: 1500,
+  };
+
+  it('HTML fallback escapes values and includes discount, rounding, total and reference', () => {
+    const html = buildReceiptHtml(sample, { paperWidth: 80, codepage: 'CP1252' });
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).toContain('Toko &lt;b&gt;Aman&lt;/b&gt; &amp; Co');
+    expect(html).toContain('Diskon');
+    expect(html).toContain('Rp 2.000');
+    expect(html).toContain('Pembulatan');
+    expect(html).toContain('Rp 18.500');
+    expect(html).toContain('QRIS-&lt;123&gt;');
+    expect(html).toContain('width: 300px');
+  });
+
+  it('uses paper-width separators and transliterates unsupported Unicode', () => {
+    const narrow = new TextDecoder('latin1').decode(buildReceipt(sample, { paperWidth: 58, codepage: 'CP437' }));
+    const wide = new TextDecoder('latin1').decode(buildReceipt(sample, { paperWidth: 80, codepage: 'CP437' }));
+    expect(narrow).toContain('-'.repeat(32));
+    expect(narrow).not.toContain('-'.repeat(48));
+    expect(wide).toContain('-'.repeat(48));
+    expect(sanitizeReceiptText('Harga − Rp 5.000 ✓')).toBe('Harga - Rp 5.000 ');
+    expect(escapeHtml('<&>')).toBe('&lt;&amp;&gt;');
+    expect(wrapReceiptText('abcdefghij klm', 4)).toEqual(['abcd', 'efgh', 'ij', 'klm']);
+  });
+});
