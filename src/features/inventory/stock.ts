@@ -1,0 +1,53 @@
+import { ITEM_TYPE } from '@/shared/constants/itemType';
+
+export const EXPIRY_WINDOW_DAYS = 30;
+
+export interface SummaryProduct {
+  id: string;
+  itemType: string;
+  reorderPoint: number;
+}
+
+export interface SummaryBatch {
+  productId: string;
+  currentQty: number;
+  expiryDate: Date | null;
+  isBlocked: boolean;
+}
+
+export interface InventorySummary {
+  lowStockCount: number;
+  expiringCount: number;
+}
+
+export function computeInventorySummary(
+  products: SummaryProduct[],
+  batches: SummaryBatch[],
+  now: Date,
+): InventorySummary {
+  const qtyByProduct = new Map<string, number>();
+  for (const batch of batches) {
+    if (batch.isBlocked) continue;
+    qtyByProduct.set(
+      batch.productId,
+      (qtyByProduct.get(batch.productId) ?? 0) + batch.currentQty,
+    );
+  }
+
+  let lowStockCount = 0;
+  for (const product of products) {
+    if (product.itemType === ITEM_TYPE.SRV || product.itemType === ITEM_TYPE.NON_INV) continue;
+    if ((qtyByProduct.get(product.id) ?? 0) <= product.reorderPoint) {
+      lowStockCount++;
+    }
+  }
+
+  const deadline = now.getTime() + EXPIRY_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  let expiringCount = 0;
+  for (const batch of batches) {
+    if (batch.currentQty <= 0 || !batch.expiryDate) continue;
+    if (batch.expiryDate.getTime() <= deadline) expiringCount++;
+  }
+
+  return { lowStockCount, expiringCount };
+}
