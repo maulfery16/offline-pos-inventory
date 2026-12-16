@@ -14,6 +14,7 @@ import {
   Upload,
   Printer,
 } from 'lucide-react';
+import JsBarcode from 'jsbarcode';
 import { apiFetch } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { useAuthPayload } from '@/core/auth/useAuthPayload';
@@ -214,12 +215,29 @@ export default function ProdukPage() {
       toast.error('Popup diblokir browser. Izinkan popup untuk mencetak label.');
       return;
     }
-    const bars = code.split('').flatMap((ch) => {
-      const n = ch.charCodeAt(0);
-      return [1 + (n % 3), 1 + ((n >> 2) % 3)];
-    }).map((width, index) => `<span style="display:inline-block;width:${width}px;height:34px;background:${index % 2 === 0 ? '#000' : 'transparent'}"></span>`).join('');
     const safe = (value: string) => value.replace(/[<>&]/g, '');
-    win.document.write(`<!doctype html><html><head><title>Label ${safe(product.sku)}</title><style>@page{size:50mm 30mm;margin:2mm}body{font-family:system-ui,sans-serif;margin:0;padding:4px;text-align:center} .name{font-size:11px;font-weight:700;line-height:1.2} .sku{font-size:9px;margin-top:2px} .price{font-size:12px;font-weight:700;margin-top:3px}.bars{display:flex;justify-content:center;height:34px;margin:4px 0}.code{font-size:8px;letter-spacing:1px}</style></head><body><div class="name">${safe(product.name)}</div><div class="sku">${safe(product.sku)}</div><div class="price">${formatIDR(Number(product.defaultPrice ?? 0))}</div><div class="bars">${bars}</div><div class="code">${safe(code)}</div></body></html>`);
+    let barcodeSvg = '';
+    try {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      JsBarcode(svg, code, {
+        format: 'CODE128',
+        width: 1.5,
+        height: 38,
+        displayValue: true,
+        fontSize: 10,
+        margin: 0,
+        background: '#ffffff',
+        lineColor: '#000000',
+        valid: (valid: boolean) => {
+          if (!valid) throw new Error('invalid barcode');
+        },
+      });
+      barcodeSvg = new XMLSerializer().serializeToString(svg);
+    } catch {
+      toast.error('Kode produk tidak dapat dibuat barcode Code128.');
+      barcodeSvg = '';
+    }
+    win.document.write(`<!doctype html><html><head><title>Label ${safe(product.sku)}</title><style>@page{size:50mm 30mm;margin:2mm}body{font-family:system-ui,sans-serif;margin:0;padding:4px;text-align:center} .name{font-size:11px;font-weight:700;line-height:1.2} .sku{font-size:9px;margin-top:2px} .price{font-size:12px;font-weight:700;margin-top:3px} svg{max-width:100%;height:auto;margin-top:3px}</style></head><body><div class="name">${safe(product.name)}</div><div class="sku">${safe(product.sku)}</div><div class="price">${formatIDR(Number(product.defaultPrice ?? 0))}</div>${barcodeSvg || `<div class="sku">${safe(code)}</div>`}</body></html>`);
     win.document.close();
     win.focus();
     win.print();

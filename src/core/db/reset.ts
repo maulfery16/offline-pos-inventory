@@ -18,7 +18,7 @@ export async function resetLocalDeviceState(): Promise<void> {
     const mod = await import('./watermelon');
     const db = mod.watermelonDB;
     if (db) {
-      await db.unsafeResetDatabase();
+      await db.write(() => db.unsafeResetDatabase());
     }
   } catch (err) {
     console.error('[resetLocalDeviceState] Failed to reset local database:', err);

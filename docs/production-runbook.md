@@ -84,3 +84,13 @@ Jalankan sebelum go-live dan setelah perubahan besar pada sync/DB. Catat p95/p99
 - Jalankan `npm audit --omit=dev` berkala; high/critical harus ditangani sebelum deploy.
 - Review override di `package.json` (`overrides`) dan upgrade dependensi rutin di PR terpisah.
 - Jangan menaikkan `JWT_SECRET`/password admin ke repo; gunakan secret manager.
+
+
+## 10. Hardware: printer thermal & scanner
+
+- Printer thermal memakai WebUSB ESC/POS (Chromium/Edge desktop/Android). Browser lain memakai dialog cetak HTML.
+- Profil printer (58/80mm, CP437/CP1252) disimpan per perangkat di localStorage; atur dari tombol **Pengaturan printer** di POS, lalu **Test print**.
+- Printer yang izinnya pernah diberikan akan dicoba reconnect otomatis saat halaman dibuka (`navigator.usb.getDevices()`).
+- Struk fallback HTML sudah meng-escape input dan memuat diskon, pembulatan, total, referensi bayar.
+- Scanner keyboard-emulation bekerja global di halaman POS (tidak wajib fokus ke kolom scan) dan di Barang Masuk/Stok Opname.
+- Label produk memakai barcode Code128 (JsBarcode). Tetap lakukan uji cetak fisik untuk kalibrasi kepadatan bar, lebar kertas, dan orientasi printer sebelum go-live.

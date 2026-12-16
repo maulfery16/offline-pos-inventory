@@ -127,6 +127,12 @@ test('admin login uses selected branch and reports/shift page loads', async ({ b
   await page.goto('/riwayat-transaksi');
   await expect(page.getByRole('heading', { name: 'Riwayat transaksi', exact: true })).toBeVisible();
 
+  await page.goto('/inventaris/opname');
+  await expect(page.getByText('Indomie Goreng').first()).toBeVisible({ timeout: 25_000 });
+  await page.getByLabel('Scan barcode opname').fill('SKU-001');
+  await page.getByLabel('Scan barcode opname').press('Enter');
+  await expect(page.getByPlaceholder('Cari barang, SKU, atau batch…')).toHaveValue('SKU-001');
+
   await page.goto('/pengaturan/sinkronisasi');
   await expect(page.getByRole('heading', { name: 'Transaksi gagal sinkron' })).toBeVisible();
   await expect(page.getByText('Tidak ada transaksi yang gagal sinkron.')).toBeVisible();
@@ -256,5 +262,86 @@ test('manual discount requires admin approval, supports rounding and QRIS refere
   expect(syncJson.processedCount).toBeGreaterThanOrEqual(1);
   expect(syncJson.failedCount).toBe(0);
   expect(syncJson.priceAnomalies).toEqual([]);
+  await context.close();
+});
+
+
+test('WebUSB printer profile/test-print and global barcode scanner work', async ({ browser }) => {
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    const writes: Array<{ endpoint: number; bytes: number[] }> = [];
+    (window as unknown as { __usbWrites: typeof writes }).__usbWrites = writes;
+    const fakeDevice = {
+      opened: false,
+      configuration: null as unknown,
+      vendorId: 0x04b8,
+      productId: 0x0202,
+      productName: 'E2E Thermal Printer',
+      serialNumber: 'E2E-SN-1',
+      async open() { this.opened = true; },
+      async selectConfiguration() {
+        this.configuration = {
+          interfaces: [
+            {
+              interfaceNumber: 0,
+              alternates: [
+                {
+                  endpoints: [
+                    { direction: 'in', type: 'interrupt', endpointNumber: 1 },
+                    { direction: 'out', type: 'bulk', endpointNumber: 3 },
+                  ],
+                },
+              ],
+            },
+          ],
+        };
+      },
+      async claimInterface() {},
+      async releaseInterface() {},
+      async close() { this.opened = false; },
+      async transferOut(endpoint: number, data: Uint8Array) {
+        writes.push({ endpoint, bytes: Array.from(data) });
+        return { status: 'ok', bytesWritten: data.length };
+      },
+    };
+    Object.defineProperty(navigator, 'usb', {
+      configurable: true,
+      value: {
+        addEventListener() {},
+        async requestDevice() { return fakeDevice; },
+        async getDevices() { return [fakeDevice]; },
+      },
+    });
+  });
+  const page = await context.newPage();
+  const stamp = Date.now();
+  await registerDevice(page, `E2E Hardware ${stamp}`);
+  await page.locator('#kasir').click();
+  await page.getByRole('option', { name: 'Budi Santoso' }).click();
+  await enterPinAndSubmit(page, '1234');
+  await expect(page).toHaveURL(/\/kasir$/);
+  await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Printer terhubung' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Printer terhubung' }).click();
+  const printerDialog = page.getByRole('dialog', { name: 'Pengaturan printer' });
+  await printerDialog.locator('#printer-paper').selectOption('80');
+  await printerDialog.locator('#printer-codepage').selectOption('CP1252');
+  await printerDialog.getByRole('button', { name: 'Test print' }).click();
+  await page.waitForFunction(() => (window as unknown as { __usbWrites?: unknown[] }).__usbWrites?.length);
+  const writes = await page.evaluate(() => (window as unknown as { __usbWrites: Array<{ endpoint: number; bytes: number[] }> }).__usbWrites);
+  expect(writes[0].endpoint).toBe(3);
+  expect(writes[0].bytes.length).toBeGreaterThan(80);
+  expect(writes[0].bytes.slice(0, 5)).toEqual([0x1b, 0x40, 0x1b, 0x74, 16]);
+  await printerDialog.getByRole('button', { name: 'Tutup' }).click();
+
+  // Global keyboard-emulation scanner works without focusing the scan input.
+  const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
+  await expect(product).toBeVisible({ timeout: 25_000 });
+  await page.getByRole('heading', { name: 'Pindai & pilih barang' }).click();
+  await page.keyboard.type('SKU-001', { delay: 10 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/Keranjang ·/)).toContainText('1');
+  await expect(page.getByText('Indomie Goreng').first()).toBeVisible();
   await context.close();
 });

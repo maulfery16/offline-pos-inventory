@@ -19,6 +19,7 @@ import { checkProductExpiry } from '@/features/inventory/expiryGuard';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { toast } from 'sonner';
 import { usePrinter } from '@/features/pos/hooks/usePrinter';
+import { scanFeedback } from '@/features/pos/hardware/feedback';
 import { SearchableSelect, Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/components/ui/select';
 
 type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
@@ -113,6 +114,7 @@ export default function KasirPage() {
     discountAmount: number; roundingAmount: number; paymentMethod: string; cashReceived: number;
     paymentReference: string | null; items: Array<{ name: string; quantity: number; sellingPrice: number }>;
   }>>([]);
+  const [showPrinterDialog, setShowPrinterDialog] = useState(false);
   const [showCashDialog, setShowCashDialog] = useState(false);
   const [cashSummary, setCashSummary] = useState<{
     cashSales: number; openingCash: number; cashIn: number; cashOut: number; expectedCash: number;
@@ -133,7 +135,17 @@ export default function KasirPage() {
   const { products: rawProducts } = useProducts();
   const { batches: allBatches } = useInventoryBatches();
   const { isSyncing, triggerSync } = useSyncContext();
-  const { isConnected: printerConnected, isSupported: printerSupported, connect: connectPrinter, print: printReceipt } = usePrinter();
+  const {
+    isConnected: printerConnected,
+    isSupported: printerSupported,
+    deviceName: printerDeviceName,
+    profile: printerProfile,
+    setProfile: setPrinterProfile,
+    connect: connectPrinter,
+    reconnect: reconnectPrinter,
+    testPrint,
+    print: printReceipt,
+  } = usePrinter();
 
   // Master data satuan/harga/pelanggan untuk resolusi harga offline
   const { units, unitConversions, priceTiers, customers, customerGroups } = usePosMasterData();
@@ -349,31 +361,89 @@ export default function KasirPage() {
     : products;
   const suggestions = scanInput.length >= 2 ? visibleProducts.slice(0, 5) : [];
 
-  const handleScanKeyDown = async (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const bySku = products.find((p) => p.sku === scanCode);
-      const byBarcode = bySku ? undefined : products.find((p) => p.baseBarcode === scanCode);
-      // Barcode satuan konversi (mis. DUS) → tambah dengan satuan tersebut
-      const conversion = bySku || byBarcode
-        ? undefined
-        : unitConversions.find((c) => c.barcode === scanCode);
-      const exactMatch = bySku ?? byBarcode ?? (
-        conversion ? products.find((p) => p.id === conversion.productId) : undefined
-      );
-      if (exactMatch) {
-        await addWithExpiryCheck(exactMatch, conversion?.unitId);
-        setScanInput('');
-        setScanError('');
-      } else if (scanInput.trim().length > 0) {
-        // P0-B: Barcode not found error
-        setScanError('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
-        setShaking(false); // reset first in case already shaking
-        setTimeout(() => setShaking(true), 10); // force re-trigger
-        setTimeout(() => setShaking(false), 500); // fallback if onAnimationEnd doesn't fire
+  const scanIndex = useMemo(() => {
+    const skuMap = new Map<string, Product>();
+    const barcodeMap = new Map<string, Product>();
+    for (const product of products) {
+      const sku = product.sku.trim();
+      if (sku) {
+        skuMap.set(sku, product);
+        skuMap.set(sku.toLowerCase(), product);
+      }
+      if (product.baseBarcode) barcodeMap.set(product.baseBarcode.trim(), product);
+    }
+    const conversionMap = new Map<string, { productId: string; unitId: string }>();
+    for (const conversion of unitConversions) {
+      if (conversion.barcode) {
+        conversionMap.set(conversion.barcode.trim(), {
+          productId: conversion.productId,
+          unitId: conversion.unitId,
+        });
       }
     }
+    return { skuMap, barcodeMap, conversionMap };
+  }, [products, unitConversions]);
+
+  const processScanCode = useCallback(async (rawCode: string): Promise<boolean> => {
+    const code = rawCode.trim();
+    if (!code) return false;
+    const bySku = scanIndex.skuMap.get(code) ?? scanIndex.skuMap.get(code.toLowerCase());
+    const byBarcode = bySku ? undefined : scanIndex.barcodeMap.get(code);
+    const conversion = !bySku && !byBarcode ? scanIndex.conversionMap.get(code) : undefined;
+    const exactMatch =
+      bySku ??
+      byBarcode ??
+      (conversion ? products.find((p) => p.id === conversion.productId) : undefined);
+    if (exactMatch) {
+      await addWithExpiryCheck(exactMatch, conversion?.unitId);
+      setScanInput('');
+      setScanError('');
+      scanFeedback(true);
+      return true;
+    }
+    setScanError('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
+    scanFeedback(false);
+    setShaking(false);
+    setTimeout(() => setShaking(true), 10);
+    setTimeout(() => setShaking(false), 500);
+    return false;
+  }, [scanIndex, products, addWithExpiryCheck]);
+
+  const handleScanKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void processScanCode(scanInput);
+    }
   };
+
+  // Keyboard-emulation scanner works anywhere on the POS page, not only when
+  // the scan input has focus. Rapid keystrokes ending with Enter are treated as
+  // one barcode; dialogs and real inputs are left alone.
+  useEffect(() => {
+    let buffer = '';
+    let lastAt = 0;
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]:not(#nav-drawer), [role="alertdialog"][aria-modal="true"]')) return;
+      const now = Date.now();
+      if (now - lastAt > 120) buffer = '';
+      lastAt = now;
+      if (e.key === 'Enter') {
+        if (buffer.length >= 3) {
+          e.preventDefault();
+          void processScanCode(buffer);
+        }
+        buffer = '';
+        return;
+      }
+      if (e.key.length === 1) buffer += e.key;
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [processScanCode]);
 
   const setLineQty = useCallback((key: string, qty: number) => {
     const item = cartItems.find((i) => cartKey(i.productId, i.unitId) === key);
@@ -540,6 +610,7 @@ export default function KasirPage() {
     };
     printReceipt(receiptData).catch(() => {
       // Print failure must NOT roll back the WatermelonDB write (critical constraint)
+      toast.warning('Struk gagal dicetak — gunakan Riwayat struk untuk cetak ulang.');
     });
 
     // P1-D: snapshot cart before clearing
@@ -787,21 +858,32 @@ export default function KasirPage() {
             </button>
             {/* Printer connect button — hidden if WebUSB not supported */}
             {printerSupported ? (
-              <button
-                type="button"
-                onClick={connectPrinter}
-                className={cn(
-                  'flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[8px] border transition-colors cursor-pointer',
-                  printerConnected
-                    ? 'bg-[#e3f4e9] border-[#7cc49b] text-[#136b3f]'
-                    : 'bg-white border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f]'
-                )}
-                aria-label={printerConnected ? 'Printer terhubung' : 'Hubungkan printer'}
-              >
-                <span className={cn('w-2 h-2 rounded-full', printerConnected ? 'bg-[#136b3f]' : 'bg-[#8a94a3]')} aria-hidden="true" />
-                <Printer className="w-3.5 h-3.5" />
-                {printerConnected ? 'Printer terhubung' : 'Hubungkan Printer'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => { if (printerConnected) setShowPrinterDialog(true); else void connectPrinter(); }}
+                  className={cn(
+                    'flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[8px] border transition-colors cursor-pointer',
+                    printerConnected
+                      ? 'bg-[#e3f4e9] border-[#7cc49b] text-[#136b3f]'
+                      : 'bg-white border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f]'
+                  )}
+                  aria-label={printerConnected ? 'Printer terhubung' : 'Hubungkan printer'}
+                  title={printerConnected ? 'Buka pengaturan printer' : undefined}
+                >
+                  <span className={cn('w-2 h-2 rounded-full', printerConnected ? 'bg-[#136b3f]' : 'bg-[#8a94a3]')} aria-hidden="true" />
+                  <Printer className="w-3.5 h-3.5" />
+                  {printerConnected ? 'Printer terhubung' : 'Hubungkan Printer'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPrinterDialog(true)}
+                  className="px-2 py-1.5 text-xs font-semibold rounded-[8px] border border-[#cbd2dc] bg-white text-[#5a6675] hover:border-[#0f6d5f] cursor-pointer"
+                  aria-label="Pengaturan printer"
+                >
+                  ⚙
+                </button>
+              </>
             ) : (
               /* Fallback icon when WebUSB not supported */
               <span title="Cetak via dialog browser" className="flex items-center gap-1 px-2 py-1 text-xs text-[#5a6675]">
@@ -1426,7 +1508,7 @@ export default function KasirPage() {
               )}
               <div className="flex gap-2 p-3 rounded-[10px] bg-[#e8eef7] text-[#12507f] text-xs">
                 <Printer className="w-4 h-4 flex-none" />
-                <span>Struk tercetak di printer kasir. Antrean berikutnya siap dilayani.</span>
+                <span>Struk diproses ke printer. Jika dialog cetak browser muncul, selesaikan pencetakan.</span>
               </div>
             </div>
             <div className="flex justify-end gap-2 p-4 lg:p-5 border-t border-[#e2e6ec] bg-[#f7f8fa]">
@@ -1543,6 +1625,76 @@ export default function KasirPage() {
               >
                 {isClosingShift ? 'Menutup…' : 'Tutup shift'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Printer settings dialog */}
+      {showPrinterDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="printer-dialog-title" className="w-[min(440px,92vw)] bg-white border border-[#e2e6ec] rounded-[14px]">
+            <div className="p-5 grid gap-3">
+              <h2 id="printer-dialog-title" className="m-0 text-lg font-bold">Pengaturan printer</h2>
+              <p className="m-0 text-xs text-[#5a6675]">
+                {printerSupported
+                  ? printerConnected
+                    ? `Terhubung: ${printerDeviceName ?? 'Printer USB'}`
+                    : 'Printer belum terhubung. Gunakan browser Chromium dengan dukungan WebUSB; browser lain memakai dialog cetak.'
+                  : 'Browser ini tidak mendukung WebUSB. Struk dicetak lewat dialog cetak browser.'}
+              </p>
+              <div className="grid gap-1">
+                <label htmlFor="printer-paper" className="text-xs font-medium text-[#5a6675]">Lebar kertas</label>
+                <select
+                  id="printer-paper"
+                  value={printerProfile.paperWidth}
+                  onChange={(e) => setPrinterProfile({ ...printerProfile, paperWidth: Number(e.target.value) === 80 ? 80 : 58 })}
+                  className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] px-3 text-sm focus:outline-none focus:border-[#0f6d5f]"
+                >
+                  <option value={58}>58 mm (32 karakter)</option>
+                  <option value={80}>80 mm (48 karakter)</option>
+                </select>
+              </div>
+              <div className="grid gap-1">
+                <label htmlFor="printer-codepage" className="text-xs font-medium text-[#5a6675]">Code page</label>
+                <select
+                  id="printer-codepage"
+                  value={printerProfile.codepage}
+                  onChange={(e) => setPrinterProfile({ ...printerProfile, codepage: e.target.value === 'CP1252' ? 'CP1252' : 'CP437' })}
+                  className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] px-3 text-sm focus:outline-none focus:border-[#0f6d5f]"
+                >
+                  <option value="CP437">CP437 (default ESC/POS)</option>
+                  <option value="CP1252">Windows-1252 (CP1252)</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void testPrint(storeName, branchName)}
+                  className="min-h-[40px] px-3 text-sm font-semibold rounded-[10px] border border-[#0f6d5f] text-[#0f6d5f] hover:bg-[#e2f2ee] cursor-pointer"
+                >
+                  Test print
+                </button>
+                {printerSupported && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowPrinterDialog(false); void connectPrinter(); }}
+                    className="min-h-[40px] px-3 text-sm font-semibold rounded-[10px] border border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] cursor-pointer"
+                  >
+                    {printerConnected ? 'Ganti printer' : 'Hubungkan printer'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void reconnectPrinter()}
+                  className="min-h-[40px] px-3 text-sm font-semibold rounded-[10px] border border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] cursor-pointer"
+                >
+                  Reconnect
+                </button>
+              </div>
+            </div>
+            <div className="flex justify-end p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
+              <button type="button" onClick={() => setShowPrinterDialog(false)} className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer">Tutup</button>
             </div>
           </div>
         </div>
