@@ -5,10 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, BookOpen, Download, Loader2 } from 'lucide-react';
 
-import { useProducts } from '@/core/db/hooks';
+import { useInventoryStock } from '@/features/inventory/hooks/useInventoryStock';
 import { useCategories } from '@/features/categories/hooks/useCategories';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
-import { useOnlineStatus } from '@/shared/hooks';
 import { cn, formatDateTime } from '@/shared/utils';
 import { escapeCsvCell } from '@/shared/utils/csv';
 import { SearchableSelect } from '@/shared/components/ui/select';
@@ -40,8 +39,8 @@ interface CardData {
 
 export default function KartuStokPage() {
   const router = useRouter();
-  const isOnline = useOnlineStatus();
-  const { products } = useProducts();
+  const { stock, error: stockError, refetch: refetchStock } = useInventoryStock();
+  const products = useMemo(() => stock?.products ?? [], [stock]);
   const { categories } = useCategories();
 
   const [isAdmin, setIsAdmin] = useState(false);
@@ -104,11 +103,7 @@ export default function KartuStokPage() {
       .catch(() => {
         if (!cancelled) {
           setData(null);
-          setError(
-            isOnline
-              ? 'Kartu stok tidak bisa dimuat. Coba lagi.'
-              : 'Kartu stok membutuhkan koneksi internet.',
-          );
+          setError('Kartu stok tidak bisa dimuat. Coba lagi.');
         }
       })
       .finally(() => {
@@ -117,7 +112,7 @@ export default function KartuStokPage() {
     return () => {
       cancelled = true;
     };
-  }, [productId, isOnline, from, to]);
+  }, [productId, from, to]);
 
   const totals = useMemo(() => {
     if (!data) return { in: 0, out: 0 };
@@ -177,11 +172,6 @@ export default function KartuStokPage() {
             Riwayat masuk, keluar, opname, dan koreksi per produk beserta saldo berjalan.
           </p>
         </div>
-        {!isOnline && (
-          <span className="rounded-full bg-[#fdf0da] px-3 py-1 text-xs font-medium text-[#8a5300]">
-            Butuh koneksi
-          </span>
-        )}
       </section>
 
       <section className="rounded-[14px] border border-[#e2e6ec] bg-white p-4 lg:p-5">
@@ -228,6 +218,12 @@ export default function KartuStokPage() {
         </div>
       </section>
 
+      {stockError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
+          <span>{stockError}</span>
+          <button type="button" onClick={() => void refetchStock()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
+        </div>
+      )}
       {error ? (
         <p role="alert" className="rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
           {error}

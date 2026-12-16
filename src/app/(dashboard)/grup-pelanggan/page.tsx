@@ -4,11 +4,8 @@ import { useEffect, useState } from 'react';
 import { Loader2, Pencil, PlusCircle, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { useDatabase } from '@/core/db/hooks';
-import { syncDatabase } from '@/core/sync';
-import CustomerGroup from '@/core/db/models/CustomerGroup';
 import { apiFetch } from '@/core/auth/client';
-import { useCustomerGroups } from '@/features/customer-groups/hooks/useCustomerGroups';
+import { useCustomerGroups, type CustomerGroupRow } from '@/features/customer-groups/hooks/useCustomerGroups';
 import { cn } from '@/shared/utils/index';
 
 import {
@@ -93,10 +90,10 @@ function InlineReadRow({
   onEdit,
   onDelete,
 }: {
-  group: CustomerGroup;
+  group: CustomerGroupRow;
   isAnyActive: boolean;
-  onEdit: (_group: CustomerGroup) => void;
-  onDelete: (_group: CustomerGroup) => void;
+  onEdit: (_group: CustomerGroupRow) => void;
+  onDelete: (_group: CustomerGroupRow) => void;
 }) {
   return (
     <TableRow>
@@ -490,12 +487,11 @@ function MobileGroupForm({
 // ---------------------------------------------------------------------------
 
 export default function GrupPelangganPage() {
-  const db = useDatabase();
-  const { groups, isLoading } = useCustomerGroups();
+  const { groups, isLoading, error, refetch } = useCustomerGroups();
 
   const [state, setState] = useState<InlineRowState>(IDLE);
   const [saving, setSaving] = useState(false);
-  const [deletingGroup, setDeletingGroup] = useState<CustomerGroup | null>(null);
+  const [deletingGroup, setDeletingGroup] = useState<CustomerGroupRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Refs for focus-on-error (Req 3.9) — order: Kode → Grup → Potongan → Level Harga
@@ -557,7 +553,7 @@ export default function GrupPelangganPage() {
     setState({ ...IDLE, isAddingNew: true });
   };
 
-  const handleStartEdit = (group: CustomerGroup) => {
+  const handleStartEdit = (group: CustomerGroupRow) => {
     setState({
       editingId: group.id,
       isAddingNew: false,
@@ -651,7 +647,7 @@ export default function GrupPelangganPage() {
   };
 
   // -------------------------------------------------------------------------
-  // Save handlers (Req 3.10, 4.6, 4.7) — validate → API → WatermelonDB
+  // Save handlers (Req 3.10, 4.6, 4.7) — validate → API → refetch
   // -------------------------------------------------------------------------
 
   const handleSaveNew = async () => {
@@ -688,9 +684,7 @@ export default function GrupPelangganPage() {
         discount: number | string;
         priceLevel: number;
       };
-      // Trigger sync after save — server delivers the new record via pull.
-      if (db) { void syncDatabase(db); }
-
+      await refetch();
       setState(IDLE);
       toast.success(`Grup "${created.code}" berhasil ditambahkan`);
     } catch (err) {
@@ -702,7 +696,7 @@ export default function GrupPelangganPage() {
     }
   };
 
-  const handleSaveEdit = async (group: CustomerGroup) => {
+  const handleSaveEdit = async (group: CustomerGroupRow) => {
     const values = runDraftValidation('edit');
     if (!values) return;
 
@@ -728,9 +722,7 @@ export default function GrupPelangganPage() {
       }
 
       await res.json();
-      // Trigger sync after edit — server delivers the updated record via pull.
-      if (db) { void syncDatabase(db); }
-
+      await refetch();
       setState(IDLE);
       toast.success(`Grup "${group.code}" berhasil diperbarui`);
     } catch (err) {
@@ -743,11 +735,10 @@ export default function GrupPelangganPage() {
   };
 
   // -------------------------------------------------------------------------
-  // Delete handlers (Req 5.1–5.6) — AlertDialog confirmation → API DELETE →
-  // WatermelonDB soft delete via markAsDeleted() (Req 8.5).
+  // Delete handlers (Req 5.1–5.6) — AlertDialog confirmation → API DELETE → refetch list.
   // -------------------------------------------------------------------------
 
-  const handleDelete = (group: CustomerGroup) => {
+  const handleDelete = (group: CustomerGroupRow) => {
     setDeletingGroup(group);
   };
 
@@ -773,17 +764,7 @@ export default function GrupPelangganPage() {
         return;
       }
 
-      // 204 success — soft delete lokal via markAsDeleted (Req 8.5).
-      if (db) {
-        try {
-          await db.write(async () => {
-            await target.markAsDeleted();
-          });
-        } catch {
-          // non-blocking: sync reconciles
-        }
-      }
-
+      await refetch();
       setDeletingGroup(null);
       toast.success(`Grup "${target.code}" berhasil dihapus`);
     } catch {
@@ -843,6 +824,17 @@ export default function GrupPelangganPage() {
           <div className="flex items-center justify-center py-12 text-[#5a6675]">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             Memuat…
+          </div>
+        ) : error ? (
+          <div role="alert" className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+            <p className="text-[13px] text-[#a52b22]">{error}</p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="rounded-[8px] border border-[#a52b22] px-4 py-2 text-[13px] font-medium text-[#a52b22] hover:bg-[#fff6f5]"
+            >
+              Coba lagi
+            </button>
           </div>
         ) : groups.length === 0 && !state.isAddingNew ? (
           /* Empty state (full version in task 7.6) */

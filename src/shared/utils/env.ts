@@ -15,7 +15,6 @@ export const env = {
   JWT_SECRET: requireEnv('JWT_SECRET'),
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN ?? '365d',
   NODE_ENV: process.env.NODE_ENV ?? 'development',
-  NEXT_PUBLIC_APP_NAME: process.env.NEXT_PUBLIC_APP_NAME ?? 'Offline POS Inventory',
+  NEXT_PUBLIC_APP_NAME: process.env.NEXT_PUBLIC_APP_NAME ?? 'POS Inventory',
   NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000',
-  NEXT_PUBLIC_SYNC_INTERVAL_MS: Number(process.env.NEXT_PUBLIC_SYNC_INTERVAL_MS ?? '30000'),
 };

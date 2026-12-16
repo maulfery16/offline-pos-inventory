@@ -1,26 +1,41 @@
 'use client';
-import { useState, useEffect } from 'react';
-import { Q } from '@nozbe/watermelondb';
-import { useDatabase } from '@/core/db/hooks';
-import Brand from '@/core/db/models/Brand';
+import { useCallback, useEffect, useState } from 'react';
+import { apiFetch } from '@/core/auth/client';
 
-export function useBrands(): { brands: Brand[]; isLoading: boolean } {
-  const db = useDatabase();
-  const [brands, setBrands] = useState<Brand[]>([]);
+export interface BrandRow {
+  id: string;
+  name: string;
+  note: string | null;
+}
+
+export function useBrands(): {
+  brands: BrandRow[];
+  isLoading: boolean;
+  error: string | null;
+  refetch: () => Promise<void>;
+} {
+  const [brands, setBrands] = useState<BrandRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refetch = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch('/api/brands');
+      if (!res.ok) throw new Error('Gagal memuat merek');
+      const json = (await res.json()) as { data?: BrandRow[] };
+      setBrands(json.data ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat merek');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!db) return;
-    const subscription = db.collections
-      .get<Brand>('brands')
-      .query(Q.where('deleted_at', Q.eq(null)), Q.sortBy('name', Q.asc))
-      .observe()
-      .subscribe(result => {
-        setBrands(result);
-        setIsLoading(false);
-      });
-    return () => subscription.unsubscribe();
-  }, [db]);
+    void refetch();
+  }, [refetch]);
 
-  return { brands, isLoading };
+  return { brands, isLoading, error, refetch };
 }

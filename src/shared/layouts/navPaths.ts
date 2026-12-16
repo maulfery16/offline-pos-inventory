@@ -38,16 +38,3 @@ export const getPageTitle = (pathname: string | null, routes: NavRoute[]): strin
   }
   return 'Beranda';
 };
-
-export const formatSyncLabel = (date: Date, now: number = Date.now()): string => {
-  if (now - date.getTime() < 2 * 60 * 1000) return 'Tersinkron · baru saja';
-  const time = date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-  const syncedAt = new Date(date);
-  syncedAt.setHours(0, 0, 0, 0);
-  const days = Math.round((today.getTime() - syncedAt.getTime()) / 86_400_000);
-  if (days <= 0) return `Tersinkron · ${time}`;
-  if (days === 1) return `Tersinkron · kemarin ${time}`;
-  return `Tersinkron · ${days} hari lalu`;
-};

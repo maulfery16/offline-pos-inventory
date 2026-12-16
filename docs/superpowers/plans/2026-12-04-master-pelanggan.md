@@ -1,5 +1,7 @@
 # Master Pelanggan (Customer Master Data) Implementation Plan
 
+> **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
+
 > **For agentic workers:** This plan was migrated from a Kiro spec as a historical record. Completed tasks are kept for traceability; to finish any open task, use superpowers:executing-plans (native) or superpowers:subagent-driven-development. Track progress with `- [ ]`.
 
 **Goal:** Implementasi fitur master data pelanggan end-to-end: Prisma schema + migrasi backfill/karantina, WatermelonDB v5 (schema + model + sync pull), pure function handlers + Zod schemas, API CRUD + next-code, UI `/pelanggan` (form dialog, tabel, delete dialog, wilayah searchable), navigasi RetailShell, dan verifikasi akhir. Semua file implementasi diberi tag `/** Feature: master-pelanggan */`. PBT menggunakan fast-check (devDependency baru), dijalankan via `vitest --run`.

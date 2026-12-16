@@ -3,10 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
-import { useDatabase } from '@/core/db/hooks';
-import { syncDatabase } from '@/core/sync';
-import Brand from '@/core/db/models/Brand';
-import { useBrands } from '@/features/brands/hooks/useBrands';
+import { useBrands, type BrandRow } from '@/features/brands/hooks/useBrands';
 import { editBrandSchema, newBrandSchema } from '@/features/brands/schemas';
 import { cn } from '@/shared/utils/index';
 import {
@@ -53,10 +50,10 @@ function InlineReadRow({
   onEdit,
   onDelete,
 }: {
-  brand: Brand;
+  brand: BrandRow;
   isAnyActive: boolean;
-  onEdit: (_e: Brand) => void;
-  onDelete: (_e: Brand) => void;
+  onEdit: (_e: BrandRow) => void;
+  onDelete: (_e: BrandRow) => void;
 }) {
   return (
     <TableRow>
@@ -221,8 +218,7 @@ function InlineNewRow({
 // MerekPage
 // ---------------------------------------------------------------------------
 export default function MerekPage() {
-  const db = useDatabase();
-  const { brands, isLoading } = useBrands();
+  const { brands, isLoading, error, refetch } = useBrands();
   const [search, setSearch] = useState('');
   const filteredBrands = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -235,7 +231,7 @@ export default function MerekPage() {
   }, [brands, search]);
   const [state, setState] = useState<InlineRowState>(IDLE);
   const [saving, setSaving] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<Brand | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BrandRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const isAnyActive = state.isAddingNew || state.editingId !== null;
   // -------------------------------------------------------------------------
@@ -271,7 +267,8 @@ export default function MerekPage() {
         throw new Error(err.error ?? 'Gagal menyimpan merek');
       }
       const created = await res.json() as { id: string; name: string; note: string | null };
-      if (db) { void syncDatabase(db); }
+      await refetch();
+      setState(IDLE);
       toast.success(`Merek "${created.name}" berhasil ditambahkan`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan merek. Coba lagi.');
@@ -282,7 +279,7 @@ export default function MerekPage() {
   // -------------------------------------------------------------------------
   // Handlers — Edit
   // -------------------------------------------------------------------------
-  const handleStartEdit = (brand: Brand) => {
+  const handleStartEdit = (brand: BrandRow) => {
     setState({
       editingId: brand.id,
       isAddingNew: false,
@@ -294,7 +291,7 @@ export default function MerekPage() {
   const handleCancelEdit = () => {
     setState(IDLE);
   };
-  const handleSaveEdit = async (brand: Brand, name: string, note: string) => {
+  const handleSaveEdit = async (brand: BrandRow, name: string, note: string) => {
     const upperName = name.trim().toUpperCase();
     const result = editBrandSchema.safeParse({ name: upperName, note: note.trim() || undefined });
     if (!result.success) {
@@ -318,7 +315,8 @@ export default function MerekPage() {
         throw new Error(err.error ?? 'Gagal menyimpan perubahan');
       }
       const updated = await res.json() as { name: string; note: string | null };
-      if (db) { void syncDatabase(db); }
+      await refetch();
+      setState(IDLE);
       toast.success(`Merek "${updated.name}" berhasil diperbarui`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan perubahan. Coba lagi.');
@@ -339,15 +337,7 @@ export default function MerekPage() {
         toast.error(err.error ?? 'Gagal menghapus merek');
         return;
       }
-      if (db) {
-        try {
-          await db.write(async () => {
-            await deleteTarget.markAsDeleted();
-          });
-        } catch {
-          // non-blocking
-        }
-      }
+      await refetch();
       setDeleteTarget(null);
       toast.success(`Merek "${deleteTarget.name}" berhasil dihapus`);
     } catch (err) {
@@ -421,6 +411,17 @@ export default function MerekPage() {
           <div className="flex items-center justify-center py-10 text-[#5a6675]">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             Memuat…
+          </div>
+        ) : error ? (
+          <div role="alert" className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+            <p className="text-[13px] text-[#a52b22]">{error}</p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="rounded-[8px] border border-[#a52b22] px-4 py-2 text-[13px] font-medium text-[#a52b22] hover:bg-[#fff6f5]"
+            >
+              Coba lagi
+            </button>
           </div>
         ) : brands.length === 0 && !state.isAddingNew ? (
           /* Empty state */

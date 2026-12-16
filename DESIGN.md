@@ -1,5 +1,5 @@
 ---
-name: Offline POS Inventory
+name: POS Inventory
 description: Precise, calm retail operations platform — every element earns trust by being exactly where expected.
 colors:
   teal-primary: "#0f6d5f"
@@ -139,7 +139,7 @@ components:
     padding: "0 16px"
 ---
 
-# Design System: Offline POS Inventory
+# Design System: POS Inventory
 
 ## Overview
 
@@ -165,7 +165,7 @@ Semantic color is the system's most expressive tool. Danger is `#a52b22` with `#
 The palette is operationally derived. Every color answers "what state is this item in?" rather than "how does this feel?"
 
 ### Primary
-- **Operational Teal** (`#0f6d5f`): Active navigation state, primary buttons, focus rings, scan-ready badges, and confirmed-sync indicators. The one color that means "this is the main action or current location."
+- **Operational Teal** (`#0f6d5f`): Active navigation state, primary buttons, focus rings, scan-ready badges, and confirmed-save indicators. The one color that means "this is the main action or current location."
 - **Teal Hover** (`#0b564a`): The darkened hover and active state of Operational Teal. Appears on button press and link hover.
 - **Teal Soft** (`#e2f2ee`): The selected-state background for payment method toggles, suggestion row hover, and scanner-ready status badges.
 
@@ -185,14 +185,14 @@ The palette is operationally derived. Every color answers "what state is this it
 - **Foreground Muted** (`#8a94a3`): Placeholder text, icons at rest, inactive sidebar labels.
 
 ### Sidebar Status
-- **Sidebar Success** (`#4ec38a`): Sync confirmed dot and any "OK" status on the navy surface.
-- **Sidebar Warning** (`#f3b64a`): Offline mode, pending-sync count, in-flight sync. The light-surface warning pair is unreadable on navy.
-- **Sidebar Danger** (`#f0a097`): Failed sync and destructive sidebar actions ("Keluarkan perangkat"). Danger Deep (`#a52b22`) cannot be read on navy, so this is its dark-surface counterpart.
+- **Sidebar Success** (`#4ec38a`): Any "OK" status on the navy surface.
+- **Sidebar Warning** (`#f3b64a`): Cautionary status on the navy surface. The light-surface warning pair is unreadable on navy.
+- **Sidebar Danger** (`#f0a097`): Destructive sidebar actions ("Keluarkan perangkat"). Danger Deep (`#a52b22`) cannot be read on navy, so this is its dark-surface counterpart.
 - These three exist only on the sidebar surface. Content-area status keeps the Success / Warning / Danger Deep + Soft pairs.
 
 ### Semantic
-- **Success Deep / Soft** (`#136b3f` / `#e3f4e9`): Stock OK, sync confirmed, transaction complete.
-- **Warning Deep / Soft** (`#8a5300` / `#fdf0da`): Low stock, offline mode, expiry ≤30 days, items expiring soon.
+- **Success Deep / Soft** (`#136b3f` / `#e3f4e9`): Stock OK, transaction complete.
+- **Warning Deep / Soft** (`#8a5300` / `#fdf0da`): Low stock, expiry ≤30 days, items expiring soon.
 - **Danger Deep / Soft** (`#a52b22` / `#fbe8e5`): Expired batches, blocked products, void actions, error states.
 - **Danger Border** (`#e8b4ae`): Border on expired/blocked product tiles and inline error callouts.
 
@@ -274,7 +274,7 @@ No element uses sharp (0px) corners. The system is not a hard-edged tool — it 
 - **Primary** (`bg-[#0f6d5f] text-white`): 40px tall, `px-5 py-3`, 600 weight, 15px size. Used for "Bayar & cetak struk", "Transaksi baru", "Simpan". One per panel.
 - **Hover / Focus:** Background darkens to `#0b564a`. Focus ring: 2px teal ring with 2px offset.
 - **Secondary / Outline** (`border-2 border-[#cbd2dc] bg-transparent text-[#182230]`): Paired with Primary in two-column action rows ("Tahan" / "Bayar", "Batal" / "Hapus").
-- **Ghost** (`bg-transparent text-[#5a6675] hover:bg-gray-100`): In-line secondary actions — "Simulasikan offline" toggle, minor nav actions.
+- **Ghost** (`bg-transparent text-[#5a6675] hover:bg-gray-100`): In-line secondary actions and minor nav actions.
 - **Danger** (`bg-[#a52b22] text-white`): Destructive confirmations only — "Hapus item" in the void dialog. Never appears on the main canvas.
 - **Icon button** (40×40px): Square format for icon-only controls.
 - **Size scale:** `sm` (36px, `px-3`), `md` (40px, `px-5`) default, `lg` (44px, `px-6`).
@@ -282,7 +282,7 @@ No element uses sharp (0px) corners. The system is not a hard-edged tool — it 
 ### Badges / Chips
 - **Shape:** Pill (`rounded-full`), `px-3 py-1`, 12px text, 500 weight
 - **Dot variant:** 6px colored dot preceding the label, color-matched to the badge variant
-- **Semantic variants:** `success` (green-50/green-700), `warning` (yellow-50/yellow-800), `danger` (red-50/red-700), `info` (blue-50/blue-700), `offline` (orange-50/orange-800), `neutral` (gray-50/gray-700)
+- **Semantic variants:** `success` (green-50/green-700), `warning` (yellow-50/yellow-800), `danger` (red-50/red-700), `info` (blue-50/blue-700), `neutral` (gray-50/gray-700)
 - **Custom inline chips:** Some pages use inline `<span>` with explicit hex values matching the semantic tokens — these should be migrated to `<Badge>` variants over time.
 
 ### Cards / Panels
@@ -321,11 +321,6 @@ No element uses sharp (0px) corners. The system is not a hard-edged tool — it 
 - **Body:** `p-5 grid gap-3`
 - **Action bar:** `p-4 lg:p-5 border-t border-[#e2e6ec] bg-[#f7f8fa] flex justify-end gap-2`
 - **Max width:** 440px (void/receipt), 520px (inbound save / opname), 460px (shift close)
-
-### Status Bar (Connectivity Banner)
-A distinctive component on the POS page: a full-width inline bar inside the header card that switches between a neutral gray (`bg-[#f7f8fa]`) online state and a warning amber (`bg-[#fdf0da] border-[#eccf9c]`) offline state. Uses a `Wifi` / `WifiOff` icon, a one-line status message, and a right-aligned secondary action. This pattern should be reused on any page that needs a connectivity-dependent state message.
-
-## Do's and Don'ts
 
 ### Do:
 - **Do** use `rounded-[14px]` for outer panel containers and `rounded-[10px]` for inner controls, list items, and buttons. Never mix them at the same containment level.

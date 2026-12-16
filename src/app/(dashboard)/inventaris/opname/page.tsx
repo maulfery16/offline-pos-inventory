@@ -9,13 +9,9 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import Product from '@/core/db/models/Product';
-import InventoryBatch from '@/core/db/models/InventoryBatch';
-import { useInventoryBatches, usePosMasterData, useProducts } from '@/core/db/hooks';
+import { useInventoryStock, type InventoryBatch, type InventoryProduct } from '@/features/inventory/hooks/useInventoryStock';
 import { useCategories } from '@/features/categories/hooks/useCategories';
-import { useSyncContext } from '@/core/sync/SyncContext';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
-import { useOnlineStatus } from '@/shared/hooks';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { cn, formatDate } from '@/shared/utils';
 import {
@@ -135,7 +131,7 @@ const readCount = (entry?: CountEntry): number | null => {
 };
 
 function buildRows(
-  products: Product[],
+  products: InventoryProduct[],
   batches: InventoryBatch[],
 ): CountRow[] {
   const rows: CountRow[] = [];
@@ -143,9 +139,7 @@ function buildRows(
   for (const product of products) {
     if (product.itemType === ITEM_TYPE.SRV || product.itemType === ITEM_TYPE.NON_INV) continue;
 
-    const productBatches = batches.filter(
-      (batch) => batch.productId === product.id && !batch.hasAnomalyFlag,
-    );
+    const productBatches = batches.filter((batch) => batch.productId === product.id);
 
     if (productBatches.length === 0) {
       rows.push({
@@ -213,12 +207,14 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'da
 
 export default function StokOpnamePage() {
   const router = useRouter();
-  const { triggerSync, pendingCount, isSyncing } = useSyncContext();
-  const { products, isLoading: productsLoading } = useProducts();
-  const { batches, isLoading: batchesLoading } = useInventoryBatches();
-  const { units, unitConversions } = usePosMasterData();
+  const { stock, isLoading: stockLoading, error: stockError, refetch: refetchStock } = useInventoryStock();
+  const products = useMemo(() => stock?.products ?? [], [stock]);
+  const batches = useMemo(() => stock?.batches ?? [], [stock]);
+  const units = useMemo(() => stock?.units ?? [], [stock]);
+  const unitConversions = useMemo(() => stock?.unitConversions ?? [], [stock]);
+  const productsLoading = stockLoading;
+  const batchesLoading = stockLoading;
   const { categories } = useCategories();
-  const isOnline = useOnlineStatus();
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -257,8 +253,7 @@ export default function StokOpnamePage() {
 
   const snapshotTaken = useRef(false);
   const requestIdRef = useRef(crypto.randomUUID());
-  // The success dialog rebuilds the snapshot after a sync; read the latest
-  // WatermelonDB rows through a ref instead of the closure captured at click.
+  // The success dialog rebuilds the snapshot after a refresh; keep latest rows in a ref.
   const liveData = useRef({ products, batches });
   liveData.current = { products, batches };
 
@@ -457,8 +452,8 @@ export default function StokOpnamePage() {
       setVoidConflicts(null);
       setHistory(null);
       await loadHistory();
+      await refetchStock();
       setHistoryOpen(true);
-      void triggerSync();
     } catch (error) {
       setVoidError(error instanceof Error ? error.message : 'Gagal membatalkan opname');
     } finally {
@@ -515,38 +510,16 @@ export default function StokOpnamePage() {
     if (invalidKeys.length > 0) return 'Ada jumlah fisik yang bukan bilangan bulat.';
     if (countedRows.length === 0) return 'Isi jumlah fisik minimal satu batch.';
     if (missingReasonKeys.length > 0) return 'Pilih alasan untuk setiap baris yang berselisih.';
-    if (!isOnline) return 'Stok opname membutuhkan koneksi internet.';
-    if (pendingCount > 0) return 'Sinkronkan transaksi tertunda dulu sebelum posting opname.';
-    if (isSyncing) return 'Sinkronisasi sedang berjalan. Coba lagi sebentar.';
     return '';
   })();
 
   const requestPosting = () => {
-    // Offline sales are deducted by the server at sync time, not locally. A
-    // count posted before that sync would be deducted twice.
-    if (!isOnline) {
-      toast.error('Stok opname membutuhkan koneksi internet.');
-      return;
-    }
-    if (pendingCount > 0) {
-      toast.error('Sinkronkan transaksi tertunda dulu sebelum posting opname.');
-      return;
-    }
-    if (isSyncing) {
-      toast.error('Sinkronisasi sedang berjalan. Coba lagi sebentar.');
-      return;
-    }
     setAttempted(true);
     if (validationMessage) return;
     setConfirmOpen(true);
   };
 
   const postOpname = async () => {
-    if (!isOnline || pendingCount > 0 || isSyncing) {
-      setConfirmOpen(false);
-      toast.error('Transaksi belum tersinkron. Sinkronkan dulu sebelum posting.');
-      return;
-    }
     setIsPosting(true);
     try {
       const res = await apiFetch('/api/inventory/opname', {
@@ -603,7 +576,7 @@ export default function StokOpnamePage() {
       setHistory(null);
       requestIdRef.current = crypto.randomUUID();
       toast.success(`Opname ${data.documentNumber} tersimpan.`);
-      void triggerSync();
+      await refetchStock();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Gagal menyimpan opname');
     } finally {
@@ -668,27 +641,10 @@ export default function StokOpnamePage() {
         </div>
       </section>
 
-      {(!isOnline || pendingCount > 0 || isSyncing) && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#f0d9b3] bg-[#fdf0da] px-4 py-3 text-[13px] text-[#8a5300]"
-        >
-          <span>
-            {!isOnline
-              ? 'Anda sedang offline. Stok opname membutuhkan koneksi ke server untuk menyimpan dokumen.'
-              : pendingCount > 0
-                ? `${pendingCount} transaksi belum tersinkron. Sinkronkan dulu agar stok sistem tidak bergeser, lalu klik Muat ulang.`
-                : 'Sinkronisasi sedang berjalan. Tunggu sebentar sebelum menghitung.'}
-          </span>
-          {isOnline && pendingCount > 0 && (
-            <button
-              type="button"
-              onClick={() => void triggerSync()}
-              className="rounded-[8px] border border-[#8a5300] px-3 py-1.5 text-xs font-semibold hover:bg-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8a5300]"
-            >
-              Sinkronkan sekarang
-            </button>
-          )}
+      {stockError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
+          <span>{stockError}</span>
+          <button type="button" onClick={() => void refetchStock()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
         </div>
       )}
 
@@ -1013,8 +969,7 @@ export default function StokOpnamePage() {
             <button
               type="button"
               onClick={requestPosting}
-              disabled={isPosting || !isOnline || pendingCount > 0 || isSyncing}
-              title={!isOnline ? 'Butuh koneksi internet' : pendingCount > 0 ? 'Sinkronkan transaksi tertunda dulu' : undefined}
+              disabled={isPosting}
               className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] bg-[#0f6d5f] px-4 text-[13px] font-semibold text-white hover:bg-[#0b564a] disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2"
             >
               {isPosting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
@@ -1083,7 +1038,7 @@ export default function StokOpnamePage() {
                 </DialogDescription>
                 <p className="m-0 text-[13px] text-[#5a6675]">
                   Dokumen <strong className="tabular-nums text-[#182230]">{result.documentNumber}</strong> tercatat.
-                  Stok lokal diperbarui setelah sinkronisasi berikutnya selesai.
+                  Stok sudah diperbarui dari server.
                 </p>
                 <dl className="grid grid-cols-2 gap-3 rounded-[10px] border border-[#e2e6ec] bg-[#f7f8fa] p-3 text-[13px]">
                   <div>
@@ -1103,11 +1058,8 @@ export default function StokOpnamePage() {
                   type="button"
                   onClick={async () => {
                     setResult(null);
-                    try {
-                      await triggerSync();
-                    } finally {
-                      takeSnapshot();
-                    }
+                    snapshotTaken.current = false;
+                    await refetchStock();
                   }}
                   className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] bg-white px-4 text-[13px] font-semibold text-[#475569] hover:border-[#0f6d5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
                 >

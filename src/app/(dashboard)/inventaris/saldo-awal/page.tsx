@@ -8,10 +8,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { usePosMasterData, useProducts } from '@/core/db/hooks';
-import { useSyncContext } from '@/core/sync/SyncContext';
+import { useInventoryStock } from '@/features/inventory/hooks/useInventoryStock';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
-import { useOnlineStatus } from '@/shared/hooks';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { cn, formatDate, formatIDR } from '@/shared/utils';
 import {
@@ -63,10 +61,9 @@ const newRow = (): OpeningRow => ({
 
 export default function SaldoAwalPage() {
   const router = useRouter();
-  const isOnline = useOnlineStatus();
-  const { triggerSync, pendingCount, isSyncing } = useSyncContext();
-  const { products } = useProducts();
-  const { units } = usePosMasterData();
+  const { stock, error: stockError, refetch: refetchStock } = useInventoryStock();
+  const products = useMemo(() => stock?.products ?? [], [stock]);
+  const units = useMemo(() => stock?.units ?? [], [stock]);
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -156,13 +153,10 @@ export default function SaldoAwalPage() {
     0,
   );
 
-  const blockedBySync = !isOnline || pendingCount > 0 || isSyncing;
   const validationMessage = (() => {
     if (!stockDate) return 'Tanggal saldo awal wajib diisi.';
     if (filledRows.length === 0) return 'Isi minimal satu baris.';
     if (rowErrors.size > 0) return 'Periksa baris yang ditandai.';
-    if (!isOnline) return 'Saldo awal membutuhkan koneksi internet.';
-    if (pendingCount > 0) return 'Sinkronkan transaksi tertunda dulu.';
     return '';
   })();
 
@@ -173,11 +167,6 @@ export default function SaldoAwalPage() {
   };
 
   const postOpening = async () => {
-    if (blockedBySync) {
-      setConfirmOpen(false);
-      toast.error('Koneksi atau sinkronisasi belum siap.');
-      return;
-    }
     setIsPosting(true);
     try {
       const res = await apiFetch('/api/inventory/opening', {
@@ -214,7 +203,7 @@ export default function SaldoAwalPage() {
       setAttempted(false);
       requestIdRef.current = crypto.randomUUID();
       toast.success(`Saldo awal ${data.documentNumber} tersimpan.`);
-      void triggerSync();
+      await refetchStock();
       void loadHistory();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Gagal menyimpan saldo awal');
@@ -246,7 +235,7 @@ export default function SaldoAwalPage() {
       setVoidReason('');
       setHistory(null);
       await loadHistory();
-      void triggerSync();
+      await refetchStock();
     } catch (error) {
       setVoidError(error instanceof Error ? error.message : 'Gagal membatalkan saldo awal');
     } finally {
@@ -274,12 +263,9 @@ export default function SaldoAwalPage() {
         </div>
         <button
           type="button"
-          onClick={async () => {
-            try {
-              await triggerSync();
-            } finally {
-              await loadHistory();
-            }
+          onClick={() => {
+            void refetchStock();
+            void loadHistory();
           }}
           className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
         >
@@ -288,13 +274,10 @@ export default function SaldoAwalPage() {
         </button>
       </section>
 
-      {blockedBySync && (
-        <div role="alert" className="rounded-[14px] border border-[#f0d9b3] bg-[#fdf0da] px-4 py-3 text-[13px] text-[#8a5300]">
-          {!isOnline
-            ? 'Anda sedang offline. Saldo awal membutuhkan koneksi ke server.'
-            : pendingCount > 0
-              ? `${pendingCount} transaksi belum tersinkron. Sinkronkan dulu sebelum mencatat saldo awal.`
-              : 'Sinkronisasi sedang berjalan. Tunggu sebentar.'}
+      {stockError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
+          <span>{stockError}</span>
+          <button type="button" onClick={() => void refetchStock()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
         </div>
       )}
 
@@ -459,7 +442,7 @@ export default function SaldoAwalPage() {
             <button
               type="button"
               onClick={requestPosting}
-              disabled={isPosting || blockedBySync}
+              disabled={isPosting}
               className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] bg-[#0f6d5f] px-4 text-[13px] font-semibold text-white hover:bg-[#0b564a] disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2"
             >
               {isPosting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <ClipboardList className="h-4 w-4" aria-hidden="true" />}
@@ -654,7 +637,7 @@ export default function SaldoAwalPage() {
                 <DialogDescription className="sr-only">Dokumen saldo awal berhasil diposting.</DialogDescription>
                 <p className="m-0 text-[13px] text-[#5a6675]">
                   Dokumen <strong className="tabular-nums text-[#182230]">{result.documentNumber}</strong> mencatat{' '}
-                  {result.rows} baris · {result.totalQty} unit · {formatIDR(result.totalCost)}. Stok lokal diperbarui setelah sinkronisasi.
+                  {result.rows} baris · {result.totalQty} unit · {formatIDR(result.totalCost)}. Stok diperbarui dari server.
                 </p>
               </div>
               <DialogFooter className="flex-row justify-end border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">

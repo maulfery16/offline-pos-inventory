@@ -1,5 +1,7 @@
 # Master Data Satuan (Unit of Measure) — design
 
+> **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
+
 > Migrated from Kiro `.kiro/specs/master-data-satuan` on 2026-12-12. Text below is verbatim; only headings were demoted one level. Implementation plan: [2026-12-02-master-data-satuan.md](../plans/2026-12-02-master-data-satuan.md).
 
 **Status:** 42 of 42 tasks complete.

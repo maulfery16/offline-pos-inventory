@@ -8,7 +8,6 @@ import { ArrowLeft, Download, Loader2, RefreshCw } from 'lucide-react';
 import {
   apiFetch, decodeSessionRole, getSessionInfo,
 } from '@/core/auth/client';
-import { useOnlineStatus } from '@/shared/hooks';
 import { formatIDR } from '@/shared/utils';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -53,7 +52,6 @@ const monthStart = (): string => `${todayInput().slice(0, 8)}01`;
 
 export default function LaporanPersediaanPage() {
   const router = useRouter();
-  const isOnline = useOnlineStatus();
   const [isAdmin, setIsAdmin] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const currentBranchId =
@@ -97,15 +95,11 @@ export default function LaporanPersediaanPage() {
       setData((await res.json()) as ReportData);
     } catch {
       setData(null);
-      setError(
-        isOnline
-          ? 'Laporan tidak bisa dimuat. Coba lagi.'
-          : 'Laporan persediaan membutuhkan koneksi internet.',
-      );
+      setError('Laporan tidak bisa dimuat. Coba lagi.');
     } finally {
       setIsLoading(false);
     }
-  }, [from, to, isOnline, scopeBranch]);
+  }, [from, to, scopeBranch]);
 
   useEffect(() => {
     if (isAdmin) void load();

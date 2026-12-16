@@ -11,8 +11,6 @@ import { toast } from 'sonner';
 import { customerSchema, type CustomerInput } from '@/features/customers/schemas';
 import type { CustomerRow } from '@/features/customers/types';
 import { apiFetch } from '@/core/auth/client';
-import { useDatabase } from '@/core/db/hooks';
-import { syncDatabase } from '@/core/sync/index';
 import { WilayahCascadeSearchable } from '@/features/wilayah/components/WilayahCascadeSearchable';
 import { useCustomerGroups } from '@/features/customer-groups/hooks/useCustomerGroups';
 import {
@@ -70,8 +68,7 @@ export function CustomerFormDialog({
   record,
   onSuccess,
 }: CustomerFormDialogProps) {
-  const db = useDatabase();
-  const { groups, isLoading: groupsLoading } = useCustomerGroups();
+  const { groups, isLoading: groupsLoading, error: groupsError, refetch: refetchGroups } = useCustomerGroups();
 
   // --- Next-code state (tambah mode only) ----------------------------------
   const [nextCode, setNextCode] = useState<string>('');
@@ -266,8 +263,6 @@ export function CustomerFormDialog({
       onSuccess();
       onOpenChange(false);
 
-      // Non-blocking sync
-      if (db) void syncDatabase(db).catch(() => {});
     } finally {
       setIsSubmitting(false);
     }
@@ -435,7 +430,12 @@ export function CustomerFormDialog({
             <label htmlFor="cfd-group" className="text-sm font-medium text-[#182230]">
               Grup Pelanggan <span className="text-[#a52b22]">*</span>
             </label>
-            {!groupsLoading && groups.length === 0 ? (
+            {groupsError ? (
+              <div role="alert" className="flex items-center justify-between gap-3 rounded-[10px] border border-[#f5c3b8] bg-[#fff6f5] px-4 py-3 text-sm text-[#a52b22]">
+                <span>{groupsError}</span>
+                <button type="button" onClick={() => void refetchGroups()} className="text-xs font-semibold underline">Coba lagi</button>
+              </div>
+            ) : !groupsLoading && groups.length === 0 ? (
               <div className="rounded-[10px] border border-[#e2e6ec] bg-[#f7f8fa] px-4 py-3 text-sm text-[#5a6675]">
                 Belum ada grup pelanggan.{' '}
                 <Link

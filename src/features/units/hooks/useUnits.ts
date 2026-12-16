@@ -1,27 +1,41 @@
 'use client';
-import { useState, useEffect } from 'react';
-import { Q } from '@nozbe/watermelondb';
-import { useDatabase } from '@/core/db/hooks';
-import Unit from '@/core/db/models/Unit';
-import { dedupeUnitsByCode } from '../lib/dedupeUnits';
+import { useCallback, useEffect, useState } from 'react';
+import { apiFetch } from '@/core/auth/client';
 
-export function useUnits(): { units: Unit[]; isLoading: boolean } {
-  const db = useDatabase();
-  const [units, setUnits] = useState<Unit[]>([]);
+export interface UnitRow {
+  id: string;
+  code: string;
+  name: string | null;
+}
+
+export function useUnits(): {
+  units: UnitRow[];
+  isLoading: boolean;
+  error: string | null;
+  refetch: () => Promise<void>;
+} {
+  const [units, setUnits] = useState<UnitRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refetch = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch('/api/units');
+      if (!res.ok) throw new Error('Gagal memuat satuan');
+      const json = (await res.json()) as { data?: UnitRow[] };
+      setUnits(json.data ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat satuan');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!db) return;
-    const subscription = db.collections
-      .get<Unit>('units')
-      .query(Q.where('deleted_at', Q.eq(null)), Q.sortBy('code', Q.asc))
-      .observe()
-      .subscribe(result => {
-        setUnits(dedupeUnitsByCode(result));
-        setIsLoading(false);
-      });
-    return () => subscription.unsubscribe();
-  }, [db]);
+    void refetch();
+  }, [refetch]);
 
-  return { units, isLoading };
+  return { units, isLoading, error, refetch };
 }

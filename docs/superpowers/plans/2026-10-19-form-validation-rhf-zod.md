@@ -1,5 +1,7 @@
 # Form Validation Migration (RHF + Zod) Implementation Plan
 
+> **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
+
 > **For agentic workers:** This plan was migrated from a Kiro spec as a historical record. Completed tasks are kept for traceability; to finish any open task, use superpowers:executing-plans (native) or superpowers:subagent-driven-development. Track progress with `- [ ]`.
 
 **Goal:** Migrate six form surfaces from ad-hoc `useState` validation to **react-hook-form (RHF) + zod** with per-field inline errors. The implementation proceeds in dependency order: install dependencies → build shared helpers → co-locate per-feature Zod schemas → migrate each form surface → wire inline error display. Pure helpers (`computeDiff`) and Zod schemas get property tests; form surfaces get example-based component tests. No existing Tailwind classNames, endpoint URLs, payload shapes, or non-form UI behaviors are altered.

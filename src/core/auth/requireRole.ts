@@ -8,8 +8,37 @@ type AuthResult =
   | { ok: true; payload: JWTPayload }
   | { ok: false; response: NextResponse };
 
+const LAST_SEEN_THROTTLE_MS = 5 * 60 * 1000;
+const lastSeenTouchedAt = new Map<string, number>();
+
 function unauthorized(message = 'Unauthorized') {
   return NextResponse.json({ error: message }, { status: 401 });
+}
+
+/** Fire-and-forget activity timestamp, throttled per device to avoid a write per request. */
+function touchDeviceLastSeen(deviceId: string, tenantId: string): void {
+  const now = Date.now();
+  const previous = lastSeenTouchedAt.get(deviceId);
+  if (previous && now - previous < LAST_SEEN_THROTTLE_MS) return;
+  lastSeenTouchedAt.set(deviceId, now);
+  try {
+    void Promise.resolve(
+      prisma.device.updateMany({
+        where: {
+          id: deviceId,
+          tenantId,
+          isRevoked: false,
+          OR: [
+            { lastSeenAt: null },
+            { lastSeenAt: { lt: new Date(now - LAST_SEEN_THROTTLE_MS) } },
+          ],
+        },
+        data: { lastSeenAt: new Date(now) },
+      }),
+    ).catch(() => {});
+  } catch {
+    // Best-effort activity timestamp; never block an authenticated request.
+  }
 }
 
 /**
@@ -65,6 +94,7 @@ export async function authenticateRequest(request: NextRequest): Promise<AuthRes
     // 401 (not 403) so the client clears the token and re-registers.
     return { ok: false, response: unauthorized('Device revoked or not registered') };
   }
+  touchDeviceLastSeen(device.id, payload.tenantId);
 
   return { ok: true, payload };
 }
@@ -95,6 +125,7 @@ export async function authenticateSession(
     select: { id: true },
   });
   if (!device) return { ok: false, response: unauthorized('Device revoked or not registered') };
+  touchDeviceLastSeen(device.id, payload.tenantId);
   if (roles && roles.length > 0) {
     const role = payload.role;
     const allowed = roles.includes(role) || (role === 'owner' && roles.includes('admin'));

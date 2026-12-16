@@ -5,6 +5,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
+import {
+  applyOnlineTransaction,
+  TransactionServiceError,
+  type OnlineTransactionInput,
+} from '@/features/transactions/processTransaction';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -105,6 +110,51 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     logError('[GET /api/transactions]', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}
+
+// POST /api/transactions — server-authoritative POS checkout.
+export async function POST(request: NextRequest) {
+  try {
+    const auth = await authenticateRole(request, ['kasir', 'admin', 'owner']);
+    if (!auth.ok) return auth.response;
+    const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
+    const deviceId = request.headers.get('x-device-id');
+    if (!tenantId || !branchId || !deviceId) {
+      return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
+    }
+
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Format permintaan tidak valid' }, { status: 400 });
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Format permintaan tidak valid' }, { status: 400 });
+    }
+
+    const result = await applyOnlineTransaction(prisma, body as OnlineTransactionInput, {
+      tenantId,
+      branchId,
+      deviceId,
+      cashierId: auth.payload.userId ?? null,
+    });
+
+    return NextResponse.json(
+      { ...result, transactionDate: result.transactionDate.toISOString() },
+      { status: result.replayed ? 200 : 201 },
+    );
+  } catch (error) {
+    if (error instanceof TransactionServiceError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code, ...(error.details ?? {}) },
+        { status: error.status },
+      );
+    }
+    logError('[POST /api/transactions]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

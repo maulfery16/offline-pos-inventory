@@ -467,7 +467,6 @@ model InventoryBatch {
   blockedAt              DateTime?
   blockedBy              String?                @db.VarChar(255)
   blockedReason          String?                @db.Text
-  hasAnomalyFlag         Boolean                @default(false)
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt
   deletedAt              DateTime?
@@ -534,7 +533,7 @@ model StockOpnameItem {
 }
 
 // Append-only stock ledger. Every write path (inbound, sale, opname, write-off,
-// anomaly correction) posts one row so a product card can be reconstructed.
+// adjustment) posts one row so a product card can be reconstructed.
 model StockMovement {
   id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId        String   @db.Uuid
@@ -542,7 +541,7 @@ model StockMovement {
   productId       String   @db.Uuid
   batchId         String?  @db.Uuid
   batchNumber     String?  @db.VarChar(100)
-  /// in | sale | opname | opname_void | stock_out | stock_out_void | anomaly | adjustment
+  /// in | sale | opname | opname_void | stock_out | stock_out_void | transfer_* | opening_* | adjustment (legacy: anomaly)
   type            String   @db.VarChar(30)
   qtyDelta        Int
   unitCost        Decimal  @default(0) @db.Decimal(12, 2)
@@ -754,7 +753,7 @@ model Transaction {
   id              String            @id @db.Uuid
   tenantId        String            @db.Uuid
   branchId        String            @db.Uuid
-  /// Device (till) that created the sale. Null for rows synced before this column existed.
+  /// Device (till) that created the sale. Null for legacy rows without attribution.
   deviceId        String?           @db.Uuid
   receiptNumber          String            @db.VarChar(100)
   totalAmount            Decimal           @db.Decimal(12, 2)
@@ -766,15 +765,12 @@ model Transaction {
   paymentReference       String?           @db.VarChar(100)
   cashierId              String?           @db.Uuid
   customerId             String?           @db.Uuid
-  hasPriceAnomaly        Boolean           @default(false)
-  priceAnomalyResolvedAt DateTime?
-  priceAnomalyResolvedBy String?           @db.VarChar(255)
-  priceAnomalyNote       String?           @db.Text
   /// posted | void
   status                 String            @default("posted") @db.VarChar(20)
   voidedAt               DateTime?
   voidedBy               String?           @db.VarChar(255)
   voidReason             String?           @db.Text
+  cashReceived           Decimal?          @db.Decimal(12, 2)
   cashierPinUsed         String?           @db.VarChar(10)
   transactionDate DateTime          @default(now())
   createdAt       DateTime          @default(now())
@@ -824,27 +820,6 @@ model TransactionItemBatch {
 // -----------------------------------------------------------------------------
 // 6. SHIFT REPORTS
 // -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// 5.5. SYNC FAILURES (QUARANTINE)
-// -----------------------------------------------------------------------------
-
-// A pushed sale that could not be applied (unknown product, invalid data, ...).
-// Keeping the raw payload lets an admin repair the data and replay it instead
-// of one bad sale blocking every later sync on the device.
-model SyncFailure {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId      String   @db.Uuid
-  branchId      String   @db.Uuid
-  deviceId      String?  @db.Uuid
-  transactionId String?  @db.VarChar(100)
-  payload       Json
-  error         String   @db.Text
-  createdAt     DateTime @default(now())
-
-  @@index([tenantId, createdAt])
-  @@map("sync_failures")
-}
 
 // Cash drawer entries (opening float, cash in/out) for the open shift of a till.
 model CashDrawerEntry {

@@ -275,7 +275,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         });
       }
 
-      // Soft-delete existing price tiers (tombstone ikut tersinkron ke klien)
+      // Soft-delete existing price tiers
       await tx.priceTier.updateMany({
         where: { productId: id, deletedAt: null },
         data: { deletedAt: new Date() },

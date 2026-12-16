@@ -1,6 +1,6 @@
 /**
- * Pure comparator mirroring the WatermelonDB query sort order in
- * useCustomerGroups: price_level ASC, then code ASC (lexicographic).
+ * Pure comparator mirroring the API sort order used by useCustomerGroups:
+ * price level ASC, then code ASC (lexicographic).
  */
 
 export interface SortableCustomerGroup {

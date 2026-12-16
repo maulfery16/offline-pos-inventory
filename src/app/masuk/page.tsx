@@ -4,20 +4,10 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Store, Wifi, WifiOff, Eye, EyeOff, Check, AlertCircle, CloudOff, Tablet } from 'lucide-react';
+import { Store, Eye, EyeOff, Check, AlertCircle, Tablet } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { getDeviceToken, setDeviceToken, clearDeviceToken, getDeviceAuthHeaders, clearSessionToken, setSessionInfo, setTenantInfo, getTenantInfo, decodeSessionToken } from '@/core/auth/client';
-import {
-  loadOfflineBranches,
-  loadOfflineCashiers,
-  saveOfflineBranches,
-  saveOfflineCredential,
-  findOfflinePinCredential,
-  findOfflinePasswordCredential,
-  verifyOfflineSecret,
-} from '@/core/auth/offlineCache';
-import { resetLocalDeviceState } from '@/core/db/reset';
-import { usePendingSyncCount } from '@/core/sync/usePendingSyncCount';
+import { clearLegacyOfflineState } from '@/core/storage/legacyCleanup';
 import { deviceRegistrationSchema, kasirLoginSchema, adminLoginSchema, type DeviceRegistrationForm, type AdminLoginForm } from '@/core/auth/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
 import { fieldBorder } from '@/shared/components/forms/fieldBorder';
@@ -27,28 +17,24 @@ type Role = 'kasir' | 'admin' | 'owner';
 // kasirOptions loaded from API in useEffect
 
 
-// Debug-only: the offline simulator toggle is only rendered in dev builds.
-const isDev = process.env.NODE_ENV === 'development';
-
 export default function MasukPage() {
   const router = useRouter();
-  const pendingSyncCount = usePendingSyncCount();
   const [selectedRole, setSelectedRole] = useState<Role>('kasir');
   const [pin, setPin] = useState('');
   const [selectedKasir, setSelectedKasir] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [isOffline, setIsOffline] = useState(false);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [kasirList, setKasirList] = useState<{ value: string; label: string }[]>([]);
+  const [kasirLoadError, setKasirLoadError] = useState('');
   const [deviceToken, setDeviceTokenState] = useState<string | null>(null);
   const [storedTenantInfo, setStoredTenantInfo] = useState<ReturnType<typeof getTenantInfo>>(null);
   // Re-read tenant info after hydration (localStorage unavailable during SSR)
   useEffect(() => { setStoredTenantInfo(getTenantInfo()); }, []);
   const [cabangOptions, setCabangOptions] = useState<{ value: string; label: string }[]>([]);
+  const [cabangLoadError, setCabangLoadError] = useState('');
   const [cabangLoading, setCabangLoading] = useState(false);
-  const [lastSyncDisplay, setLastSyncDisplay] = useState<string | null>(null);
 
   // Device registration state
   const [showRegister, setShowRegister] = useState(false);
@@ -87,15 +73,8 @@ export default function MasukPage() {
   const pinRef = useRef('');
   useEffect(() => { pinRef.current = pin; }, [pin]);
 
-  useEffect(() => {
-    const raw = localStorage.getItem('lastSyncAt');
-    if (raw) {
-      const d = new Date(raw);
-      setLastSyncDisplay('Online — tersinkron ' + d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
-    }
-  }, []);
-
   const loadKasirList = (token: string) => {
+    setKasirLoadError('');
     fetch('/api/users?role=kasir', { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => {
         if (r.status === 401) {
@@ -104,7 +83,11 @@ export default function MasukPage() {
           setShowRegister(true);
           return null;
         }
-        return r.ok ? r.json() : null;
+        if (!r.ok) {
+          setKasirLoadError('Gagal memuat daftar kasir. Coba muat ulang halaman.');
+          return null;
+        }
+        return r.json();
       })
       .then((data) => {
         if (!data) return;
@@ -116,20 +99,10 @@ export default function MasukPage() {
           })));
         }
       })
-      .catch(() => {
-        const cached = loadOfflineCashiers();
-        if (cached.length > 0) {
-          setKasirList(cached.map((c) => ({ value: c.userId, label: c.userName })));
-        }
-      });
+      .catch(() => setKasirLoadError('Gagal memuat daftar kasir. Periksa koneksi lalu coba lagi.'));
   };
 
   useEffect(() => {
-    setIsOffline(!navigator.onLine);
-    const handleOnline = () => setIsOffline(false);
-    const handleOffline = () => setIsOffline(true);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
     const token = getDeviceToken();
     setDeviceTokenState(token);
     if (!token) {
@@ -137,16 +110,13 @@ export default function MasukPage() {
       return;
     }
     loadKasirList(token);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!deviceToken) return;
     setCabangLoading(true);
+    setCabangLoadError('');
     fetch('/api/branches', { headers: getDeviceAuthHeaders() })
       .then((r) => {
         if (r.status === 401) {
@@ -155,21 +125,22 @@ export default function MasukPage() {
           setShowRegister(true);
           return null;
         }
-        return r.ok ? r.json() : null;
+        if (!r.ok) {
+          setCabangLoadError('Gagal memuat daftar cabang. Coba muat ulang halaman.');
+          return null;
+        }
+        return r.json();
       })
       .then((data) => {
         if (!data) return;
         const branches = (data?.data ?? data?.branches ?? []) as Array<{ id: string; name: string }>;
         if (branches.length > 0) {
-          saveOfflineBranches(branches);
           setCabangOptions(branches.map((b) => ({ value: b.id, label: b.name })));
         }
       })
       .catch(() => {
-        const cached = loadOfflineBranches();
-        if (cached.length > 0) {
-          setCabangOptions(cached.map((b) => ({ value: b.id, label: b.name })));
-        }
+        setCabangOptions([]);
+        setCabangLoadError('Gagal memuat daftar cabang. Periksa koneksi lalu coba lagi.');
       })
       .finally(() => setCabangLoading(false));
   }, [deviceToken]);
@@ -195,7 +166,7 @@ export default function MasukPage() {
         return;
       }
       const resData = await res.json();
-      await resetLocalDeviceState();
+      await clearLegacyOfflineState({ clearHeldCart: true });
       setDeviceToken(resData.token);
       setDeviceTokenState(resData.token);
       if (resData.tenantName || resData.branchName) {
@@ -253,39 +224,10 @@ export default function MasukPage() {
         return;
       }
       const resData = await res.json();
-      await saveOfflineCredential({
-        key: `pin:${resData.userId}`,
-        userId: resData.userId,
-        userName: resData.userName,
-        role: resData.role,
-        tenantId: resData.tenantId,
-        branchId: resData.branchId,
-        deviceId: resData.deviceId,
-        secret: currentPin,
-      });
       persistSession(resData);
       router.push('/kasir');
     } catch {
-      const cached = findOfflinePinCredential(data.kasirId);
-      if (cached && (await verifyOfflineSecret(cached, currentPin))) {
-        persistSession({
-          role: cached.role,
-          userName: cached.userName,
-          userId: cached.userId,
-          tenantId: cached.tenantId,
-          branchId: cached.branchId,
-          deviceId: cached.deviceId,
-          expiresAt: Date.now() + 8 * 60 * 60 * 1000,
-        });
-        router.push('/kasir');
-        return;
-      }
-      setKasirError('pin', {
-        type: 'manual',
-        message: cached
-          ? 'PIN salah. Coba lagi.'
-          : 'Offline dan belum ada login tersimpan untuk kasir ini di perangkat. Sambungkan internet sekali.',
-      });
+      setKasirError('pin', { type: 'manual', message: 'Koneksi gagal. Periksa jaringan internet.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -346,46 +288,14 @@ export default function MasukPage() {
         return;
       }
       const resData = await res.json();
-      await saveOfflineCredential({
-        key: `email:${data.email.toLowerCase().trim()}`,
-        userId: resData.userId,
-        userName: resData.userName,
-        role: resData.role,
-        tenantId: resData.tenantId,
-        branchId: resData.branchId,
-        deviceId: resData.deviceId,
-        secret: data.password,
-      });
       persistSession(resData);
       router.push(selectedRole === 'owner' ? '/laporan' : '/inventaris');
     } catch {
-      const cached = findOfflinePasswordCredential(data.email);
-      if (cached && (await verifyOfflineSecret(cached, data.password))) {
-        const chosenBranch =
-          selectedRole === 'owner' ? data.cabang : cached.branchId;
-        persistSession({
-          role: cached.role,
-          userName: cached.userName,
-          userId: cached.userId,
-          tenantId: cached.tenantId,
-          branchId: chosenBranch || cached.branchId,
-          deviceId: cached.deviceId,
-          expiresAt: Date.now() + 8 * 60 * 60 * 1000,
-        });
-        router.push(cached.role === 'owner' ? '/laporan' : '/inventaris');
-        return;
-      }
-      setError(
-        cached
-          ? 'Email atau kata sandi salah.'
-          : 'Offline dan belum ada login tersimpan di perangkat ini. Sambungkan internet sekali.',
-      );
+      setError('Koneksi gagal. Periksa jaringan internet.');
     } finally {
       setIsSubmitting(false);
     }
   });
-
-  const toggleOffline = () => setIsOffline((prev) => !prev);
 
   const handleRoleChange = (role: Role) => {
     setSelectedRole(role);
@@ -417,33 +327,6 @@ export default function MasukPage() {
   return (
     <div className="min-h-screen flex items-start sm:items-center justify-center bg-[#f2f4f7] text-[#182230] p-4 sm:p-6 lg:p-8">
       <div className="w-full max-w-[30rem] bg-white border border-[#e2e6ec] rounded-[14px] shadow-[0_1px_2px_rgba(16,24,40,.05),0_18px_40px_-28px_rgba(16,24,40,.35)] p-6 lg:p-8 flex flex-col gap-6">
-          {/* Connectivity banner — DESIGN.md Status Bar (Connectivity Banner) */}
-          <div
-            role="status"
-            aria-live="polite"
-            className={`-mx-6 -mt-6 lg:-mx-8 lg:-mt-8 flex items-center gap-3 px-6 lg:px-8 py-3 border-b rounded-t-[14px] ${
-              isOffline ? 'bg-[#fdf0da] border-[#eccf9c] text-[#8a5300]' : 'bg-[#f7f8fa] border-[#e2e6ec] text-[#5a6675]'
-            }`}
-          >
-            <span className="flex-none">
-              {isOffline ? <WifiOff className="w-4 h-4" /> : <Wifi className="w-4 h-4" />}
-            </span>
-            <span className="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="font-medium tabular-nums">
-                {isOffline
-                  ? `Offline — ${pendingSyncCount} transaksi menunggu sinkron`
-                  : (lastSyncDisplay ?? 'Online — tersinkron')}
-              </span>
-              {isOffline && (
-                <span className="text-xs">
-                  {kasirList.length > 0
-                    ? 'Kamu bisa masuk dengan PIN yang pernah dipakai di perangkat ini.'
-                    : 'Sambungkan internet sekali untuk menyimpan login offline di perangkat ini.'}
-                </span>
-              )}
-            </span>
-          </div>
-
           {/* Logo — identity preserved inside the single login card (brand panel removed). */}
           <div className="flex items-center gap-3 font-bold text-lg tracking-tight text-[#182230]">
             <span className="grid place-items-center w-[38px] h-[38px] rounded-[10px] bg-[#0f6d5f] text-white">
@@ -612,13 +495,16 @@ export default function MasukPage() {
                               ? kasirList.map((opt) => (
                                   <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                                 ))
-                              : <SelectItem value="__none__" disabled>— Tidak ada kasir terdaftar —</SelectItem>
+                              : <SelectItem value="__none__" disabled>— {kasirLoadError || 'Tidak ada kasir terdaftar'} —</SelectItem>
                             }
                           </SelectContent>
                         </Select>
                       )}
                     />
                   </div>
+                  {kasirLoadError && (
+                    <p role="alert" className="m-0 text-xs text-[#a52b22]">{kasirLoadError}</p>
+                  )}
                   <FieldError>{kasirErrors.kasirId?.message as string | undefined}</FieldError>
                 </div>
 
@@ -751,6 +637,9 @@ export default function MasukPage() {
                     />
                   </div>
                   <FieldError>{adminErrors.cabang?.message}</FieldError>
+                  {cabangLoadError && (
+                    <p role="alert" className="m-0 text-xs text-[#a52b22]">{cabangLoadError}</p>
+                  )}
                   <p className="text-xs text-[#5a6675]">Admin terkunci ke cabang perangkat ini; owner dapat memilih cabang tujuan laporan.</p>
                 </div>
 
@@ -805,23 +694,6 @@ export default function MasukPage() {
           </form>
             </> /* end login form fragment */
           )} {/* end showRegister conditional */}
-
-          {/* Meta */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-5 border-t border-[#e2e6ec] text-xs text-[#5a6675]">
-            <span className="inline-flex items-center gap-2">
-              <CloudOff className="flex-none w-4 h-4" aria-hidden="true" />
-              <span>Halaman ini bisa dibuka walau internet putus.</span>
-            </span>
-            {isDev && (
-              <button
-                type="button"
-                onClick={toggleOffline}
-                className="text-sm font-medium text-[#5a6675] bg-transparent border-none cursor-pointer hover:underline"
-              >
-                {isOffline ? 'Kembali online' : 'Simulasikan offline'}
-              </button>
-            )}
-          </div>
 
           {/* Branch + version — ambient info relocated from the removed brand panel. */}
           {storedTenantInfo && (

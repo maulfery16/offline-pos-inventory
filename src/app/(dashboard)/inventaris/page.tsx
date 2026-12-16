@@ -1,14 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { ClipboardCheck, Search } from 'lucide-react';
 import { cn, formatIDR } from '@/shared/utils';
-import { useProducts, useInventoryBatches } from '@/core/db/hooks';
 import { useCategories } from '@/features/categories/hooks/useCategories';
-import { decodeSessionRole } from '@/core/auth/client';
+import { useInventoryStock } from '@/features/inventory/hooks/useInventoryStock';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
-import AnomalySection from '@/features/inventory/AnomalySection';
 
 interface InventoryItem {
   id: string;
@@ -24,19 +22,14 @@ interface InventoryItem {
 type Filter = 'all' | 'low' | 'expiry';
 
 export default function InventarisPage() {
-  const [role, setRole] = useState<string>('');
-
-  useEffect(() => {
-    setRole(decodeSessionRole() ?? '');
-  }, []);
-
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
 
   // The list stays unfiltered at the data layer: an opname session must never
   // be narrowed by whatever the admin typed in the search box.
-  const { products, isLoading } = useProducts();
-  const { batches } = useInventoryBatches();
+  const { stock, isLoading, error, refetch } = useInventoryStock();
+  const products = stock?.products ?? [];
+  const batches = stock?.batches ?? [];
   const { categories } = useCategories();
   const categoryNameById = new Map(categories.map((category) => [category.id, category.name]));
 
@@ -46,12 +39,13 @@ export default function InventarisPage() {
     .filter((product) => product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV)
     .map((product) => {
       const productBatches = batches.filter(
-        (batch) => batch.productId === product.id && !batch.isBlocked && !batch.hasAnomalyFlag,
+        (batch) => batch.productId === product.id && !batch.isBlocked,
       );
       const available = productBatches.reduce((sum, batch) => sum + batch.currentQty, 0);
       const nearestExpiry = productBatches
         .filter((batch) => batch.expiryDate && batch.currentQty > 0)
-        .map((batch) => (batch.expiryDate instanceof Date ? batch.expiryDate.getTime() : Number(batch.expiryDate)))
+        .map((batch) => Date.parse(batch.expiryDate as string))
+        .filter((value) => Number.isFinite(value))
         .sort((a, b) => a - b)[0];
       const expiring = nearestExpiry
         ? Math.ceil((nearestExpiry - now) / (1000 * 60 * 60 * 24))
@@ -97,9 +91,7 @@ export default function InventarisPage() {
     .filter((batch) => !batch.isBlocked)
     .reduce((sum, batch) => sum + batch.currentQty * (batch.unitCost ?? 0), 0);
 
-  const activeBatchCount = batches.filter(
-    (batch) => batch.currentQty > 0 && !batch.hasAnomalyFlag,
-  ).length;
+  const activeBatchCount = batches.filter((batch) => batch.currentQty > 0).length;
 
   const counts = {
     all: items.length,
@@ -120,6 +112,12 @@ export default function InventarisPage() {
 
   return (
     <div className="grid gap-6">
+      {error && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
+          <span>{error}</span>
+          <button type="button" onClick={() => void refetch()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
+        </div>
+      )}
       {/* KPIs */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
@@ -306,8 +304,6 @@ export default function InventarisPage() {
         </aside>
       </div>
 
-      {/* Anomaly Section — Req 7.1, 7.7 */}
-      <AnomalySection role={role} />
     </div>
   );
 }

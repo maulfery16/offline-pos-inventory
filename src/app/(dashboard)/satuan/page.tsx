@@ -5,10 +5,7 @@ import { Loader2, Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { apiFetch } from '@/core/auth/client';
-import { useDatabase } from '@/core/db/hooks';
-import { syncDatabase } from '@/core/sync';
-import Unit from '@/core/db/models/Unit';
-import { useUnits } from '@/features/units/hooks/useUnits';
+import { useUnits, type UnitRow } from '@/features/units/hooks/useUnits';
 import { editUnitSchema, newUnitSchema } from '@/features/units/schemas';
 import { cn } from '@/shared/utils/index';
 
@@ -61,10 +58,10 @@ function InlineReadRow({
   onEdit,
   onDelete,
 }: {
-  unit: Unit;
+  unit: UnitRow;
   isAnyActive: boolean;
-  onEdit: (_e: Unit) => void;
-  onDelete: (_e: Unit) => void;
+  onEdit: (_e: UnitRow) => void;
+  onDelete: (_e: UnitRow) => void;
 }) {
   return (
     <TableRow>
@@ -239,8 +236,7 @@ function InlineNewRow({
 // ---------------------------------------------------------------------------
 
 export default function SatuanPage() {
-  const db = useDatabase();
-  const { units, isLoading } = useUnits();
+  const { units, isLoading, error, refetch } = useUnits();
 
   const [search, setSearch] = useState('');
   const filteredUnits = useMemo(() => {
@@ -256,7 +252,7 @@ export default function SatuanPage() {
   const [saving, setSaving] = useState(false);
 
   // Delete confirmation state
-  const [deleteTarget, setDeleteTarget] = useState<Unit | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<UnitRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const isAnyActive = state.isAddingNew || state.editingId !== null;
@@ -300,8 +296,7 @@ export default function SatuanPage() {
 
       const created = await res.json() as { id: string; code: string; name: string | null };
 
-      if (db) { void syncDatabase(db); }
-
+      await refetch();
       setState(IDLE);
       toast.success(`Satuan "${created.code}" berhasil ditambahkan`);
     } catch (err) {
@@ -315,7 +310,7 @@ export default function SatuanPage() {
   // Handlers — Edit
   // -------------------------------------------------------------------------
 
-  const handleStartEdit = (unit: Unit) => {
+  const handleStartEdit = (unit: UnitRow) => {
     setState({
       editingId: unit.id,
       isAddingNew: false,
@@ -329,7 +324,7 @@ export default function SatuanPage() {
     setState(IDLE);
   };
 
-  const handleSaveEdit = async (unit: Unit, code: string, name: string) => {
+  const handleSaveEdit = async (unit: UnitRow, code: string, name: string) => {
     const result = editUnitSchema.safeParse({ code: code.trim(), name: name.trim() || undefined });
     if (!result.success) {
       const msg = result.error.issues[0]?.message ?? 'Input tidak valid';
@@ -356,8 +351,7 @@ export default function SatuanPage() {
 
       const updated = await res.json() as { code: string; name: string | null };
 
-      if (db) { void syncDatabase(db); }
-
+      await refetch();
       setState(IDLE);
       toast.success(`Satuan "${updated.code}" berhasil diperbarui`);
     } catch (err) {
@@ -383,17 +377,7 @@ export default function SatuanPage() {
         return;
       }
 
-      // Soft-delete in WatermelonDB
-      if (db) {
-        try {
-          await db.write(async () => {
-            await deleteTarget.markAsDeleted();
-          });
-        } catch {
-          // non-blocking
-        }
-      }
-
+      await refetch();
       setDeleteTarget(null);
       toast.success(`Satuan "${deleteTarget.code}" berhasil dihapus`);
     } catch (err) {
@@ -474,6 +458,17 @@ export default function SatuanPage() {
           <div className="flex items-center justify-center py-10 text-[#5a6675]">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             Memuat…
+          </div>
+        ) : error ? (
+          <div role="alert" className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+            <p className="text-[13px] text-[#a52b22]">{error}</p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="rounded-[8px] border border-[#a52b22] px-4 py-2 text-[13px] font-medium text-[#a52b22] hover:bg-[#fff6f5]"
+            >
+              Coba lagi
+            </button>
           </div>
         ) : units.length === 0 && !state.isAddingNew ? (
           /* Empty state (Req 2.5) */

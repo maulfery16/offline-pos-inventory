@@ -3,10 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
-import { useDatabase } from '@/core/db/hooks';
-import { syncDatabase } from '@/core/sync';
-import Category from '@/core/db/models/Category';
-import { useCategories } from '@/features/categories/hooks/useCategories';
+import { useCategories, type CategoryRow } from '@/features/categories/hooks/useCategories';
 import { editCategorySchema, newCategorySchema } from '@/features/categories/schemas';
 import { cn } from '@/shared/utils/index';
 import {
@@ -53,10 +50,10 @@ function InlineReadRow({
   onEdit,
   onDelete,
 }: {
-  category: Category;
+  category: CategoryRow;
   isAnyActive: boolean;
-  onEdit: (_e: Category) => void;
-  onDelete: (_e: Category) => void;
+  onEdit: (_e: CategoryRow) => void;
+  onDelete: (_e: CategoryRow) => void;
 }) {
   return (
     <TableRow>
@@ -221,8 +218,7 @@ function InlineNewRow({
 // JenisPage
 // ---------------------------------------------------------------------------
 export default function JenisPage() {
-  const db = useDatabase();
-  const { categories, isLoading } = useCategories();
+  const { categories, isLoading, error, refetch } = useCategories();
   const [search, setSearch] = useState('');
   const filteredCategories = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -235,7 +231,7 @@ export default function JenisPage() {
   }, [categories, search]);
   const [state, setState] = useState<InlineRowState>(IDLE);
   const [saving, setSaving] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CategoryRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const isAnyActive = state.isAddingNew || state.editingId !== null;
   // -------------------------------------------------------------------------
@@ -271,7 +267,8 @@ export default function JenisPage() {
         throw new Error(err.error ?? 'Gagal menyimpan jenis');
       }
       const created = await res.json() as { id: string; name: string; note: string | null };
-      if (db) { void syncDatabase(db); }
+      await refetch();
+      setState(IDLE);
       toast.success(`Jenis "${created.name}" berhasil ditambahkan`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan jenis. Coba lagi.');
@@ -282,7 +279,7 @@ export default function JenisPage() {
   // -------------------------------------------------------------------------
   // Handlers — Edit
   // -------------------------------------------------------------------------
-  const handleStartEdit = (category: Category) => {
+  const handleStartEdit = (category: CategoryRow) => {
     setState({
       editingId: category.id,
       isAddingNew: false,
@@ -294,7 +291,7 @@ export default function JenisPage() {
   const handleCancelEdit = () => {
     setState(IDLE);
   };
-  const handleSaveEdit = async (category: Category, name: string, note: string) => {
+  const handleSaveEdit = async (category: CategoryRow, name: string, note: string) => {
     const upperName = name.trim().toUpperCase();
     const result = editCategorySchema.safeParse({ name: upperName, note: note.trim() || undefined });
     if (!result.success) {
@@ -318,7 +315,8 @@ export default function JenisPage() {
         throw new Error(err.error ?? 'Gagal menyimpan perubahan');
       }
       const updated = await res.json() as { name: string; note: string | null };
-      if (db) { void syncDatabase(db); }
+      await refetch();
+      setState(IDLE);
       toast.success(`Jenis "${updated.name}" berhasil diperbarui`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan perubahan. Coba lagi.');
@@ -339,15 +337,7 @@ export default function JenisPage() {
         toast.error(err.error ?? 'Gagal menghapus jenis');
         return;
       }
-      if (db) {
-        try {
-          await db.write(async () => {
-            await deleteTarget.markAsDeleted();
-          });
-        } catch {
-          // non-blocking
-        }
-      }
+      await refetch();
       setDeleteTarget(null);
       toast.success(`Jenis "${deleteTarget.name}" berhasil dihapus`);
     } catch (err) {
@@ -421,6 +411,17 @@ export default function JenisPage() {
           <div className="flex items-center justify-center py-10 text-[#5a6675]">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             Memuat…
+          </div>
+        ) : error ? (
+          <div role="alert" className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+            <p className="text-[13px] text-[#a52b22]">{error}</p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="rounded-[8px] border border-[#a52b22] px-4 py-2 text-[13px] font-medium text-[#a52b22] hover:bg-[#fff6f5]"
+            >
+              Coba lagi
+            </button>
           </div>
         ) : categories.length === 0 && !state.isAddingNew ? (
           /* Empty state */

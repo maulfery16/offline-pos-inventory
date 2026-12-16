@@ -17,7 +17,6 @@ import {
   Handshake,
   Menu,
   X,
-  WifiOff,
   LogOut,
   Unplug,
   MoreVertical,
@@ -32,15 +31,10 @@ import {
   decodeSessionRole,
   getTenantInfo,
 } from '@/core/auth/client';
-import { Badge } from '@/shared/components/Badge';
 import { cn } from '@/shared/utils';
-import { useLowStockBadge } from '@/features/inventory/hooks/useLowStockBadge';
-import { useExpiryBadge } from '@/features/inventory/hooks/useExpiryBadge';
-import { useDatabase } from '@/core/db/hooks';
-import useSyncManager from '@/core/sync/useSyncManager';
-import { SyncContext } from '@/core/sync/SyncContext';
-import { formatSyncLabel, getPageTitle, isChildPathActive, isPathActive } from './navPaths';
-import { toast } from 'sonner';
+import { useInventoryBadges } from '@/features/inventory/hooks/useInventoryBadges';
+import { clearLegacyOfflineState } from '@/core/storage/legacyCleanup';
+import { getPageTitle, isChildPathActive, isPathActive } from './navPaths';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -132,7 +126,6 @@ const settingsNavigationItem: NavigationItem = {
     { label: 'Cabang',     href: '/pengaturan/cabang' },
     { label: 'Akun Kasir', href: '/pengaturan/kasir' },
     { label: 'Perangkat',  href: '/pengaturan/perangkat' },
-    { label: 'Sinkronisasi', href: '/pengaturan/sinkronisasi' },
     { label: 'Audit Log', href: '/pengaturan/audit' },
     { label: 'Info Toko',  href: '/pengaturan/info-toko' },
   ],
@@ -146,7 +139,6 @@ const itemKeyOf = (item: NavigationItem): string => item.href ?? item.label;
 
 export interface RetailShellProps {
   children: React.ReactNode;
-  isOffline?: boolean;
   title?: string;
   headerActions?: React.ReactNode;
 }
@@ -160,7 +152,7 @@ interface NavPanelProps {
 /**
  * Sidebar chrome shared by the desktop rail and the mobile drawer.
  * Declared at module scope so it keeps its state (open sign-out menu) when the
- * shell re-renders every sync cycle.
+ * shell re-renders.
  */
 function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
   const router = useRouter();
@@ -219,10 +211,7 @@ function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
       clearAllTokens();
-      // Local POS data belongs to the removed device/tenant — wipe it so a new
-      // registration on this browser cannot see or push the old tenant's sales.
-      const { resetLocalDeviceState } = await import('@/core/db/reset');
-      await resetLocalDeviceState();
+      await clearLegacyOfflineState({ clearHeldCart: true });
       setIsEjectOpen(false);
       router.replace('/masuk');
     }
@@ -348,8 +337,7 @@ function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
               Keluarkan perangkat ini?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-sm text-[#5a6675]">
-              Semua token dihapus dan perangkat harus didaftarkan ulang. Transaksi yang belum
-              terkirim tetap tersimpan di perangkat ini — sinkronkan dulu bila memungkinkan.
+              Semua token dan data lokal dihapus dan perangkat harus didaftarkan ulang.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -364,14 +352,12 @@ function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
 
 export const RetailShell: React.FC<RetailShellProps> = ({
   children,
-  isOffline = false,
   title,
   headerActions,
 }) => {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const pathname  = usePathname();
-  const { count: lowStockCount } = useLowStockBadge();
-  const { count: expiringCount } = useExpiryBadge();
+  const { lowStockCount, expiringCount } = useInventoryBadges();
   const pageTitle = title ?? getPageTitle(pathname, navigationItems);
 
   const [userRole, setUserRole] = useState<string | null>(null);
@@ -427,52 +413,10 @@ export const RetailShell: React.FC<RetailShellProps> = ({
     }
   };
 
-  useEffect(() => {
-    if (!userRole || (userRole !== 'admin' && userRole !== 'owner')) return;
-    if (sessionStorage.getItem('syncAlertNotified')) return;
-    fetch('/api/sync/failures')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (!json) return;
-        const total = (json.data?.length ?? 0) + (json.priceAnomalies?.length ?? 0);
-        if (total > 0) {
-          sessionStorage.setItem('syncAlertNotified', '1');
-          toast.warning(`${total} transaksi/anomali sinkron perlu ditinjau.`, {
-            action: {
-              label: 'Buka',
-              onClick: () => { window.location.href = '/pengaturan/sinkronisasi'; },
-            },
-          });
-        }
-      })
-      .catch(() => {});
-  }, [userRole]);
-
   const [tenantInfo, setTenantInfoState] = useState(() => getTenantInfo());
   useEffect(() => { setTenantInfoState(getTenantInfo()); }, []);
   const tenantName = tenantInfo?.tenantName ?? 'Toko';
   const branchName = tenantInfo?.branchName ?? 'Cabang';
-
-  // Mount sync manager here so sync runs on every dashboard page (inventaris,
-  // kedaluwarsa, laporan, etc.) — not just kasir and barang-masuk.
-  const shellDb = useDatabase();
-  const { isSyncing, triggerSync, lastSyncAt, syncError, pendingCount } = useSyncManager(shellDb);
-
-  // Read the persisted timestamp after mount (localStorage is empty during SSR).
-  const [storedSyncAt, setStoredSyncAt] = useState<Date | null>(null);
-  useEffect(() => {
-    const raw = localStorage.getItem('lastSyncAt');
-    setStoredSyncAt(raw ? new Date(raw) : null);
-  }, []);
-  const lastSync = lastSyncAt ?? storedSyncAt;
-
-  const syncStatus = (() => {
-    if (isOffline) return { dot: 'bg-sidebar-warning', label: 'Mode offline' };
-    if (isSyncing) return { dot: 'bg-sidebar-warning animate-pulse', label: 'Menyinkronkan…' };
-    if (syncError) return { dot: 'bg-sidebar-danger', label: 'Gagal sinkron' };
-    if (lastSync) return { dot: 'bg-sidebar-success', label: formatSyncLabel(lastSync) };
-    return { dot: 'bg-[#8b98ab]', label: 'Belum pernah sinkron' };
-  })();
 
   // Fail closed while the role is unknown (one frame): showing the admin rail to
   // a kasir and then collapsing it is the bug this avoids.
@@ -738,31 +682,10 @@ export const RetailShell: React.FC<RetailShellProps> = ({
     <div className="mx-4 shrink-0 grid gap-1 p-3 rounded-[10px] bg-[#1b2534] border border-[#2a3648] text-xs text-[#b6c1d0]">
       <span>Cabang aktif</span>
       <strong className="text-sm text-[#f2f6fb]">{branchName}</strong>
-      <span className="flex items-center gap-2">
-        <span className={cn('w-2 h-2 rounded-full flex-none', syncStatus.dot)} />
-        {syncStatus.label}
-      </span>
-      {pendingCount > 0 && (
-        <span className="text-sidebar-warning tabular-nums">
-          {pendingCount} transaksi menunggu sinkron
-        </span>
-      )}
-      {syncError && !isSyncing && (
-        <button
-          type="button"
-          onClick={() => void triggerSync()}
-          className="justify-self-start inline-flex items-center min-h-[40px] text-[#f2f6fb] underline underline-offset-2 hover:text-white transition-colors focus:outline-none focus-visible:outline-2 focus-visible:outline-[#7fe3c9] focus-visible:outline-offset-2"
-        >
-          Coba lagi
-        </button>
-      )}
     </div>
   );
 
-  const syncValue = { isSyncing, triggerSync, lastSyncAt, syncError, pendingCount } as const;
-
   return (
-    <SyncContext.Provider value={syncValue}>
     <div className="min-h-screen bg-[#f2f4f7] text-[#182230]">
 
       {/* ── Desktop sidebar ─────────────────────────────────────────────────── */}
@@ -877,17 +800,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
                   ))}
                 </select>
               )}
-              {(isOffline || headerActions) && (
-                <>
-                {isOffline && (
-                  <Badge variant="warning" dot>
-                    <WifiOff className="w-4 h-4" />
-                    Offline
-                  </Badge>
-                )}
-                {headerActions}
-                </>
-              )}
+              {headerActions}
             </div>
           </div>
         </header>
@@ -897,6 +810,5 @@ export const RetailShell: React.FC<RetailShellProps> = ({
         </main>
       </div>
     </div>
-    </SyncContext.Provider>
   );
 };

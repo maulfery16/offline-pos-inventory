@@ -1,5 +1,5 @@
 /**
- * Resolusi harga jual di kasir (offline).
+ * Resolusi harga jual di kasir.
  * Aturan sama dengan design: SINGLE/BY_UNIT/BY_QTY/BY_LEVEL, fallback ke harga dasar.
  */
 export interface PriceTierRule {

@@ -2,7 +2,7 @@
  * Property-Based Tests — Master Data Satuan (Unit of Measure)
  *
  * Framework : vitest + fast-check
- * Scope     : Pure in-memory logic — no database, no Prisma, no WatermelonDB.
+ * Scope     : Pure in-memory logic — no database, no Prisma.
  * Minimum   : 100 iterations per property (fc.assert default is 100).
  */
 
@@ -317,90 +317,6 @@ describe('Property 4 — Idempotency seed data', () => {
 
           expect(countA).toBe(10);
           expect(countB).toBe(10);
-        },
-      ),
-      { numRuns: 100 },
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Property 5 — Kelengkapan struktur sync push payload
-// ---------------------------------------------------------------------------
-// Feature: master-data-satuan, Property 5: Kelengkapan struktur sync push
-
-interface SyncUnitRecord {
-  id: string;
-  code: string;
-  name: string | null;
-}
-
-interface SyncUnitChanges {
-  created: SyncUnitRecord[];
-  updated: SyncUnitRecord[];
-  deleted: string[];
-}
-
-interface SyncPushPayload {
-  changes: {
-    units: SyncUnitChanges;
-  };
-}
-
-function buildSyncPushPayload(changes: SyncUnitChanges): SyncPushPayload {
-  return {
-    changes: {
-      units: {
-        created: changes.created,
-        updated: changes.updated,
-        deleted: changes.deleted,
-      },
-    },
-  };
-}
-
-const syncRecordArb = fc.record<SyncUnitRecord>({
-  id: fc.uuid(),
-  code: fc.string({ minLength: 1, maxLength: 50 }),
-  name: fc.option(fc.string({ maxLength: 100 }), { nil: null }),
-});
-
-describe('Property 5 — Kelengkapan struktur sync push', () => {
-  it('sync push payload always has changes.units with created, updated, deleted arrays', () => {
-    fc.assert(
-      fc.property(
-        fc.array(syncRecordArb, { maxLength: 10 }),  // created
-        fc.array(syncRecordArb, { maxLength: 10 }),  // updated
-        fc.array(fc.uuid(), { maxLength: 10 }),       // deleted IDs
-        (created, updated, deleted) => {
-          const payload = buildSyncPushPayload({ created, updated, deleted });
-
-          // Structure must always have all three keys
-          expect(payload.changes).toBeDefined();
-          expect(payload.changes.units).toBeDefined();
-          expect(Array.isArray(payload.changes.units.created)).toBe(true);
-          expect(Array.isArray(payload.changes.units.updated)).toBe(true);
-          expect(Array.isArray(payload.changes.units.deleted)).toBe(true);
-
-          // Contents must match inputs exactly
-          expect(payload.changes.units.created).toHaveLength(created.length);
-          expect(payload.changes.units.updated).toHaveLength(updated.length);
-          expect(payload.changes.units.deleted).toHaveLength(deleted.length);
-        },
-      ),
-      { numRuns: 100 },
-    );
-  });
-
-  it('empty change arrays produce valid payload with all three empty arrays', () => {
-    fc.assert(
-      fc.property(
-        fc.constant({ created: [], updated: [], deleted: [] } as SyncUnitChanges),
-        (emptyChanges) => {
-          const payload = buildSyncPushPayload(emptyChanges);
-          expect(payload.changes.units.created).toEqual([]);
-          expect(payload.changes.units.updated).toEqual([]);
-          expect(payload.changes.units.deleted).toEqual([]);
         },
       ),
       { numRuns: 100 },

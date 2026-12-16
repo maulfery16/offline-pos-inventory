@@ -22,7 +22,7 @@ async function enterPinAndSubmit(page: Page, pin: string) {
   await page.getByRole('button', { name: 'Masuk', exact: true }).click();
 }
 
-test('kasir sale syncs, shift closes, and offline reload/login still work', async ({ browser }) => {
+test('kasir sale via REST, shift closes, and held cart survives reload', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
   const stamp = Date.now();
@@ -34,7 +34,7 @@ test('kasir sale syncs, shift closes, and offline reload/login still work', asyn
   await enterPinAndSubmit(page, '1234');
   await expect(page).toHaveURL(/\/kasir$/);
 
-  // 2. Wait for product catalog pulled by sync, then make one cash sale.
+  // 2. Wait for product catalog from REST, then make one cash sale.
   // Cash drawer: opening float + cash in/out.
   await page.getByRole('button', { name: 'Kas laci' }).click();
   const cashDialog = page.getByRole('dialog', { name: 'Kas laci' });
@@ -62,14 +62,17 @@ test('kasir sale syncs, shift closes, and offline reload/login still work', asyn
 
   await page.getByRole('button', { name: 'Uang pas' }).click();
 
-  const syncResponse = page.waitForResponse(
-    (res) => res.url().includes('/api/sync') && res.request().method() === 'POST',
+  const checkoutResponse = page.waitForResponse(
+    (res) => res.url().includes('/api/transactions') && res.request().method() === 'POST',
     { timeout: 20_000 },
   );
   await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
   await expect(page.getByRole('heading', { name: 'Transaksi selesai' })).toBeVisible();
-  const syncJson = await (await syncResponse).json();
-  expect(syncJson.processedCount).toBeGreaterThanOrEqual(1);
+  const checkoutRes = await checkoutResponse;
+  expect(checkoutRes.status()).toBe(201);
+  const checkoutJson = await checkoutRes.json();
+  expect(checkoutJson.receiptNumber).toBeTruthy();
+  expect(checkoutJson.totalAmount).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Transaksi baru' }).click();
 
   // 3. Cashier closes shift from POS; expected cash comes from the server's open shift.
@@ -81,27 +84,8 @@ test('kasir sale syncs, shift closes, and offline reload/login still work', asyn
   await shiftDialog.getByRole('button', { name: 'Tutup shift' }).click();
   await expect(page.getByText(/Shift ditutup\. Kas sesuai\./)).toBeVisible();
 
-  // 4. Online reload once so the service worker caches /kasir, then verify offline reload.
+  // 4. Online reload still loads the POS page from the server.
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
-  await page.evaluate(() => navigator.serviceWorker.ready);
-  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  await context.setOffline(true);
-  await page.reload();
-  await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
-
-  // 5. Offline login using the PIN credential cached from the earlier online login.
-  await context.setOffline(false);
-  await page.goto('/masuk');
-  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  await page.evaluate(() => localStorage.removeItem('sessionInfo'));
-  await context.setOffline(true);
-  await page.goto('/masuk');
-  await expect(page.getByRole('heading', { name: 'Pilih peran kamu' })).toBeVisible();
-  await page.locator('#kasir').click();
-  await page.getByRole('option', { name: 'Budi Santoso' }).click();
-  await enterPinAndSubmit(page, '1234');
-  await expect(page).toHaveURL(/\/kasir$/);
   await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
 
   await context.close();
@@ -136,10 +120,6 @@ test('admin login uses selected branch and reports/shift page loads', async ({ b
   await page.getByLabel('Scan barcode opname').press('Enter');
   await expect(page.getByPlaceholder('Cari barang, SKU, atau batch…')).toHaveValue('SKU-001');
 
-  await page.goto('/pengaturan/sinkronisasi');
-  await expect(page.getByRole('heading', { name: 'Transaksi gagal sinkron' })).toBeVisible();
-  await expect(page.getByText('Tidak ada transaksi yang gagal sinkron.')).toBeVisible();
-
   await page.goto('/pengaturan/audit');
   await expect(page.getByRole('heading', { name: 'Audit log', exact: true })).toBeVisible();
   await expect(page.getByText('auth.login').first()).toBeVisible();
@@ -151,7 +131,7 @@ test('admin login uses selected branch and reports/shift page loads', async ({ b
   await context.close();
 });
 
-test('customer group discount and cashier attribution show up in POS and sync', async ({ browser }) => {
+test('customer group discount and cashier attribution show up in POS and REST checkout', async ({ browser }) => {
   const stamp = Date.now();
   const groupCode = `E2E${stamp.toString(36).toUpperCase().slice(-8)}`;
 
@@ -203,15 +183,17 @@ test('customer group discount and cashier attribution show up in POS and sync', 
   await expect(totals).toContainText(/Rp\s*3\.150/);
 
   await page.getByRole('button', { name: 'Uang pas' }).click();
-  const syncResponse = page.waitForResponse(
-    (res) => res.url().includes('/api/sync') && res.request().method() === 'POST',
+  const checkoutResponse = page.waitForResponse(
+    (res) => res.url().includes('/api/transactions') && res.request().method() === 'POST',
     { timeout: 20_000 },
   );
   await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
   await expect(page.getByRole('heading', { name: 'Transaksi selesai' })).toBeVisible();
-  const syncJson = await (await syncResponse).json();
-  expect(syncJson.processedCount).toBeGreaterThanOrEqual(1);
-  expect(syncJson.priceAnomalies).toEqual([]);
+  const checkoutRes = await checkoutResponse;
+  expect(checkoutRes.status()).toBe(201);
+  const checkoutJson = await checkoutRes.json();
+  expect(checkoutJson.totalAmount).toBe(3150);
+  expect(checkoutJson.discountAmount).toBe(350);
 
   await context.close();
 });
@@ -252,8 +234,8 @@ test('manual discount requires admin approval, supports rounding and QRIS refere
 
   await page.getByRole('button', { name: 'QRIS', exact: true }).click();
   await page.locator('#payment-reference').fill('QRIS-12345');
-  const syncResponse = page.waitForResponse(
-    (res) => res.url().includes('/api/sync') && res.request().method() === 'POST',
+  const checkoutResponse = page.waitForResponse(
+    (res) => res.url().includes('/api/transactions') && res.request().method() === 'POST',
     { timeout: 20_000 },
   );
   await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
@@ -261,13 +243,143 @@ test('manual discount requires admin approval, supports rounding and QRIS refere
   const receiptDialog = page.getByRole('dialog', { name: /Transaksi selesai/ });
   await expect(receiptDialog).toContainText(/3\.000/);
   await expect(receiptDialog).toContainText(/QRIS/);
-  const syncJson = await (await syncResponse).json();
-  expect(syncJson.processedCount).toBeGreaterThanOrEqual(1);
-  expect(syncJson.failedCount).toBe(0);
-  expect(syncJson.priceAnomalies).toEqual([]);
+  const checkoutRes = await checkoutResponse;
+  expect(checkoutRes.status()).toBe(201);
+  const checkoutJson = await checkoutRes.json();
+  expect(checkoutJson.totalAmount).toBe(3000);
+  const recentRes = await page.request.get('/api/transactions/recent');
+  expect(recentRes.ok()).toBe(true);
+  const recentJson = await recentRes.json();
+  const savedRow = recentJson.data.find((row: { id: string }) => row.id === checkoutJson.id);
+  expect(savedRow?.paymentReference).toBe('QRIS-12345');
   await context.close();
 });
 
+
+test('lost checkout response retry reuses the idempotency id and does not double-charge', async ({ browser }) => {
+  const stamp = Date.now();
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await registerDevice(page, `E2E Retry Kasir ${stamp}`);
+  await page.locator('#kasir').click();
+  await page.getByRole('option', { name: 'Budi Santoso' }).click();
+  await enterPinAndSubmit(page, '1234');
+  await expect(page).toHaveURL(/\/kasir$/);
+
+  const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
+  await expect(product).toBeVisible({ timeout: 25_000 });
+  await product.click();
+  await page.getByRole('button', { name: 'Uang pas' }).click();
+
+  const ids: string[] = [];
+  let dropped = false;
+  await page.route('**/api/transactions', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const body = JSON.parse(route.request().postData() || '{}') as { id?: string };
+    if (body.id) ids.push(body.id);
+    if (!dropped) {
+      dropped = true;
+      await route.fetch();
+      await route.abort('failed');
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
+  await expect(page.getByText(/Transaksi gagal disimpan/)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/Keranjang ·/)).toContainText('1');
+
+  const retryResponse = page.waitForResponse(
+    (res) => res.url().includes('/api/transactions') && res.request().method() === 'POST',
+    { timeout: 20_000 },
+  );
+  await page.getByRole('button', { name: /Bayar & cetak struk/ }).click();
+  const res = await retryResponse;
+  expect(res.status()).toBe(200);
+  const json = await res.json();
+  expect(json.replayed).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Transaksi selesai' })).toBeVisible();
+  expect(ids).toHaveLength(2);
+  expect(ids[0]).toBe(ids[1]);
+
+  const recentRes = await page.request.get('/api/transactions/recent');
+  const recentJson = await recentRes.json();
+  expect(recentJson.data.filter((row: { id: string }) => row.id === ids[0])).toHaveLength(1);
+  await context.close();
+});
+
+test('legacy offline artifacts are cleaned on upgrade without clearing session or held cart', async ({ browser, request }) => {
+  const reg = await request.post('/api/auth/register', {
+    data: {
+      tenantCode: TENANT_CODE,
+      branchCode: BRANCH_CODE,
+      deviceName: `E2E Legacy ${Date.now()}`,
+      adminPassword: ADMIN_PASSWORD,
+    },
+  });
+  expect(reg.status()).toBe(200);
+  const { token: deviceToken } = (await reg.json()) as { token: string };
+  const context = await browser.newContext();
+  await context.addInitScript(async (validDeviceToken: string) => {
+    localStorage.setItem('deviceToken', validDeviceToken);
+    localStorage.setItem('offlineCredentials', '[]');
+    localStorage.setItem('offlineBranches', '[]');
+    localStorage.setItem('lastSyncAt', new Date().toISOString());
+    localStorage.setItem('pendingSyncCount', '2');
+    localStorage.setItem('syncBackfillVersion', '9');
+    localStorage.setItem('sessionInfo', JSON.stringify({ role: 'kasir', userName: 'Legacy' }));
+    localStorage.setItem('pos.heldTransactions', JSON.stringify([{ id: 'held-1', items: [], timestamp: 1 }]));
+    if ('caches' in window) {
+      const cache = await caches.open('legacy-cache-v1');
+      await cache.put('/legacy', new Response('legacy'));
+    }
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('offline-pos-db', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('documents');
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('documents', 'readwrite');
+        tx.objectStore('documents').put({ legacy: true }, 'legacy-key');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }, deviceToken);
+  const page = await context.newPage();
+  await page.goto('/masuk');
+  await page.waitForFunction(async () => {
+    if (localStorage.getItem('offlineCredentials') !== null) return false;
+    const dbs = typeof indexedDB.databases === 'function' ? await indexedDB.databases() : [];
+    return !dbs.some((db) => db.name === 'offline-pos-db');
+  });
+  const result = await page.evaluate(async () => ({
+    deviceToken: localStorage.getItem('deviceToken'),
+    offlineCredentials: localStorage.getItem('offlineCredentials'),
+    offlineBranches: localStorage.getItem('offlineBranches'),
+    lastSyncAt: localStorage.getItem('lastSyncAt'),
+    pendingSyncCount: localStorage.getItem('pendingSyncCount'),
+    syncBackfillVersion: localStorage.getItem('syncBackfillVersion'),
+    sessionInfo: localStorage.getItem('sessionInfo'),
+    held: localStorage.getItem('pos.heldTransactions'),
+    cacheKeys: 'caches' in window ? await caches.keys() : [],
+    swCount: 'serviceWorker' in navigator ? (await navigator.serviceWorker.getRegistrations()).length : 0,
+    dbNames: typeof indexedDB.databases === 'function' ? (await indexedDB.databases()).map((db) => db.name) : [],
+  }));
+  expect(result.deviceToken).toBe(deviceToken);
+  expect(result.offlineCredentials).toBeNull();
+  expect(result.offlineBranches).toBeNull();
+  expect(result.lastSyncAt).toBeNull();
+  expect(result.pendingSyncCount).toBeNull();
+  expect(result.syncBackfillVersion).toBeNull();
+  expect(result.sessionInfo).toContain('Legacy');
+  expect(result.held).toContain('held-1');
+  expect(result.cacheKeys).toEqual([]);
+  expect(result.swCount).toBe(0);
+  expect(result.dbNames).not.toContain('offline-pos-db');
+  await context.close();
+});
 
 test('WebUSB printer profile/test-print and global barcode scanner work', async ({ browser }) => {
   const context = await browser.newContext();

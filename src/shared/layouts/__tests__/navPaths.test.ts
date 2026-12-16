@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  formatSyncLabel,
   getPageTitle,
   isChildPathActive,
   isPathActive,
@@ -92,16 +91,4 @@ describe('getPageTitle', () => {
   });
 });
 
-describe('formatSyncLabel', () => {
-  const now = new Date(2026, 11, 11, 14, 30).getTime();
 
-  it('says baru saja within two minutes', () => {
-    expect(formatSyncLabel(new Date(now - 60_000), now)).toBe('Tersinkron · baru saja');
-  });
-
-  it('keeps the time for today and names older days', () => {
-    expect(formatSyncLabel(new Date(2026, 11, 11, 9, 14), now)).toBe('Tersinkron · 09.14');
-    expect(formatSyncLabel(new Date(2026, 11, 10, 9, 14), now)).toBe('Tersinkron · kemarin 09.14');
-    expect(formatSyncLabel(new Date(2026, 11, 8, 9, 14), now)).toBe('Tersinkron · 3 hari lalu');
-  });
-});

@@ -14,11 +14,10 @@ import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SearchableSelect } from '@/shared/components/ui/select';
 import { NumericFormat } from 'react-number-format';
-import { useDatabase } from '@/core/db/hooks';
 import { apiFetch, decodeSessionRole, getSessionInfo } from '@/core/auth/client';
+import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
 import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
-import { useSyncContext } from '@/core/sync/SyncContext';
 import { inboundHeaderSchema, inboundLineSchema } from '@/features/inventory/schemas';
 import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving';
 import { FieldError } from '@/shared/components/forms/FieldError';
@@ -99,24 +98,12 @@ function StatusBadge({ level, text }: { level: string; text: string }) {
 }
 
 export default function BarangMasukPage() {
-  const db = useDatabase();
-  const { triggerSync } = useSyncContext();
   const [isSaving, setIsSaving] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const currentBranchId =
     getSessionInfo()?.branchId ?? '';
   const requestIdRef = useRef(crypto.randomUUID());
-  const [isOnline, setIsOnline] = useState(true);
   const [showMobileSummary, setShowMobileSummary] = useState(false);
-
-  useEffect(() => {
-    setIsOnline(navigator.onLine);
-    const on = () => setIsOnline(true);
-    const off = () => setIsOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
-  }, []);
 
   // ─── RHF ────────────────────────────────────────────────────────────────────
   const { register, handleSubmit, control, setError, setValue, reset, watch, formState: { errors } } =
@@ -276,31 +263,15 @@ export default function BarangMasukPage() {
       setScanInput('');
     };
 
-    // 1. Find the product locally first (fast, covers offline scanning)
     let productId: string | null = null;
-    if (db) {
-      try {
-        const Q = await import('@nozbe/watermelondb').then(m => m.Q);
-        const products = await db.collections.get('products').query(Q.where('sku', sku)).fetch();
-        if (products.length > 0) {
-          productId = (products[0] as any).id as string;
-        }
-      } catch (error){
-        console.error('Error while fetching products from WatermelonDB:', error)
+    try {
+      const res = await apiFetch(`/api/products?search=${encodeURIComponent(sku)}&limit=10`);
+      if (res.ok) {
+        const json = await res.json() as { data: Array<{ id: string; sku: string }> };
+        productId = (json.data ?? []).find(p => p.sku === sku)?.id ?? null;
       }
-    }
-
-    // 2. Fallback: query backend API (covers cases where WatermelonDB not yet synced)
-    if (!productId) {
-      try {
-        const res = await apiFetch(`/api/products?search=${encodeURIComponent(sku)}&limit=10`);
-        if (res.ok) {
-          const json = await res.json() as { data: Array<{ id: string; sku: string }> };
-          productId = (json.data ?? []).find(p => p.sku === sku)?.id ?? null;
-        }
-      } catch (error){
-        console.error('Error while fetching products from API:', error)
-      }
+    } catch (error) {
+      console.error('Error while fetching products from API:', error);
     }
 
     if (!productId) {
@@ -322,7 +293,7 @@ export default function BarangMasukPage() {
       return;
     }
     addLine(product);
-  }, [scanInput, linesMeta, rowSeq, append, db, fetchReceivingProduct]);
+  }, [scanInput, linesMeta, rowSeq, append, fetchReceivingProduct]);
 
   // ─── Remove ──────────────────────────────────────────────────────────────────
   const handleRemoveLine = useCallback((index: number) => {
@@ -387,7 +358,6 @@ export default function BarangMasukPage() {
       }
     });
     if (hasError) return;
-    if (!isOnline) { toast.error('Penerimaan barang membutuhkan koneksi internet.'); return; }
     setShowSaveDialog(true);
   });
 
@@ -421,7 +391,7 @@ export default function BarangMasukPage() {
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Gagal menyimpan');
       toast.success('Penerimaan barang berhasil disimpan.');
-      triggerSync();
+      notifyInventoryChanged();
       setShowSaveDialog(false);
       reset(blankReceipt());
       setValue('warehouse', currentBranchId);

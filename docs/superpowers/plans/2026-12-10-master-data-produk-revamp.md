@@ -1,5 +1,7 @@
 # Master Data Produk Revamp Implementation Plan
 
+> **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
+
 > **For agentic workers:** This plan was migrated from a Kiro spec as a historical record. Completed tasks are kept for traceability; to finish any open task, use superpowers:executing-plans (native) or superpowers:subagent-driven-development. Track progress with `- [ ]`.
 
 **Goal:** Implementasi revamp Master Data Produk dalam lima fase berurutan: fondasi database → backend API → frontend pages/components → WatermelonDB sync → tests. Setiap fase hanya dapat dimulai setelah fondasi fase sebelumnya terpasang. Semua perubahan multi-tenant-safe (tenantId selalu dari JWT header).

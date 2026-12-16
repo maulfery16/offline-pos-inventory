@@ -106,7 +106,7 @@ export default function RiwayatTransaksiPage() {
           <div>
             <h2 className="m-0 text-[15px] font-semibold text-[#182230]">Riwayat transaksi</h2>
             <p className="m-0 mt-0.5 text-[12px] text-[#5a6675]">
-              Daftar penjualan tersinkron. Void mengembalikan stok batch dan mencatat audit log.
+              Daftar penjualan. Void mengembalikan stok batch dan mencatat audit log.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
