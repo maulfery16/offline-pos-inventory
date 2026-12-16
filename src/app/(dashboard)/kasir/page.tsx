@@ -1,21 +1,20 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { ScanBarcode, Wifi, WifiOff, Pause, Trash2, Check, Banknote, QrCode, CreditCard, Printer, AlertCircle, X, RefreshCw } from 'lucide-react';
+import { ScanBarcode, Pause, Trash2, Check, Banknote, QrCode, CreditCard, Printer, AlertCircle, X } from 'lucide-react';
 import { NumericFormat } from 'react-number-format';
 import { cn } from '@/shared/utils';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
-import { getSessionInfo, getTenantInfo } from '@/core/auth/client';
+import { apiFetch, getSessionInfo, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
-import { useDatabase, useProducts, useInventoryBatches, usePosMasterData } from '@/core/db/hooks';
 import { useCartStore, cartKey, type CartItem } from '@/features/pos/store';
 import { resolveSellingPrice } from '@/features/pos/priceResolver';
-import { persistSale } from '@/features/pos/checkout';
 import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
-import { useSyncContext } from '@/core/sync/SyncContext';
 import { v4 as uuidv4 } from 'uuid';
-import { Q } from '@nozbe/watermelondb';
 import { checkProductExpiry } from '@/features/inventory/expiryGuard';
+import { usePosCatalog } from '@/features/pos/hooks/usePosCatalog';
+import { usePosTransactions } from '@/features/pos/hooks/usePosTransactions';
+import type { RecentSale } from '@/features/pos/types';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { toast } from 'sonner';
 import { usePrinter } from '@/features/pos/hooks/usePrinter';
@@ -28,7 +27,7 @@ type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
 const WALK_IN_CUSTOMER = '__walk_in__';
 
 interface Product {
-  id: string;    // WatermelonDB UUID — used as productId for FEFO deduction
+  id: string;    // product UUID — used as productId for FEFO deduction
   sku: string;
   name: string;
   price: number;
@@ -61,6 +60,18 @@ interface CartSnapshot {
   qty: number;
 }
 
+interface CheckoutResponse {
+  id: string;
+  receiptNumber: string;
+  totalAmount: number;
+  discountAmount: number;
+  roundingAmount: number;
+  paymentMethod: string;
+  cashReceived: number;
+  change: number;
+  transactionDate: string;
+}
+
 
 
 
@@ -73,14 +84,12 @@ export default function KasirPage() {
   const branchName = getTenantInfo()?.branchName ?? 'Cabang';
 
   const [shiftStart] = useState(() => new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
-  const [todayTxCount, setTodayTxCount] = useState(0);
 
   const [scanInput, setScanInput] = useState('');
   const [scanError, setScanError] = useState('');
   const [shaking, setShaking] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Tunai');
   const [cashReceived, setCashReceived] = useState(0);
-  const [isOnline, setIsOnline] = useState(true);
   // heldTransactions now from Zustand store (see storeHeldTransactions above)
   const [showVoidDialog, setShowVoidDialog] = useState(false);
   const [voidTargetKey, setVoidTargetKey] = useState<string | null>(null);
@@ -88,7 +97,7 @@ export default function KasirPage() {
   const [voidError, setVoidError] = useState(false);
   const [isVoidVerifying, setIsVoidVerifying] = useState(false);
   const [showReceiptDialog, setShowReceiptDialog] = useState(false);
-  const [lastTransaction, setLastTransaction] = useState<{ total: number; method: PaymentMethod; cash: number; change: number; syncedOnline: boolean; ref: string; receiptNumber: string } | null>(null);
+  const [lastTransaction, setLastTransaction] = useState<{ total: number; method: PaymentMethod; cash: number; change: number; ref: string; receiptNumber: string } | null>(null);
   const [cartSnapshot, setCartSnapshot] = useState<CartSnapshot[]>([]);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [pendingRestoreId, setPendingRestoreId] = useState<string | null>(null);
@@ -109,11 +118,6 @@ export default function KasirPage() {
   const [paymentReference, setPaymentReference] = useState('');
   const [roundingEnabled, setRoundingEnabled] = useState(false);
   const [showReceiptHistory, setShowReceiptHistory] = useState(false);
-  const [receiptHistory, setReceiptHistory] = useState<Array<{
-    id: string; receiptNumber: string; transactionDate: number; totalAmount: number;
-    discountAmount: number; roundingAmount: number; paymentMethod: string; cashReceived: number;
-    paymentReference: string | null; items: Array<{ name: string; quantity: number; sellingPrice: number }>;
-  }>>([]);
   const [showPrinterDialog, setShowPrinterDialog] = useState(false);
   const [showCashDialog, setShowCashDialog] = useState(false);
   const [cashSummary, setCashSummary] = useState<{
@@ -141,11 +145,8 @@ export default function KasirPage() {
     else focus();
   }, []);
 
-  // WatermelonDB hooks (5.1)
-  const db = useDatabase();
-  const { products: rawProducts } = useProducts();
-  const { batches: allBatches } = useInventoryBatches();
-  const { isSyncing, triggerSync } = useSyncContext();
+  const { catalog, isLoading: catalogLoading, error: catalogError, refetch: refetchCatalog } = usePosCatalog();
+  const { data: recentSales, todayCount, refetch: refetchTransactions } = usePosTransactions();
   const {
     isConnected: printerConnected,
     isSupported: printerSupported,
@@ -158,8 +159,20 @@ export default function KasirPage() {
     print: printReceipt,
   } = usePrinter();
 
-  // Master data satuan/harga/pelanggan untuk resolusi harga offline
-  const { units, unitConversions, priceTiers, customers, customerGroups } = usePosMasterData();
+  // Master data untuk resolusi harga kasir berasal dari katalog REST.
+  const rawProducts = useMemo(() => catalog?.products ?? [], [catalog]);
+  const allBatches = useMemo(() => catalog?.batches ?? [], [catalog]);
+  const units = useMemo(() => catalog?.units ?? [], [catalog]);
+  const customers = useMemo(() => catalog?.customers ?? [], [catalog]);
+  const customerGroups = useMemo(() => catalog?.customerGroups ?? [], [catalog]);
+  const unitConversions = useMemo(
+    () => rawProducts.flatMap((p) => p.unitConversions.map((c) => ({ productId: p.id, ...c }))),
+    [rawProducts],
+  );
+  const priceTiers = useMemo(
+    () => rawProducts.flatMap((p) => p.priceTiers.map((t) => ({ productId: p.id, ...t }))),
+    [rawProducts],
+  );
   const [customerId, setCustomerId] = useState('');
   const unitsById = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
   const conversionsByProduct = useMemo(() => {
@@ -220,15 +233,7 @@ export default function KasirPage() {
     [tiersByProduct, customerGroupId],
   );
 
-  // Count today's transactions from WatermelonDB
-  useEffect(() => {
-    if (!db) return;
-    const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
-    db.get('transactions').query(Q.where('created_at', Q.gte(startOfDay.getTime()))).fetchCount()
-      .then(setTodayTxCount).catch(() => {});
-  }, [db]);
-
-  // Map WatermelonDB products to the Product interface used by the UI
+  // Map REST catalog products to the Product interface used by the UI
   const now = Date.now();
   const wibDay = (ms: number) => {
     if (!Number.isFinite(ms)) return ''
@@ -243,21 +248,21 @@ export default function KasirPage() {
     const nearestBatch = productBatches
       .filter(b => b.expiryDate)
       .sort((a, b) => {
-        const aT = a.expiryDate instanceof Date ? a.expiryDate.getTime() : Number(a.expiryDate);
-        const bT = b.expiryDate instanceof Date ? b.expiryDate.getTime() : Number(b.expiryDate);
+        const aT = a.expiryDate ? Date.parse(a.expiryDate) : Number.NaN;
+        const bT = b.expiryDate ? Date.parse(b.expiryDate) : Number.NaN;
         return aT - bT;
       })[0];
-    const daysToExpiry = nearestBatch
-      ? Math.ceil(((nearestBatch.expiryDate instanceof Date ? nearestBatch.expiryDate.getTime() : Number(nearestBatch.expiryDate)) - now) / 86400000)
+    const daysToExpiry = nearestBatch?.expiryDate
+      ? Math.ceil((Date.parse(nearestBatch.expiryDate) - now) / 86400000)
       : 999;
     const allExpired = productBatches.length > 0 && productBatches.every(b => {
-      const expT = b.expiryDate instanceof Date ? b.expiryDate.getTime() : Number(b.expiryDate);
+      const expT = b.expiryDate ? Date.parse(b.expiryDate) : Number.NaN;
       return wibDay(expT) < todayWib;
     });
     const allBlocked = allProductBatches.length > 0 && productBatches.length === 0;
     const itemType = p.itemType ?? ITEM_TYPE.INV;
     const isNonStock = itemType === ITEM_TYPE.SRV || itemType === ITEM_TYPE.NON_INV;
-    const basePrice = Number(p.basePrice ?? p.sellingPrice);
+    const basePrice = Number(p.basePrice ?? p.defaultPrice ?? 0);
     const priceScheme = p.priceScheme ?? 'SINGLE';
     const baseUnitId = p.baseUnitId ?? null;
     const displayUnitId = unitOptionsFor(p.id, baseUnitId)[0].unitId;
@@ -274,7 +279,7 @@ export default function KasirPage() {
       batch: nearestBatch?.batchNumber || '—',
       days: daysToExpiry,
       stock: Math.max(0, totalStock),
-      // No batches = out of stock, not expired. Offline sales are allowed.
+      // No batches = out of stock, not expired; checkout enforces stock server-side.
       blocked: !isNonStock && (allExpired || allBlocked),
     };
   });
@@ -298,6 +303,29 @@ export default function KasirPage() {
   useEffect(() => {
     hydrateHeld();
   }, [hydrateHeld]);
+
+  // Recalculate cart prices after a catalog refresh (e.g. stale price/stock conflict).
+  useEffect(() => {
+    if (!catalog) return;
+    for (const item of cartItems) {
+      const product = catalog.products.find((p) => p.id === item.productId);
+      if (!product) continue;
+      const freshPrice = priceFor(
+        {
+          id: product.id,
+          priceScheme: product.priceScheme,
+          basePrice: Number(product.basePrice ?? product.defaultPrice ?? 0),
+        },
+        item.unitId,
+        item.quantity,
+      );
+      if (Math.abs(freshPrice - item.sellingPrice) > 0.001) {
+        storeUpdatePrice(cartKey(item.productId, item.unitId), freshPrice);
+      }
+    }
+    // Only refresh prices when a new catalog snapshot arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog]);
 
   // P1-A: Auto-focus on mount
   useEffect(() => {
@@ -347,11 +375,7 @@ export default function KasirPage() {
   // One gate for every way of adding to the cart: scan, suggestion, or card.
   const addWithExpiryCheck = useCallback(async (product: Product, unitId?: string) => {
     if (product.blocked) return;
-    if (!db) {
-      addToCart(product, unitId);
-      return;
-    }
-    const result = await checkProductExpiry(product.id, db, product.itemType);
+    const result = checkProductExpiry(product.id, allBatches, product.itemType);
     if (result.status === 'blocked') {
       setExpiryBlockedMessage(result.message);
       return;
@@ -360,7 +384,7 @@ export default function KasirPage() {
       toast.warning(result.message);
     }
     addToCart(product, unitId);
-  }, [addToCart, db]);
+  }, [addToCart, allBatches]);
 
   const scanCode = scanInput.trim();
   const visibleProducts = scanInput.length >= 2
@@ -558,34 +582,52 @@ export default function KasirPage() {
     setCashReceived(0);
   };
 
-  // processPayment — writes to WatermelonDB (5.3), never fetch/API (critical constraint)
+  // processPayment — checkout melalui REST; server memvalidasi stok, harga, dan total.
   const processPayment = useCallback(async () => {
     if (payingRef.current) return;
     if (cartItems.length === 0) return;
     if (paymentMethod === 'Tunai' && cashReceived < total) return;
     const actualCash = paymentMethod === 'Tunai' ? cashReceived : total;
     const txRef = uuidv4();
-    const receiptNumber = `RCP-${txRef.slice(0, 8).toUpperCase()}`;
 
     payingRef.current = true;
     setIsPaying(true);
+    let saved: CheckoutResponse | null = null;
     try {
-      await persistSale(db as any, {
-        txRef,
-        cashierId: sessionInfo?.userId ?? 'local',
-        customerId: selectedCustomer?.id ?? null,
-        paymentMethod: paymentMethod.toLowerCase(),
-        totalAmount: total,
-        discountAmount: totalDiscount,
-        manualDiscountAmount: manualDiscount,
-        roundingAmount,
-        paymentReference: paymentMethod === 'Tunai' ? null : paymentReference.trim() || null,
-        discountApproval: manualDiscount > 0 ? discountApproval : null,
-        cashReceived: actualCash,
-        items: cartItems,
+      const res = await apiFetch('/api/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: txRef,
+          customerId: selectedCustomer?.id ?? null,
+          paymentMethod: paymentMethod.toLowerCase(),
+          paymentReference: paymentMethod === 'Tunai' ? null : paymentReference.trim() || null,
+          manualDiscountAmount: manualDiscount,
+          roundingAmount,
+          discountApproval: manualDiscount > 0 ? discountApproval : null,
+          cashReceived: actualCash,
+          expectedTotal: total,
+          items: cartItems.map((item) => ({
+            productId: item.productId,
+            unitId: item.unitId || null,
+            quantity: item.quantity,
+            sellingPrice: item.sellingPrice,
+          })),
+        }),
       });
+      const json = await res.json().catch(() => ({})) as Partial<CheckoutResponse> & { error?: string; code?: string };
+      if (!res.ok || !json.receiptNumber || typeof json.totalAmount !== 'number') {
+        if (json.code === 'PRICE_CHANGED' || json.code === 'TOTAL_MISMATCH' || json.code === 'INSUFFICIENT_STOCK') {
+          await refetchCatalog();
+          toast.error(`${json.error ?? 'Data transaksi berubah'} Katalog sudah dimuat ulang — periksa keranjang.`);
+        } else {
+          toast.error(json.error || 'Transaksi gagal disimpan. Keranjang tidak diubah — coba lagi.');
+        }
+        return;
+      }
+      saved = json as CheckoutResponse;
     } catch (err) {
-      console.error('Failed to write transaction to WatermelonDB:', err);
+      console.error('Failed to submit transaction:', err);
       toast.error('Transaksi gagal disimpan. Keranjang tidak diubah — coba lagi.');
       return;
     } finally {
@@ -593,17 +635,15 @@ export default function KasirPage() {
       setIsPaying(false);
     }
 
-    // Trigger background sync after the local commit succeeds.
-    triggerSync();
-
-    // Build and print receipt — fire-and-forget; never blocks the WatermelonDB write
-    const receiptStoreName = storeName;
-    const receiptBranchName = branchName;
+    const savedTotal = saved.totalAmount;
+    const savedCash = saved.cashReceived;
+    const savedChange = saved.change;
+    const savedDate = saved.transactionDate ? new Date(saved.transactionDate) : new Date();
     const receiptData = {
-      storeName: receiptStoreName,
-      branchName: receiptBranchName,
-      receiptRef: txRef,
-      transactionDate: new Date(),
+      storeName,
+      branchName,
+      receiptRef: saved.id,
+      transactionDate: savedDate,
       items: cartItems.map(i => ({
         name: i.name,
         quantity: i.quantity,
@@ -611,25 +651,22 @@ export default function KasirPage() {
         sellingPrice: i.sellingPrice,
       })),
       subtotal,
-      discount: totalDiscount,
-      rounding: roundingAmount,
-      total,
-      paymentMethod: paymentMethod,
+      discount: saved.discountAmount,
+      rounding: saved.roundingAmount,
+      total: savedTotal,
+      paymentMethod,
       paymentReference: paymentMethod === 'Tunai' ? null : paymentReference.trim() || null,
-      cashReceived: paymentMethod === 'Tunai' ? cashReceived : total,
-      change: paymentMethod === 'Tunai' ? change : 0,
+      cashReceived: savedCash,
+      change: savedChange,
     };
     printReceipt(receiptData).catch(() => {
-      // Print failure must NOT roll back the WatermelonDB write (critical constraint)
       toast.warning('Struk gagal dicetak — gunakan Riwayat struk untuk cetak ulang.');
     });
 
-    // P1-D: snapshot cart before clearing
     setCartSnapshot([...cartItems.map(i => ({
       sku: i.sku, name: i.name, price: i.sellingPrice, unitCode: i.unitCode, batch: '—', days: 0, stock: 0, qty: i.quantity
     }))]);
-    // P2-A: record sync state
-    setLastTransaction({ total, method: paymentMethod, cash: actualCash, change: paymentMethod === 'Tunai' ? change : 0, syncedOnline: isOnline, ref: txRef, receiptNumber });
+    setLastTransaction({ total: savedTotal, method: paymentMethod, cash: savedCash, change: savedChange, ref: saved.id, receiptNumber: saved.receiptNumber });
     setShowReceiptDialog(true);
     storeClearCart();
     setCustomerId('');
@@ -639,7 +676,9 @@ export default function KasirPage() {
     setDiscountApprover('');
     setPaymentReference('');
     setRoundingEnabled(false);
-  }, [cartItems, paymentMethod, cashReceived, subtotal, totalDiscount, manualDiscount, roundingAmount, total, change, isOnline, db, triggerSync, storeClearCart, selectedCustomer?.id, sessionInfo?.userId, storeName, branchName, printReceipt, paymentReference, discountApproval]);
+    void refetchCatalog();
+    void refetchTransactions();
+  }, [cartItems, paymentMethod, cashReceived, subtotal, discountApproval, manualDiscount, roundingAmount, total, storeClearCart, selectedCustomer?.id, printReceipt, paymentReference, refetchCatalog, refetchTransactions]);
 
   const fetchCashSummary = useCallback(async () => {
     try {
@@ -708,38 +747,11 @@ export default function KasirPage() {
   };
 
   const openReceiptHistory = async () => {
-    if (!db) return;
-    try {
-      const txs = await db.collections.get('transactions').query(Q.sortBy('created_at', Q.desc), Q.take(20)).fetch();
-      const rows = [];
-      for (const raw of txs as any[]) {
-        const items = await db.collections.get('transaction_items').query(Q.where('transaction_id', raw.id)).fetch();
-        rows.push({
-          id: raw.id,
-          receiptNumber: `RCP-${String(raw.id).slice(0, 8).toUpperCase()}`,
-          transactionDate: raw._raw?.created_at ?? Date.now(),
-          totalAmount: Number(raw.totalAmount ?? 0),
-          discountAmount: Number(raw.discountAmount ?? 0),
-          roundingAmount: Number(raw.roundingAmount ?? 0),
-          paymentMethod: String(raw.paymentMethod ?? 'tunai'),
-          cashReceived: Number(raw.cashReceived ?? 0),
-          paymentReference: raw.paymentReference ?? null,
-          items: (items as any[]).map((it) => ({
-            name: String(it.productName ?? 'Item'),
-            quantity: Number(it.quantity ?? 0),
-            sellingPrice: Number(it.sellingPrice ?? 0),
-          })),
-        });
-      }
-      setReceiptHistory(rows);
-      setShowReceiptHistory(true);
-    } catch (err) {
-      console.error('Gagal memuat riwayat struk:', err);
-      toast.error('Gagal memuat riwayat struk.');
-    }
+    await refetchTransactions();
+    setShowReceiptHistory(true);
   };
 
-  const reprintReceipt = (row: (typeof receiptHistory)[number]) => {
+  const reprintReceipt = (row: RecentSale) => {
     const subtotalValue = row.items.reduce((sum, item) => sum + item.quantity * item.sellingPrice, 0);
     printReceipt({
       storeName,
@@ -842,10 +854,9 @@ export default function KasirPage() {
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <h2 className="m-0 text-[15px] font-semibold">Shift kasir · {userName}</h2>
-            <p className="m-0 mt-1 text-xs text-[#5a6675]">{userName} · {branchName} · Buka {shiftStart} · {todayTxCount} transaksi</p>
+            <p className="m-0 mt-1 text-xs text-[#5a6675]">{userName} · {branchName} · Buka {shiftStart} · {todayCount} transaksi</p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">Antrean normal</span>
             <button
               type="button"
               onClick={() => { setShowShiftDialog(true); void fetchCashSummary(); }}
@@ -904,25 +915,6 @@ export default function KasirPage() {
             )}
           </div>
         </div>
-        <div className={cn(
-          'flex items-center gap-2 p-3 rounded-[10px] border text-sm',
-          isOnline
-            ? 'bg-[#f7f8fa] border-[#e2e6ec] text-[#5a6675]'
-            : 'bg-[#fdf0da] border-[#f1c97a] text-[#8a5300]'
-        )}>
-          {isSyncing ? <RefreshCw className="w-4 h-4 animate-spin" /> : isOnline ? <Wifi className="w-4 h-4" /> : <WifiOff className="w-4 h-4" />}
-          {/* A11y-A: aria-live on connectivity status */}
-          <span aria-live="polite" aria-atomic="true">{isOnline ? 'Online — stok tersinkron ke cloud.' : 'Offline — transaksi disimpan lokal.'}</span>
-          {/* A11y-F: aria-pressed on simulate offline */}
-          <button
-            type="button"
-            aria-pressed={!isOnline}
-            onClick={() => setIsOnline((prev) => !prev)}
-            className="ml-auto px-2 py-1 text-xs font-medium text-[#5a6675] hover:text-[#0f6d5f] cursor-pointer"
-          >
-            {isOnline ? 'Simulasikan offline' : 'Kembali online'}
-          </button>
-        </div>
       </div>
 
       {/* Catalog Panel */}
@@ -932,6 +924,21 @@ export default function KasirPage() {
           <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e3f4e9] text-[#136b3f]">Scanner siap</span>
         </div>
         <div className="p-4 lg:p-5 space-y-4">
+          {catalogError && (
+            <div role="alert" className="flex items-center justify-between gap-3 p-3 rounded-[10px] bg-[#fbe8e5] text-[#a52b22] text-sm">
+              <span>{catalogError}</span>
+              <button
+                type="button"
+                onClick={() => void refetchCatalog()}
+                className="flex-none px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#a52b22] hover:bg-white/60 cursor-pointer"
+              >
+                Coba lagi
+              </button>
+            </div>
+          )}
+          {catalogLoading && products.length === 0 && (
+            <p className="m-0 text-sm text-[#5a6675]">Memuat katalog…</p>
+          )}
           {/* Scan Input */}
           <div>
             {/* P0-B: scan-shake wrapper */}
@@ -1491,11 +1498,7 @@ export default function KasirPage() {
                   <h2 id="receipt-dialog-title" className="m-0 text-lg font-bold">Transaksi selesai</h2>
                   <p className="m-0 mt-1 text-xs text-[#5a6675]">Struk {lastTransaction.receiptNumber} · {userName}</p>
                 </div>
-                {/* P2-A: conditional sync badge */}
-                {lastTransaction.syncedOnline
-                  ? <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-[#e3f4e9] text-[#136b3f]">Tersinkron</span>
-                  : <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-[#fdf0da] text-[#8a5300]">Tersimpan lokal · akan disinkron</span>
-                }
+                <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-[#e3f4e9] text-[#136b3f]">Tersimpan</span>
               </div>
               <ul className="grid gap-2 list-none m-0 p-0 text-sm">
                 <li className="flex justify-between"><span>Total</span><strong className="tabular-nums">{formatIDR(lastTransaction.total)}</strong></li>
@@ -1744,18 +1747,18 @@ export default function KasirPage() {
         </div>
       )}
 
-      {/* Local receipt history */}
+      {/* Receipt history */}
       {showReceiptHistory && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
           <div role="dialog" aria-modal="true" aria-labelledby="receipt-history-title" className="w-[min(520px,92vw)] max-h-[85vh] overflow-y-auto bg-white border border-[#e2e6ec] rounded-[14px]">
             <div className="p-5 grid gap-3">
-              <h2 id="receipt-history-title" className="m-0 text-lg font-bold">Riwayat struk lokal</h2>
-              <p className="m-0 text-xs text-[#5a6675]">20 transaksi terakhir yang tersimpan di perangkat ini.</p>
-              {receiptHistory.length === 0 ? (
-                <p className="m-0 text-sm text-[#5a6675]">Belum ada transaksi lokal.</p>
+              <h2 id="receipt-history-title" className="m-0 text-lg font-bold">Riwayat struk</h2>
+              <p className="m-0 text-xs text-[#5a6675]">20 transaksi terakhir dari perangkat ini.</p>
+              {recentSales.length === 0 ? (
+                <p className="m-0 text-sm text-[#5a6675]">Belum ada transaksi.</p>
               ) : (
                 <ul className="grid gap-2 list-none m-0 p-0">
-                  {receiptHistory.map((row) => (
+                  {recentSales.map((row) => (
                     <li key={row.id} className="flex items-center justify-between gap-3 p-3 border border-[#e2e6ec] rounded-[10px]">
                       <div className="min-w-0">
                         <p className="m-0 text-sm font-semibold tabular-nums">{row.receiptNumber}</p>
