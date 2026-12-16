@@ -10,6 +10,7 @@ import bcrypt from 'bcryptjs';
 import { SignJWT } from 'jose';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/core/db/prisma';
+import { getOrCreateTestDevice } from './deviceFixture';
 import { POST as syncPost } from '../../sync/route';
 import { GET as failuresGet } from '../../sync/failures/route';
 import { POST as replayPost } from '../../sync/failures/[id]/replay/route';
@@ -73,11 +74,7 @@ function headersFor(ctx: { tenantId: string; branchId: string; deviceId: string 
 
 describe.skipIf(!run)('production must-fix integration', () => {
   beforeAll(async () => {
-    const device = await prisma.device.findFirst({
-      where: { isRevoked: false },
-      select: { id: true, tenantId: true, branchId: true },
-    });
-    if (!device) throw new Error('test:db needs an active seeded device');
+    const device = await getOrCreateTestDevice();
 
     const suffix = Date.now().toString(36).toUpperCase();
     const branch2 = await prisma.branch.create({
@@ -408,6 +405,15 @@ describe.skipIf(!run)('production must-fix integration', () => {
         paymentMethod: 'tunai',
         // 00:30 WIB on 2026-12-15 = 17:30 UTC on 2026-12-14
         transactionDate: new Date('2026-12-14T17:30:00.000Z'),
+      },
+    });
+    await prisma.transactionItem.create({
+      data: {
+        transactionId: txId,
+        productId: fx.productId,
+        quantity: 1,
+        sellingPrice: 12345,
+        discountAmount: 0,
       },
     });
     created.push(() => prisma.transaction.deleteMany({ where: { id: tx.id } }));

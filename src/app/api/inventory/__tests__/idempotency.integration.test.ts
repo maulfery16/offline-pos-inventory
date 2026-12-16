@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { SignJWT } from 'jose';
 import { prisma } from '@/core/db/prisma';
+import { getOrCreateTestDevice } from './deviceFixture';
 import { POST as stockOutPost } from '../stock-out/route';
 import { POST as stockOutVoid } from '../stock-out/[id]/void/route';
 import { POST as transferPost } from '../transfer/route';
@@ -101,11 +102,7 @@ async function receiptsRequest(token: string, query = '') {
 
 describe.skipIf(!run)('stock document routes: idempotency and void', () => {
   beforeAll(async () => {
-    const device = await prisma.device.findFirst({
-      where: { isRevoked: false },
-      select: { id: true, tenantId: true, branchId: true },
-    });
-    if (!device) throw new Error('test:db needs an active seeded device');
+    const device = await getOrCreateTestDevice();
     const admin = await prisma.user.findFirst({
       where: { tenantId: device.tenantId, role: 'admin', deletedAt: null, isActive: true },
       select: { id: true, name: true, email: true },
