@@ -144,6 +144,7 @@ Body:
   "roundingAmount": 0,
   "discountApproval": "jwt-approval-token|null",
   "cashReceived": 50000,
+  "expectedTotal": 20000,
   "items": [{
     "productId": "uuid",
     "unitId": "uuid|null",
@@ -157,8 +158,10 @@ Validasi dan perilaku server:
 - `id` wajib UUID valid; idempotency key. Jika transaksi dengan `id` sudah ada di tenant+branch yang sama → kembalikan transaksi existing (200) tanpa memotong stok lagi. Jika `id` milik tenant/branch lain → 409.
 - `items` minimal 1; `quantity` integer > 0; `sellingPrice` finite >= 0; `paymentMethod` salah satu dari tiga nilai (dinormalisasi lowercase); `customerId` opsional harus customer aktif tenant; `unitId` jika diisi harus `baseUnitId` atau `UnitConversion` aktif produk; selain itu 400.
 - `cashReceived`: wajib untuk `tunai`, finite >= 0; setelah total server dihitung, `tunai` dengan `cashReceived < total` ditolak 400 `{ code: 'INSUFFICIENT_CASH' }`.
+- `expectedTotal`: wajib angka finite >= 0 — total akhir yang dilihat kasir di layar sebelum bayar.
 - Total **dihitung server**: harga per baris di-resolve dari master (`resolveSellingPrice` dengan price tier + customer group), diskon grup dihitung `calculateDiscount`, diskon manual divalidasi token approval admin (sama seperti `applyTransaction` saat ini), diskon manual tidak boleh melebihi subtotal setelah diskon grup, pembulatan maksimal Rp100, total akhir = `subtotal - diskon - manual + rounding`.
-- Jika `sellingPrice` klien berbeda > 0.01 dari harga hasil resolve server → 409 `{ code: 'PRICE_CHANGED', productId, expected }`; transaksi tidak dicatat. Jika ada perbedaan aturan diskon yang terdeteksi server, tolak 409 `{ code: 'DISCOUNT_MISMATCH' }`. **Keputusan desain:** audit anomali harga setelah transaksi dihapus; server menolak harga/diskon basi dan klien refetch katalog lalu hitung ulang keranjang.
+- Jika `sellingPrice` klien berbeda > 0.01 dari harga hasil resolve server → 409 `{ code: 'PRICE_CHANGED', productId, expected }`; transaksi tidak dicatat.
+- Jika `expectedTotal` klien berbeda > 0.01 dari total hasil hitung server (mis. diskon grup berubah setelah katalog dimuat) → 409 `{ code: 'TOTAL_MISMATCH', expected }`; transaksi tidak dicatat. **Keputusan desain:** audit anomali harga setelah transaksi dihapus; server menolak harga/total basi dan klien refetch katalog lalu hitung ulang keranjang.
 - Stok (item `INV`, bukan `SRV`/`NON-INV`):
   - Ambil batch aktif branch dengan `isBlocked=false`, `currentQty > 0`, belum kedaluwarsa (`expiryDate IS NULL OR expiryDate::date >= hari ini WIB`), urut FEFO, lock `FOR UPDATE`.
   - Kebutuhan = `quantity * unitFactor` satuan dasar.
@@ -181,7 +184,7 @@ Validasi dan perilaku server:
 
 #### `GET /api/transactions/recent`
 
-Auth: `authenticateRole(request, ['kasir', 'admin', 'owner'])`. Scope tenant+branch+device dari JWT (till saat ini). Query `limit` (default 20, max 100). Mengembalikan transaksi terbaru device ini (urut `transactionDate desc`, hanya `status = posted` atau sertakan status) beserta `todayCount` transaksi posted hari ini (WIB) untuk device ini:
+Auth: `authenticateRole(request, ['kasir', 'admin', 'owner'])`. Scope tenant+branch+device dari JWT (till saat ini). Query `limit` (default 20, max 100). Mengembalikan transaksi terbaru device ini yang **hanya berstatus `posted`** (urut `transactionDate desc`; transaksi void tetap tersedia di Riwayat Transaksi admin/owner) beserta `todayCount` transaksi posted hari ini (WIB) untuk device ini:
 
 ```json
 {
@@ -295,8 +298,8 @@ Auth: `requireActiveDevice`. Hanya mengembalikan `{ lowStockCount, expiringCount
   - Ganti hook WDB + `persistSale` + `useSyncContext` dengan `usePosCatalog`, `usePosTransactions`, dan `apiFetch('/api/transactions')`.
   - Mapping produk/batch dari response REST (termasuk `Date` ISO string); pre-check expiry memakai fungsi pure atas batch katalog; unit/konversi/harga tier/pelanggan/grup dari katalog.
   - Hapus banner online/offline, tombol simulasi, status `isSyncing`, dan indikator `syncedOnline`/tersimpan lokal; status simpan memakai `isPaying` (sudah ada).
-  - Checkout mengirim payload REST (`id` UUID, customerId, paymentMethod, paymentReference, manualDiscountAmount, roundingAmount, discountApproval, cashReceived, items). Cegah double submit. Sukses: gunakan `receiptNumber`, total, diskon, pembulatan, `cashReceived`, `change`, tanggal dari response untuk struk/dialog; cetak setelah sukses; kosongkan cart; perbarui todayCount/riwayat.
-  - Gagal (409 `PRICE_CHANGED`/`INSUFFICIENT_STOCK`/`INSUFFICIENT_CASH`, 400, 500, network): toast error, pertahankan cart; untuk `PRICE_CHANGED`/`INSUFFICIENT_STOCK` refetch katalog dan tampilkan pesan agar kasir memeriksa ulang.
+  - Checkout mengirim payload REST (`id` UUID, customerId, paymentMethod, paymentReference, manualDiscountAmount, roundingAmount, discountApproval, cashReceived, expectedTotal, items). Cegah double submit. Sukses: gunakan `receiptNumber`, total, diskon, pembulatan, `cashReceived`, `change`, tanggal dari response untuk struk/dialog; cetak setelah sukses; kosongkan cart; perbarui todayCount/riwayat.
+  - Gagal (409 `PRICE_CHANGED`/`TOTAL_MISMATCH`/`INSUFFICIENT_STOCK`/`INSUFFICIENT_CASH`, 400, 500, network): toast error, pertahankan cart; untuk `PRICE_CHANGED`/`TOTAL_MISMATCH`/`INSUFFICIENT_STOCK` refetch katalog, hitung ulang harga/diskon keranjang dari data baru, dan tampilkan pesan agar kasir memeriksa ulang.
   - Riwayat struk & todayCount dari `GET /api/transactions/recent` (bukan WDB query); reprint memakai item dari response; `cashReceived` null fallback total.
   - Keranjang ditahan tetap memakai Zustand/localStorage (`pos.heldTransactions`) karena fitur POS, bukan offline-first.
 - **Barang masuk (`/barang-masuk`)**: hapus lookup WDB, `useSyncContext`/`triggerSync`, state `isOnline`/listener, cek koneksi offline; lookup produk hanya `/api/products?search=...&limit=10` lalu `/api/products/[id]`; setelah sukses POST inbound reset form + toast. Halaman riwayat barang masuk sudah REST.
@@ -373,11 +376,11 @@ Test baru yang wajib:
   - idempotensi UUID tidak memotong stok dua kali;
   - stok kurang → 409 rollback tanpa batch negatif;
   - semua batch expired/blocked → 409;
-  - `sellingPrice` tidak sesuai master → 409 `PRICE_CHANGED`, tidak ada transaksi;
+  - `sellingPrice` tidak sesuai master → 409 `PRICE_CHANGED`, tidak ada transaksi; `expectedTotal` tidak sesuai total server → 409 `TOTAL_MISMATCH`;
   - unit conversion dipakai untuk qty satuan dasar; unit tidak valid → 400;
   - tunai kurang → 400 `INSUFFICIENT_CASH`; non-tunai tanpa cashReceived OK;
   - approval manual discount valid/invalid; diskon grup; isolasi tenant/branch.
-- `GET /api/transactions/recent`: scope device/branch, `todayCount`, item struk, fallback cashReceived null.
+- `GET /api/transactions/recent`: scope device/branch, hanya transaksi posted (void tidak ikut), `todayCount`, item struk, fallback cashReceived null.
 - `GET /api/pos/catalog` & `GET /api/inventory/stock`/`summary`: data branch/tenant benar, summary low-stock/expiring sesuai definisi, exclude deleted/inactive.
 - Auth `lastSeenAt`: request API terautentikasi memperbarui lastSeenAt (throttled) walau `/api/sync` hilang.
 - Unit test helper pure `stock.ts` untuk klasifikasi batch layak/expired/blocked dan summary.
