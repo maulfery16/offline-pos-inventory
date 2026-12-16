@@ -12,7 +12,6 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const [isOffline, setIsOffline] = useState(false);
   const [authState, setAuthState] = useState<'loading' | 'authorized' | 'redirecting'>('loading');
 
   useEffect(() => {
@@ -24,18 +23,6 @@ export default function DashboardLayout({
       router.replace('/masuk');
     }
   }, [router]);
-
-  useEffect(() => {
-    setIsOffline(!navigator.onLine);
-    const handleOnline = () => setIsOffline(false);
-    const handleOffline = () => setIsOffline(true);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
 
   if (authState === 'loading') {
     return (
@@ -49,5 +36,5 @@ export default function DashboardLayout({
     return null;
   }
 
-  return <RetailShell isOffline={isOffline}>{children}</RetailShell>;
+  return <RetailShell>{children}</RetailShell>;
 }

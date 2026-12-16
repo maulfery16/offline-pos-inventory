@@ -113,7 +113,6 @@ export default function LaporanPage() {
   const [reportData, setReportData] = useState<ReportData | null>(null);
   const [isLoadingReport, setIsLoadingReport] = useState(false);
   const [isErrorReport, setIsErrorReport] = useState(false);
-  const [isOnline, setIsOnline] = useState(true);
   const [shiftHistory, setShiftHistory] = useState<ShiftReport[]>([]);
   const [openShift, setOpenShift] = useState<{
     expectedCash: number;
@@ -123,18 +122,6 @@ export default function LaporanPage() {
   } | null>(null);
   const [isLoadingShifts, setIsLoadingShifts] = useState(false);
   const [expandedShiftId, setExpandedShiftId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setIsOnline(navigator.onLine);
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
 
   const fetchShiftHistory = () => {
     setIsLoadingShifts(true);
@@ -146,7 +133,6 @@ export default function LaporanPage() {
   };
 
   const fetchOpenShift = () => {
-    if (!isOnline) return;
     apiFetch('/api/reports/shift/open')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -156,7 +142,6 @@ export default function LaporanPage() {
   };
 
   const fetchReport = () => {
-    if (!isOnline) return;
     const { from, to } = getPeriodRange(period);
     setIsLoadingReport(true);
     setIsErrorReport(false);
@@ -174,15 +159,13 @@ export default function LaporanPage() {
   useEffect(() => {
     fetchReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [period, isOnline, branchScope]);
+  }, [period, branchScope]);
 
   useEffect(() => {
-    if (isOnline) {
-      fetchShiftHistory();
-      fetchOpenShift();
-    }
+    fetchShiftHistory();
+    fetchOpenShift();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOnline]);
+  }, []);
 
   // Derived values from API response
   const totalRevenue = reportData?.totalRevenue ?? 0;
@@ -202,10 +185,6 @@ export default function LaporanPage() {
   const variance     = cashValue - expectedCash;
 
   const handleShiftClose = async () => {
-    if (!isOnline) {
-      toast.error('Tutup kasir membutuhkan koneksi internet.');
-      return;
-    }
     const cashAmount = typeof shiftCash === 'number' ? shiftCash : 0;
     setIsClosingShift(true);
     try {
@@ -255,10 +234,6 @@ export default function LaporanPage() {
   };
 
   const handleResolveShift = async (id: string) => {
-    if (!isOnline) {
-      toast.error('Verifikasi shift membutuhkan koneksi internet.');
-      return;
-    }
     setResolvingId(id);
     try {
       const res = await apiFetch(`/api/reports/shift/${id}/resolve`, {
@@ -280,14 +255,6 @@ export default function LaporanPage() {
 
   return (
     <div className="grid gap-6">
-      {/* Offline banner */}
-      {!isOnline && (
-        <div className="flex gap-2 p-3 rounded-[10px] bg-[#fdf0da] text-[#8a5300] text-[13px]">
-          <Info className="w-4 h-4 flex-none mt-0.5" />
-          <span>Data tidak tersedia offline. Sambungkan ke internet untuk memuat laporan terbaru.</span>
-        </div>
-      )}
-
       {/* Period actions: owner branch scope, CSV export, print */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -323,7 +290,7 @@ export default function LaporanPage() {
       </div>
 
       {/* Error state */}
-      {isOnline && isErrorReport && !isLoadingReport && (
+      {isErrorReport && !isLoadingReport && (
         <div className="flex items-center justify-between gap-3 p-4 rounded-[10px] bg-[#fdf0da] text-[#8a5300] text-[13px]">
           <div className="flex gap-2">
             <Info className="w-4 h-4 flex-none mt-0.5" />
@@ -341,7 +308,7 @@ export default function LaporanPage() {
       )}
 
       {/* KPI skeleton */}
-      {isOnline && isLoadingReport && (
+      {isLoadingReport && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white animate-pulse">
