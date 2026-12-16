@@ -92,8 +92,9 @@ interface InvalidCase {
 const invalidCodeArbitrary = fc.oneof(
   // empty code
   fc.constant(''),
-  // lowercase code
-  fc.string({ minLength: 1, maxLength: 20 }).map((s) => s.toLowerCase()),
+  // lowercase code (prefix guarantees a lowercase letter; '_' or digits alone
+  // are valid and would not make this an invalid case)
+  fc.string({ minLength: 0, maxLength: 20 }).map((s) => `a${s.toLowerCase()}`),
   // code with special chars
   fc.string({ minLength: 1, maxLength: 20 }).map((s) => `${s}!`),
 );
@@ -224,7 +225,7 @@ describe('Property 9 — Soft delete prerequisite check', () => {
           store.customers.set(group.id, customers);
 
           const response = await DELETE(buildDeleteRequest(tenantId, group.id), {
-            params: { id: group.id },
+            params: Promise.resolve({ id: group.id }),
           });
 
           const row = store.groups.find((g) => g.id === group.id)!;

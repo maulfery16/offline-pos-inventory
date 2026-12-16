@@ -23,7 +23,7 @@ interface TabDataUmumProps {
   categories: Option[];
   brands: Option[];
   /** Opsi baru ditambahkan ke state parent agar dropdown memuat data terbaru. */
-  onOptionCreated: (kind: OptionKind, option: CreatedOption) => void;
+  onOptionCreated: (_kind: OptionKind, _option: CreatedOption) => void;
 }
 
 export function TabDataUmum({
@@ -80,6 +80,30 @@ export function TabDataUmum({
           <p className="text-[11px] text-[#a52b22]">{errors.itemType.message}</p>
         )}
       </div>
+
+      {/* Lacak batch & kedaluwarsa */}
+      <Controller
+        control={control}
+        name="trackExpiry"
+        render={({ field: f }) => (
+          <label className="flex cursor-pointer items-start gap-3 rounded-[10px] border border-[#e2e6ec] bg-[#f7f8fa] px-3 py-3">
+            <input
+              type="checkbox"
+              checked={Boolean(f.value)}
+              onChange={(event) => f.onChange(event.target.checked)}
+              className="mt-0.5 h-4 w-4 flex-none accent-[#0f6d5f]"
+            />
+            <span>
+              <span className="block text-[13px] font-medium text-[#182230]">
+                Lacak batch &amp; kedaluwarsa
+              </span>
+              <span className="mt-0.5 block text-xs text-[#5a6675]">
+                Barang masuk wajib mengisi nomor batch dan tanggal kedaluwarsa. FEFO memakai tanggal ini.
+              </span>
+            </span>
+          </label>
+        )}
+      />
 
       {/* Kode Item */}
       <Controller
@@ -182,6 +206,24 @@ export function TabDataUmum({
           />
         </div>
       </div>
+
+      {/* Stok minimum */}
+      <Controller
+        control={control}
+        name="reorderPoint"
+        render={({ field: f }) => (
+          <Input
+            type="number"
+            min={0}
+            step={1}
+            value={f.value ?? 0}
+            onChange={(e) => f.onChange(Math.max(0, parseInt(e.target.value || '0', 10) || 0))}
+            label="Stok minimum (reorder point)"
+            error={errors.reorderPoint?.message}
+            fullWidth
+          />
+        )}
+      />
 
       {/* Rak */}
       <Controller

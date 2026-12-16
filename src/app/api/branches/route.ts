@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
 import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // GET /api/branches — list all active branches for the authenticated tenant
 export async function GET(request: NextRequest) {
   try {
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ data: branches });
   } catch (error) {
-    console.error('[GET /api/branches]', error);
+    logError('[GET /api/branches]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
         { status: 409 },
       );
     }
-    console.error('[POST /api/branches]', error);
+    logError('[POST /api/branches]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

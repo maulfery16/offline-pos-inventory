@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
 import { requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // GET /api/reports/shift?limit=20
 export async function GET(request: NextRequest) {
   try {
@@ -34,6 +35,12 @@ export async function GET(request: NextRequest) {
         variance: true,
         status: true,
         note: true,
+        openingCash: true,
+        cashIn: true,
+        cashOut: true,
+        resolvedAt: true,
+        resolvedBy: true,
+        resolutionNote: true,
         transactionCount: true,
         totalRevenue: true,
       },
@@ -46,14 +53,20 @@ export async function GET(request: NextRequest) {
         expectedCash: Number(s.expectedCash),
         physicalCash: Number(s.physicalCash),
         variance: Number(s.variance),
+        openingCash: Number(s.openingCash),
+        cashIn: Number(s.cashIn),
+        cashOut: Number(s.cashOut),
         status: s.status,
         note: s.note,
+        resolvedAt: s.resolvedAt?.toISOString() ?? null,
+        resolvedBy: s.resolvedBy,
+        resolutionNote: s.resolutionNote,
         transactionCount: s.transactionCount,
         totalRevenue: Number(s.totalRevenue),
       })),
     });
   } catch (error) {
-    console.error('[GET /api/reports/shift]', error);
+    logError('[GET /api/reports/shift]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

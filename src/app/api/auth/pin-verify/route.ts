@@ -13,6 +13,9 @@ import {
   rateLimitedResponse,
   recordRateLimitFailure,
 } from '@/core/auth/rateLimit';
+import { setSessionCookie, SESSION_MAX_AGE_SECONDS } from '@/core/auth/session';
+import { writeAudit } from '@/core/audit/logAudit';
+import { logError } from '@/core/observability/logger';
 
 
 export async function POST(request: NextRequest) {
@@ -54,7 +57,7 @@ export async function POST(request: NextRequest) {
     }
 
     const limitKey = rateLimitKey(request, 'pin', userId);
-    const limit = checkRateLimit(limitKey);
+    const limit = await checkRateLimit(limitKey);
     if (!limit.ok) return rateLimitedResponse(limit.retryAfter);
 
     // Find user — must belong to the JWT's tenant
@@ -68,17 +71,17 @@ export async function POST(request: NextRequest) {
     });
 
     if (!user) {
-      recordRateLimitFailure(limitKey);
+      await recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'User not found' }, { status: 401 });
     }
 
     // Verify PIN
     const pinValid = await bcrypt.compare(pin, user.pinHash);
     if (!pinValid) {
-      recordRateLimitFailure(limitKey);
+      await recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'Invalid PIN' }, { status: 401 });
     }
-    clearRateLimit(limitKey);
+    await clearRateLimit(limitKey);
 
     // Sign 8-hour session token
     const sessionToken = await signJWT(
@@ -93,13 +96,28 @@ export async function POST(request: NextRequest) {
       '8h'
     );
 
-    return NextResponse.json({
-      sessionToken,
+    await writeAudit({
+      tenantId,
+      branchId,
+      userId: user.id,
       userName: user.name,
       role: user.role,
+      action: 'auth.pin_login',
+      request,
     });
+
+    const response = NextResponse.json({
+      userName: user.name,
+      role: user.role,
+      userId: user.id,
+      branchId,
+      tenantId,
+      deviceId,
+      expiresAt: Date.now() + SESSION_MAX_AGE_SECONDS * 1000,
+    });
+    return setSessionCookie(response, sessionToken);
   } catch (error) {
-    console.error('[POST /api/auth/pin-verify]', error);
+    logError('[POST /api/auth/pin-verify]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -2,9 +2,14 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import bcrypt from 'bcryptjs';
 import { prisma } from '@/core/db/prisma';
+import { authenticateRole, requireActiveDevice } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
+import { writeAudit } from '@/core/audit/logAudit';
 
-import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // GET /api/users?role=kasir
 // tenantId is injected by middleware from the verified JWT — never read from body.
 export async function GET(request: NextRequest) {
@@ -12,6 +17,7 @@ export async function GET(request: NextRequest) {
     const denied = await requireActiveDevice(request);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -23,11 +29,17 @@ export async function GET(request: NextRequest) {
         tenantId,
         deletedAt: null,
         ...(role ? { role } : {}),
+        // Cashier list is scoped to this device's branch; legacy unassigned
+        // rows stay visible so existing stores keep working after migration.
+        ...(role === 'kasir' && branchId
+          ? { OR: [{ branchId }, { branchId: null }] }
+          : {}),
       },
       select: {
         id: true,
         name: true,
         role: true,
+        branchId: true,
         isActive: true,
         createdAt: true,
       },
@@ -36,63 +48,81 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ data: users });
   } catch (error) {
-    console.error('[GET /api/users]', error);
+    logError('[GET /api/users]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
 // POST /api/users
-// Creates a new user. tenantId is always from the middleware-injected header.
+// Creates a cashier. PIN is validated and hashed on the server.
 export async function POST(request: NextRequest) {
   try {
-    const denied = await requireRole(request, ['admin', 'owner']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin', 'owner']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
+    const jwtBranchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { name, hashedPin, branchId } = body as {
-      name?: string;
-      hashedPin?: string;
-      branchId?: string;
-      role?: string;
-    };
-
-    if (!name || !hashedPin || !branchId) {
-      return NextResponse.json(
-        { error: 'Missing required fields: name, hashedPin, branchId' },
-        { status: 400 },
-      );
+    let body: { name?: unknown; pin?: unknown; branchId?: unknown };
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Format permintaan tidak valid' }, { status: 400 });
     }
-    if (!/^\$2[aby]\$\d{2}\$/.test(hashedPin)) {
-      return NextResponse.json({ error: 'Invalid PIN hash' }, { status: 400 });
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const pin = typeof body.pin === 'string' ? body.pin : '';
+
+    if (!name) {
+      return NextResponse.json({ error: 'Nama kasir wajib diisi' }, { status: 400 });
+    }
+    if (!/^\d{4,6}$/.test(pin)) {
+      return NextResponse.json({ error: 'PIN harus berupa angka 4–6 digit' }, { status: 400 });
     }
 
-    // Validate the branch belongs to this tenant
+    const requestedBranch = typeof body.branchId === 'string' ? body.branchId : null;
+    const branchId = requestedBranch || jwtBranchId;
+    if (!branchId || !UUID_RE.test(branchId)) {
+      return NextResponse.json({ error: 'Cabang tidak valid' }, { status: 400 });
+    }
     const branch = await prisma.branch.findFirst({
       where: { id: branchId, tenantId, deletedAt: null },
+      select: { id: true },
     });
     if (!branch) {
       return NextResponse.json({ error: 'Branch not found or unauthorized' }, { status: 403 });
     }
 
+    const pinHash = await bcrypt.hash(pin, 10);
     const user = await prisma.user.create({
       data: {
         tenantId,
+        branchId,
         name,
-        pinHash: hashedPin,
-        // This endpoint only adds cashiers. Admin/owner accounts are seeded.
+        pinHash,
         role: 'kasir',
         isActive: true,
       },
-      select: { id: true, name: true, role: true, isActive: true, createdAt: true },
+      select: { id: true, name: true, role: true, branchId: true, isActive: true, createdAt: true },
+    });
+
+    await writeAudit({
+      tenantId,
+      branchId: user.branchId,
+      userId: auth.payload.userId,
+      userName: auth.payload.userName,
+      role: auth.payload.role,
+      action: 'user.create',
+      entityType: 'user',
+      entityId: user.id,
+      metadata: { role: user.role, name: user.name },
+      request,
     });
 
     return NextResponse.json({ data: user }, { status: 201 });
   } catch (error) {
-    console.error('[POST /api/users]', error);
+    logError('[POST /api/users]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

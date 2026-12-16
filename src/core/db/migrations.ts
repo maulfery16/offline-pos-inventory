@@ -154,6 +154,57 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+    // Migration version 7 → 8: kategori & rak untuk opname dan daftar stok
+    {
+      toVersion: 8,
+      steps: [
+        addColumns({
+          table: 'products',
+          columns: [
+            { name: 'category_id', type: 'string', isOptional: true },
+            { name: 'rack', type: 'string', isOptional: true },
+          ],
+        }),
+      ],
+    },
+    // Migration version 8 → 9: produk yang wajib batch/expiry
+    {
+      toVersion: 9,
+      steps: [
+        addColumns({
+          table: 'products',
+          columns: [{ name: 'track_expiry', type: 'boolean', isOptional: true }],
+        }),
+      ],
+    },
+    // Migration version 9 → 10: diskon faktur & pelanggan di transaksi lokal
+    {
+      toVersion: 10,
+      steps: [
+        addColumns({
+          table: 'transactions',
+          columns: [
+            { name: 'discount_amount', type: 'number' },
+            { name: 'customer_id', type: 'string', isOptional: true },
+          ],
+        }),
+      ],
+    },
+    // Migration version 10 → 11: diskon manual, pembulatan, referensi bayar
+    {
+      toVersion: 11,
+      steps: [
+        addColumns({
+          table: 'transactions',
+          columns: [
+            { name: 'manual_discount_amount', type: 'number' },
+            { name: 'rounding_amount', type: 'number' },
+            { name: 'payment_reference', type: 'string', isOptional: true },
+            { name: 'discount_approval', type: 'string', isOptional: true },
+          ],
+        }),
+      ],
+    },
   ],
 })
 

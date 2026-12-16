@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyJWT } from './index';
 import { prisma } from '@/core/db/prisma';
+import { SESSION_COOKIE } from './session';
 import type { JWTPayload, UserRole } from './types';
 
 type AuthResult =
@@ -20,14 +21,25 @@ function unauthorized(message = 'Unauthorized') {
  */
 export async function authenticateRequest(request: NextRequest): Promise<AuthResult> {
   const authHeader = request.headers.get('authorization');
-  if (!authHeader?.startsWith('Bearer ')) {
-    return { ok: false, response: unauthorized() };
-  }
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const cookieToken = request.cookies.get(SESSION_COOKIE)?.value;
 
-  let payload: JWTPayload;
-  try {
-    payload = await verifyJWT(authHeader.slice(7));
-  } catch {
+  let payload: JWTPayload | null = null;
+  if (cookieToken) {
+    try {
+      payload = await verifyJWT(cookieToken);
+    } catch {
+      // Expired session cookie: try the device Bearer below.
+    }
+  }
+  if (!payload && bearerToken) {
+    try {
+      payload = await verifyJWT(bearerToken);
+    } catch {
+      payload = null;
+    }
+  }
+  if (!payload || payload.role === 'approval') {
     return { ok: false, response: unauthorized() };
   }
 
@@ -57,6 +69,42 @@ export async function authenticateRequest(request: NextRequest): Promise<AuthRes
   return { ok: true, payload };
 }
 
+/**
+ * Auth for routes under /api/auth/* where the proxy does not inject tenant
+ * headers. Verifies the cookie/Bearer token directly and checks the device.
+ */
+export async function authenticateSession(
+  request: NextRequest,
+  roles?: UserRole[],
+): Promise<AuthResult> {
+  const authHeader = request.headers.get('authorization');
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const cookieToken = request.cookies.get(SESSION_COOKIE)?.value;
+  let payload: JWTPayload | null = null;
+  if (cookieToken) {
+    try { payload = await verifyJWT(cookieToken); } catch { /* fallback */ }
+  }
+  if (!payload && bearerToken) {
+    try { payload = await verifyJWT(bearerToken); } catch { payload = null; }
+  }
+  if (!payload || payload.role === 'approval') {
+    return { ok: false, response: unauthorized() };
+  }
+  const device = await prisma.device.findFirst({
+    where: { id: payload.deviceId, tenantId: payload.tenantId, isRevoked: false },
+    select: { id: true },
+  });
+  if (!device) return { ok: false, response: unauthorized('Device revoked or not registered') };
+  if (roles && roles.length > 0) {
+    const role = payload.role;
+    const allowed = roles.includes(role) || (role === 'owner' && roles.includes('admin'));
+    if (!allowed) {
+      return { ok: false, response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
+    }
+  }
+  return { ok: true, payload };
+}
+
 /** Rejects the request unless its device is registered and not revoked. */
 export async function requireActiveDevice(request: NextRequest): Promise<NextResponse | null> {
   const result = await authenticateRequest(request);
@@ -66,17 +114,26 @@ export async function requireActiveDevice(request: NextRequest): Promise<NextRes
 /**
  * Role guard. The role comes from the verified JWT, never from the
  * client-supplied `x-user-role` header. `owner` is a superset of `admin`.
+ * Returns the verified payload when the route also needs the acting user.
  */
+export async function authenticateRole(
+  request: NextRequest,
+  roles: UserRole[],
+): Promise<AuthResult> {
+  const result = await authenticateRequest(request);
+  if (!result.ok) return result;
+  const role = result.payload.role;
+  const allowed = roles.includes(role) || (role === 'owner' && roles.includes('admin'));
+  if (!allowed) {
+    return { ok: false, response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
+  }
+  return result;
+}
+
 export async function requireRole(
   request: NextRequest,
   roles: UserRole[],
 ): Promise<NextResponse | null> {
-  const result = await authenticateRequest(request);
-  if (!result.ok) return result.response;
-  const role = result.payload.role;
-  const allowed = roles.includes(role) || (role === 'owner' && roles.includes('admin'));
-  if (!allowed) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
-  return null;
+  const result = await authenticateRole(request, roles);
+  return result.ok ? null : result.response;
 }

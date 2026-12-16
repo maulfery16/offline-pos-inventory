@@ -2,41 +2,11 @@
 
 import { Prisma } from '@prisma/client';
 import type { Customer } from '@prisma/client';
+import { generateNextCode } from '@/shared/utils/sequenceCode';
 
 export type SortField = 'code' | 'name';
 
-/**
- * Parse numeric suffix from customer code format "PL####"
- * @returns numeric suffix or null if pattern doesn't match
- * @example parseCodeSuffix("PL0042") → 42
- * @example parseCodeSuffix("PL10000") → 10000
- * @example parseCodeSuffix("INVALID") → null
- */
-export function parseCodeSuffix(code: string): number | null {
-  const match = /^PL(\d{1,9})$/.exec(code);
-  if (!match) return null;
-  return parseInt(match[1], 10);
-}
-
-/**
- * Generate next customer code from existing codes
- * Finds max numeric suffix, increments, zero-pads to 4 digits if ≤9999
- * @example generateNextCode([]) → "PL0001"
- * @example generateNextCode(["PL0001", "PL0002"]) → "PL0003"
- * @example generateNextCode(["PL9999"]) → "PL10000"
- */
-export function generateNextCode(existingCodes: string[]): string {
-  let max = 0;
-  for (const code of existingCodes) {
-    const n = parseCodeSuffix(code);
-    if (n !== null && n > max) {
-      max = n;
-    }
-  }
-  const next = max + 1;
-  const digits = next <= 9999 ? String(next).padStart(4, '0') : String(next);
-  return 'PL' + digits;
-}
+export { parseCodeSuffix, generateNextCode } from '@/shared/utils/sequenceCode';
 
 /**
  * Filter rows where deletedAt is null (active records)
@@ -55,7 +25,7 @@ export function filterActive<T extends { deletedAt: Date | null }>(
 export function buildCustomerWhere(
   tenantId: string,
   q?: string,
-  sort?: SortField,
+  _sort?: SortField,
 ): Prisma.CustomerWhereInput {
   const where: Prisma.CustomerWhereInput = {
     tenantId,

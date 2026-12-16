@@ -42,23 +42,25 @@ const TAB_FIELDS: Array<{ value: string; label: string; fields: (keyof ProductFo
   {
     value: 'data-umum',
     label: 'Data Umum',
-    fields: ['itemType', 'sku', 'name', 'categoryId', 'brandId', 'rack', 'note'],
+    fields: ['itemType', 'trackExpiry', 'sku', 'name', 'categoryId', 'brandId', 'rack', 'reorderPoint', 'note'],
   },
   {
     value: 'satuan',
     label: 'Satuan',
     fields: ['baseUnitId', 'baseCost', 'baseBarcode', 'conversions'],
   },
-  { value: 'harga-jual', label: 'Harga Jual', fields: ['priceScheme', 'basePrice', 'priceTiers'] },
+  { value: 'harga-jual', label: 'Harga Jual', fields: ['priceScheme', 'basePrice', 'margin', 'autoUpdatePrice', 'priceTiers'] },
 ];
 
 const DEFAULT_VALUES: ProductFormValues = {
   itemType: 'INV',
+  trackExpiry: false,
   sku: '',
   name: '',
   categoryId: null,
   brandId: null,
   rack: null,
+  reorderPoint: 0,
   note: null,
   baseUnitId: '',
   baseCost: 0,
@@ -66,6 +68,8 @@ const DEFAULT_VALUES: ProductFormValues = {
   conversions: [],
   priceScheme: 'SINGLE',
   basePrice: 0,
+  margin: 0,
+  autoUpdatePrice: false,
   priceTiers: [],
 };
 
@@ -172,6 +176,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
         if (!res.ok) throw new Error('Produk tidak ditemukan');
         const p = (await res.json()) as {
           itemType?: string;
+          trackExpiry?: boolean;
           sku?: string;
           name?: string;
           categoryId?: string | null;
@@ -189,6 +194,8 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
           }>;
           priceScheme?: string;
           basePrice?: number;
+          margin?: number | string;
+          autoUpdatePrice?: boolean;
           priceTiers?: Array<{
             unitId: string;
             qtyFrom: number | null;
@@ -199,6 +206,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
         };
         reset({
           itemType: (p.itemType ?? 'INV') as ProductFormValues['itemType'],
+          trackExpiry: Boolean(p.trackExpiry),
           sku: p.sku ?? '',
           name: p.name ?? '',
           categoryId: p.categoryId ?? null,
@@ -216,6 +224,9 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
           })),
           priceScheme: (p.priceScheme ?? 'SINGLE') as ProductFormValues['priceScheme'],
           basePrice: Number(p.basePrice ?? 0),
+          reorderPoint: Number((p as { reorderPoint?: number }).reorderPoint ?? 0),
+          margin: Number(p.margin ?? 0),
+          autoUpdatePrice: Boolean(p.autoUpdatePrice ?? false),
           // SINGLE tidak memakai baris harga — jangan bawa baris lama yang tak terlihat
           priceTiers:
             (p.priceScheme ?? 'SINGLE') === 'SINGLE'
@@ -352,6 +363,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
                 control={control}
                 errors={errors}
                 watch={watch}
+                setValue={setValue}
                 units={productUnits}
                 customerGroups={customerGroups}
               />

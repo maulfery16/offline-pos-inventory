@@ -5,6 +5,7 @@ import { prisma } from '@/core/db/prisma';
 import { Prisma } from '@prisma/client';
 
 import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // GET /api/customer-groups
 export async function GET(request: NextRequest) {
   try {
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ data: groups });
   } catch (error) {
-    console.error('[GET /api/customer-groups]', error);
+    logError('[GET /api/customer-groups]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -133,7 +134,7 @@ export async function POST(request: NextRequest) {
         { status: 409 }
       );
     }
-    console.error('[POST /api/customer-groups]', error);
+    logError('[POST /api/customer-groups]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

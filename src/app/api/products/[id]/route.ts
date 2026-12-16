@@ -3,15 +3,19 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
-import { requireRole, requireActiveDevice } from '@/core/auth/requireRole';
+import { authenticateRole, requireActiveDevice } from '@/core/auth/requireRole';
+import { validateProductReferences } from '@/features/produk/references';
+import { logError } from '@/core/observability/logger';
+import { writeAudit } from '@/core/audit/logAudit';
 
 
 interface RouteContext {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }
 
 // GET /api/products/[id] — full detail with conversions + priceTiers
 export async function GET(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
     const denied = await requireActiveDevice(request);
     if (denied) return denied;
@@ -21,7 +25,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     }
 
     const product = await prisma.product.findUnique({
-      where: { id: params.id },
+      where: { id: id },
       include: {
         categoryRef: { select: { id: true, name: true } },
         brandRef:    { select: { id: true, name: true } },
@@ -49,62 +53,24 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json(product);
   } catch (error) {
-    console.error('[GET /api/products/[id]]', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
-
-// PUT /api/products/[id]
-export async function PUT(request: NextRequest, { params }: RouteContext) {
-  try {
-    const denied = await requireRole(request, ['admin']);
-    if (denied) return denied;
-    const tenantId = request.headers.get('x-tenant-id');
-    if (!tenantId) {
-      return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
-    }
-
-    const body = await request.json();
-    const { name, barcode, unit, reorderPoint, defaultPrice } = body;
-
-    const product = await prisma.product.updateMany({
-      where: { id: params.id, tenantId, deletedAt: null },
-      data: {
-        ...(name !== undefined && { name }),
-        ...(barcode !== undefined && { barcode }),
-        ...(unit !== undefined && { unit }),
-        ...(reorderPoint !== undefined && { reorderPoint }),
-        ...(defaultPrice !== undefined && { defaultPrice }),
-      },
-    });
-
-    if (product.count === 0) {
-      return NextResponse.json({ error: 'Product not found' }, { status: 404 });
-    }
-
-    const updated = await prisma.product.findFirst({
-      where: { id: params.id, tenantId },
-    });
-
-    return NextResponse.json(updated);
-  } catch (error) {
-    console.error('[PUT /api/products/[id]]', error);
+    logError('[GET /api/products/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
 // DELETE /api/products/[id] — soft delete
 export async function DELETE(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
-    const denied = await requireRole(request, ['admin']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
     const result = await prisma.product.updateMany({
-      where: { id: params.id, tenantId, deletedAt: null },
+      where: { id: id, tenantId, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
@@ -112,18 +78,30 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
+    await writeAudit({
+      tenantId,
+      userId: auth.payload.userId,
+      userName: auth.payload.userName,
+      role: auth.payload.role,
+      action: 'product.delete',
+      entityType: 'product',
+      entityId: id,
+      request,
+    });
+
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('[DELETE /api/products/[id]]', error);
+    logError('[DELETE /api/products/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
 // PATCH /api/products/[id] — full replace: conversions + priceTiers atomic
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
-    const denied = await requireRole(request, ['admin']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -131,7 +109,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
     // 1. Find existing product
     const existing = await prisma.product.findFirst({
-      where: { id: params.id, tenantId, deletedAt: null },
+      where: { id: id, tenantId, deletedAt: null },
     });
     if (!existing) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
@@ -149,6 +127,17 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     }
     const data = parsed.data;
 
+    const refError = await validateProductReferences(prisma as any, tenantId, {
+      categoryId: data.categoryId,
+      brandId: data.brandId,
+      baseUnitId: data.baseUnitId,
+      conversions: data.conversions,
+      priceTiers: data.priceTiers,
+    });
+    if (refError) {
+      return NextResponse.json({ error: refError }, { status: 400 });
+    }
+
     // 3. Reclassify guard: INV/ASM → SRV/NON-INV with active stock
     const invTypes = ['INV', 'ASM'] as const;
     const nonStockTypes = ['SRV', 'NON-INV'] as const;
@@ -156,7 +145,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     const becomesNonStock = nonStockTypes.includes(data.itemType as 'SRV' | 'NON-INV');
     if (wasStock && becomesNonStock) {
       const agg = await prisma.inventoryBatch.aggregate({
-        where: { productId: params.id, deletedAt: null },
+        where: { productId: id, deletedAt: null },
         _sum: { currentQty: true },
       });
       const totalQty = agg._sum.currentQty ?? 0;
@@ -170,7 +159,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
     // 4. SKU uniqueness (excluding current product)
     const skuConflict = await prisma.product.findFirst({
-      where: { tenantId, sku: data.sku, deletedAt: null, NOT: { id: params.id } },
+      where: { tenantId, sku: data.sku, deletedAt: null, NOT: { id: id } },
     });
     if (skuConflict) {
       return NextResponse.json({ field: 'sku', code: 'DUPLICATE_SKU' }, { status: 409 });
@@ -179,7 +168,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     // 5. baseUnitId change guard: new baseUnitId must not conflict with active conversion unitId
     if (data.baseUnitId && data.baseUnitId !== existing.baseUnitId) {
       const conflictConv = await prisma.unitConversion.findFirst({
-        where: { productId: params.id, unitId: data.baseUnitId, deletedAt: null },
+        where: { productId: id, unitId: data.baseUnitId, deletedAt: null },
       });
       if (conflictConv) {
         return NextResponse.json(
@@ -210,7 +199,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         where: {
           tenantId,
           deletedAt: null,
-          NOT: { id: params.id },
+          NOT: { id: id },
           baseBarcode: { in: allBarcodes },
         },
       });
@@ -221,7 +210,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         where: {
           tenantId,
           deletedAt: null,
-          NOT: { productId: params.id },
+          NOT: { productId: id },
           barcode: { in: allBarcodes },
         },
       });
@@ -242,17 +231,21 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     await prisma.$transaction(async (tx) => {
       // Update product
       await tx.product.update({
-        where: { id: params.id },
+        where: { id: id },
         data: {
           sku:         data.sku,
           name:        data.name,
           itemType:    data.itemType,
+          trackExpiry: data.trackExpiry,
           note:        data.note ?? null,
           baseCost:    data.baseCost,
           baseBarcode: data.baseBarcode ?? null,
           rack:        data.rack ?? null,
+          reorderPoint: data.reorderPoint ?? 0,
           priceScheme: data.priceScheme,
           basePrice:   data.basePrice,
+          margin:      data.margin,
+          autoUpdatePrice: data.autoUpdatePrice,
           baseUnitId:  data.baseUnitId ?? null,
           categoryId:  data.categoryId ?? null,
           brandId:     data.brandId ?? null,
@@ -264,7 +257,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
       // Soft-delete existing conversions
       await tx.unitConversion.updateMany({
-        where: { productId: params.id, deletedAt: null },
+        where: { productId: id, deletedAt: null },
         data: { deletedAt: new Date() },
       });
 
@@ -273,7 +266,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         await tx.unitConversion.createMany({
           data: data.conversions.map((c) => ({
             tenantId,
-            productId:        params.id,
+            productId:        id,
             unitId:           c.unitId,
             conversionFactor: c.conversionFactor,
             barcode:          c.barcode ?? null,
@@ -284,7 +277,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
       // Soft-delete existing price tiers (tombstone ikut tersinkron ke klien)
       await tx.priceTier.updateMany({
-        where: { productId: params.id, deletedAt: null },
+        where: { productId: id, deletedAt: null },
         data: { deletedAt: new Date() },
       });
 
@@ -292,7 +285,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       if (data.priceTiers.length > 0) {
         await tx.priceTier.createMany({
           data: data.priceTiers.map((t) => ({
-            productId:       params.id,
+            productId:       id,
             unitId:          t.unitId,
             priceScheme:     data.priceScheme,
             qtyFrom:         t.qtyFrom ?? null,
@@ -304,9 +297,28 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       }
     });
 
-    return NextResponse.json({ id: params.id });
+    await writeAudit({
+      tenantId,
+      userId: auth.payload.userId,
+      userName: auth.payload.userName,
+      role: auth.payload.role,
+      action: 'product.update',
+      entityType: 'product',
+      entityId: id,
+      metadata: {
+        sku: data.sku,
+        name: data.name,
+        basePrice: data.basePrice,
+        baseCost: data.baseCost,
+        priceScheme: data.priceScheme,
+        priceTierCount: data.priceTiers.length,
+      },
+      request,
+    });
+
+    return NextResponse.json({ id: id });
   } catch (error) {
-    console.error('[PATCH /api/products/[id]]', error);
+    logError('[PATCH /api/products/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

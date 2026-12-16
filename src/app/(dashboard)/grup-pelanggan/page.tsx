@@ -95,8 +95,8 @@ function InlineReadRow({
 }: {
   group: CustomerGroup;
   isAnyActive: boolean;
-  onEdit: (group: CustomerGroup) => void;
-  onDelete: (group: CustomerGroup) => void;
+  onEdit: (_group: CustomerGroup) => void;
+  onDelete: (_group: CustomerGroup) => void;
 }) {
   return (
     <TableRow>
@@ -175,7 +175,7 @@ function InlineEditRow({
     discount: { current: HTMLInputElement | null };
     priceLevel: { current: HTMLInputElement | null };
   };
-  onDraftChange: (field: 'code' | 'name' | 'discount' | 'priceLevel', value: string) => void;
+  onDraftChange: (_field: 'code' | 'name' | 'discount' | 'priceLevel', _value: string) => void;
   onSave: () => void;
   onCancel: () => void;
   saving: boolean;
@@ -368,7 +368,7 @@ function MobileGroupForm({
     discount: { current: HTMLInputElement | null };
     priceLevel: { current: HTMLInputElement | null };
   };
-  onDraftChange: (field: 'code' | 'name' | 'discount' | 'priceLevel', value: string) => void;
+  onDraftChange: (_field: 'code' | 'name' | 'discount' | 'priceLevel', _value: string) => void;
   onSave: () => void;
   onCancel: () => void;
   saving: boolean;
@@ -727,11 +727,7 @@ export default function GrupPelangganPage() {
         throw new Error(err.error ?? 'Gagal menyimpan perubahan');
       }
 
-      const updated = (await res.json()) as {
-        name: string;
-        discount: number | string;
-        priceLevel: number;
-      };
+      await res.json();
       // Trigger sync after edit — server delivers the updated record via pull.
       if (db) { void syncDatabase(db); }
 

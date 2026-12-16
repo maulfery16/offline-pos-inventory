@@ -32,6 +32,10 @@ export default function InfoTokoPage() {
   const [tenantCode, setTenantCode] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
   const originalRef = useRef<FormState | null>(null);
 
   const {
@@ -68,7 +72,7 @@ export default function InfoTokoPage() {
       }
     }
     loadTenant();
-  }, [auth?.tenantId, reset]);
+  }, [auth, reset]);
 
   const onSave = handleSubmit(async (data) => {
     if (!originalRef.current || !auth?.tenantId) return;
@@ -108,6 +112,35 @@ export default function InfoTokoPage() {
       setSaving(false);
     }
   });
+
+  const handleChangePassword = async () => {
+    if (!currentPassword || newPassword.length < 8) {
+      toast.error('Kata sandi saat ini wajib diisi dan kata sandi baru minimal 8 karakter.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error('Konfirmasi kata sandi baru tidak cocok.');
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      const res = await apiFetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Gagal mengganti kata sandi');
+      toast.success('Kata sandi berhasil diganti.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengganti kata sandi');
+    } finally {
+      setChangingPassword(false);
+    }
+  };
 
   if (!auth) return null;
 
@@ -192,6 +225,39 @@ export default function InfoTokoPage() {
             </button>
           </div>
         </form>
+      </div>
+
+      <div className="rounded-[14px] border border-[#e2e6ec] bg-white">
+        <div className="border-b border-[#e2e6ec] px-6 py-4">
+          <h2 className="text-[15px] font-semibold text-[#182230]">Ganti kata sandi</h2>
+          <p className="mt-0.5 text-[12px] text-[#5a6675]">
+            Khusus admin/owner. Minimal 8 karakter. Lupa kata sandi ditangani owner/dukungan teknis.
+          </p>
+        </div>
+        <div className="grid gap-4 px-6 py-5 sm:grid-cols-3">
+          <div className="grid gap-1.5">
+            <label htmlFor="current-password" className="text-xs font-medium text-[#5a6675]">Kata sandi saat ini</label>
+            <Input id="current-password" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} fullWidth />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="new-password" className="text-xs font-medium text-[#5a6675]">Kata sandi baru</label>
+            <Input id="new-password" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} fullWidth />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="confirm-password" className="text-xs font-medium text-[#5a6675]">Konfirmasi kata sandi baru</label>
+            <Input id="confirm-password" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} fullWidth />
+          </div>
+          <div className="sm:col-span-3 flex justify-end">
+            <button
+              type="button"
+              disabled={changingPassword}
+              onClick={() => void handleChangePassword()}
+              className="h-9 rounded-[10px] bg-[#0f6d5f] px-5 text-[13px] font-medium text-white hover:bg-[#0a5549] disabled:opacity-50 cursor-pointer"
+            >
+              {changingPassword ? 'Menyimpan…' : 'Ganti kata sandi'}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

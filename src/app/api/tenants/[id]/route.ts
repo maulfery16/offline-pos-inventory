@@ -4,13 +4,16 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
-import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
+import { authenticateRole, requireActiveDevice } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
+import { writeAudit } from '@/core/audit/logAudit';
 interface RouteContext {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }
 
 // GET /api/tenants/[id]
 export async function GET(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
     // Extract tenantId from validated request header (set by auth middleware / JWT)
     const denied = await requireActiveDevice(request);
@@ -21,7 +24,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     }
 
     // Ensure the route param matches the authenticated tenant (multi-tenant safety)
-    if (params.id !== tenantId) {
+    if (id !== tenantId) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
@@ -45,24 +48,25 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json(tenant);
   } catch (error) {
-    console.error('[GET /api/tenants/[id]]', error);
+    logError('[GET /api/tenants/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
 // PATCH /api/tenants/[id]
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
     // Extract tenantId from validated request header (set by auth middleware / JWT)
-    const denied = await requireRole(request, ['admin', 'owner']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin', 'owner']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
     // Ensure the route param matches the authenticated tenant (multi-tenant safety)
-    if (params.id !== tenantId) {
+    if (id !== tenantId) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
@@ -93,9 +97,21 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       },
     });
 
+    await writeAudit({
+      tenantId,
+      userId: auth.payload.userId,
+      userName: auth.payload.userName,
+      role: auth.payload.role,
+      action: 'tenant.update',
+      entityType: 'tenant',
+      entityId: tenantId,
+      metadata: { fields: Object.keys(body) },
+      request,
+    });
+
     return NextResponse.json(updated);
   } catch (error) {
-    console.error('[PATCH /api/tenants/[id]]', error);
+    logError('[PATCH /api/tenants/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

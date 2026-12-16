@@ -1,136 +1,152 @@
-'use client'
+'use client';
 
-import { useState } from 'react'
-import { toast } from 'sonner'
+import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import {
   getPrinterState,
   requestPrinterDevice,
   connectPrinter,
+  reconnectPrinter,
+  subscribePrinter,
   sendBuffer,
   type PrinterState,
-} from '@/features/pos/hardware/webusb'
-import { buildReceipt, formatRupiah, type ReceiptData } from '@/features/pos/hardware/receipt'
+} from '@/features/pos/hardware/webusb';
+import {
+  buildReceipt,
+  buildReceiptHtml,
+  normalizePrinterProfile,
+  type PrinterProfile,
+  type ReceiptData,
+} from '@/features/pos/hardware/receipt';
+
+const PROFILE_KEY = 'printerProfile';
+
+function loadProfile(): PrinterProfile {
+  if (typeof window === 'undefined') return normalizePrinterProfile(null);
+  try {
+    return normalizePrinterProfile(JSON.parse(localStorage.getItem(PROFILE_KEY) ?? '{}'));
+  } catch {
+    return normalizePrinterProfile(null);
+  }
+}
 
 export interface UsePrinterReturn {
-  isConnected: boolean
-  isSupported: boolean
-  connect: () => Promise<void>
-  print: (data: ReceiptData) => Promise<void>
+  isConnected: boolean;
+  isSupported: boolean;
+  deviceName: string | null;
+  profile: PrinterProfile;
+  setProfile: (_profile: PrinterProfile) => void;
+  connect: () => Promise<void>;
+  reconnect: () => Promise<void>;
+  testPrint: (_storeName?: string, _branchName?: string) => Promise<void>;
+  print: (_data: ReceiptData) => Promise<void>;
 }
 
-/**
- * Generates a minimal HTML receipt for the iframe fallback path.
- */
-function buildReceiptHtml(data: ReceiptData): string {
-  const itemRows = data.items
-    .map(
-      (item) =>
-        `<tr>
-          <td>${item.name}</td>
-          <td style="text-align:right">${item.quantity}x</td>
-          <td style="text-align:right">${formatRupiah(item.sellingPrice)}</td>
-        </tr>`
-    )
-    .join('')
-
-  return `<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8" />
-  <title>Struk</title>
-  <style>
-    body { font-family: monospace; font-size: 12px; margin: 0; padding: 8px; width: 280px; }
-    h2, h3 { margin: 4px 0; text-align: center; }
-    table { width: 100%; border-collapse: collapse; }
-    td { padding: 2px 0; }
-    hr { border: none; border-top: 1px dashed #000; }
-    .right { text-align: right; }
-  </style>
-</head>
-<body>
-  <h2>${data.storeName}</h2>
-  <h3>${data.branchName}</h3>
-  <p style="text-align:center;margin:2px 0">${data.transactionDate.toLocaleString('id-ID')}</p>
-  <p style="text-align:center;margin:2px 0">${data.receiptRef}</p>
-  <hr />
-  <table>
-    ${itemRows}
-  </table>
-  <hr />
-  <table>
-    <tr><td>Subtotal</td><td class="right">${formatRupiah(data.subtotal)}</td></tr>
-    <tr><td>Pembayaran</td><td class="right">${data.paymentMethod}</td></tr>
-    <tr><td>Kembalian</td><td class="right">${formatRupiah(data.change)}</td></tr>
-  </table>
-</body>
-</html>`
-}
-
-/**
- * Prints via a hidden iframe — used when WebUSB is unavailable or printer disconnected.
- */
-function iframePrint(data: ReceiptData): void {
-  const iframe = document.createElement('iframe')
-  iframe.style.display = 'none'
-  iframe.srcdoc = buildReceiptHtml(data)
-
+/** Prints via a hidden iframe — used when WebUSB is unavailable or printer disconnected. */
+function iframePrint(data: ReceiptData, profile: PrinterProfile): void {
+  if (typeof document === 'undefined') return;
+  const iframe = document.createElement('iframe');
+  iframe.style.display = 'none';
+  iframe.srcdoc = buildReceiptHtml(data, profile);
   iframe.onload = () => {
-    iframe.contentWindow?.print()
-    // Remove after print dialog is dismissed
+    iframe.contentWindow?.print();
     setTimeout(() => {
-      document.body.removeChild(iframe)
-    }, 1000)
-  }
-
-  document.body.appendChild(iframe)
+      if (iframe.parentNode) document.body.removeChild(iframe);
+    }, 1000);
+  };
+  document.body.appendChild(iframe);
 }
 
 export function usePrinter(): UsePrinterReturn {
-  const [printerState, setPrinterState] = useState<PrinterState>(getPrinterState)
+  const [printerState, setPrinterState] = useState<PrinterState>(getPrinterState);
+  const [profile, setProfileState] = useState<PrinterProfile>(() => loadProfile());
+
+  useEffect(() => {
+    const unsubscribe = subscribePrinter((next) => setPrinterState(next));
+    void reconnectPrinter().then((connected) => {
+      if (connected) setPrinterState(getPrinterState());
+    });
+    return unsubscribe;
+  }, []);
+
+  const setProfile = useCallback((next: PrinterProfile) => {
+    const normalized = normalizePrinterProfile(next);
+    setProfileState(normalized);
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(normalized));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const connect = async (): Promise<void> => {
     try {
-      const device = await requestPrinterDevice()
-      await connectPrinter(device)
-      setPrinterState(getPrinterState())
+      const device = await requestPrinterDevice();
+      await connectPrinter(device);
+      setPrinterState(getPrinterState());
+      toast.success('Printer terhubung.');
     } catch (err) {
-      // User cancelled the device picker — DOMException with name 'NotFoundError'
-      if (err instanceof DOMException && err.name === 'NotFoundError') {
-        return // Silent: user dismissed picker
-      }
-      toast.error('Gagal menghubungkan printer')
+      if (err instanceof DOMException && err.name === 'NotFoundError') return;
+      toast.error('Gagal menghubungkan printer. Periksa kabel/USB dan izin browser.');
     }
-  }
+  };
+
+  const reconnect = async (): Promise<void> => {
+    const ok = await reconnectPrinter();
+    setPrinterState(getPrinterState());
+    if (!ok) toast.info('Printer belum terhubung. Klik Hubungkan Printer untuk memilih ulang.');
+  };
 
   const print = async (data: ReceiptData): Promise<void> => {
-    const { isConnected, isSupported } = getPrinterState()
+    const { isConnected, isSupported } = getPrinterState();
+    const currentProfile = loadProfile();
 
     if (!isConnected || !isSupported) {
-      // Fallback to iframe print
-      iframePrint(data)
-      return
+      iframePrint(data, currentProfile);
+      return;
     }
 
     try {
-      const buffer = buildReceipt(data)
-      await sendBuffer(buffer)
-      setPrinterState(getPrinterState())
-    } catch (err) {
-      // transferOut failure or disconnect mid-print
-      toast.error('Gagal mencetak — coba lagi')
-
-      // Refresh state so UI reflects disconnected printer if applicable
-      setPrinterState(getPrinterState())
-
-      // Attempt iframe fallback so the receipt is not lost
-      iframePrint(data)
+      const buffer = buildReceipt(data, currentProfile);
+      await sendBuffer(buffer);
+      setPrinterState(getPrinterState());
+    } catch {
+      toast.warning('Printer gagal mencetak — membuka dialog cetak browser sebagai cadangan.');
+      setPrinterState(getPrinterState());
+      iframePrint(data, currentProfile);
     }
-  }
+  };
+
+  const testPrint = async (storeName = 'Toko', branchName = 'Cabang'): Promise<void> => {
+    const now = new Date();
+    await print({
+      storeName,
+      branchName,
+      receiptRef: 'TEST-PRINT',
+      transactionDate: now,
+      items: [
+        { name: 'Contoh Produk Uji Cetak', quantity: 2, unitCode: 'PCS', sellingPrice: 15000 },
+      ],
+      subtotal: 30000,
+      discount: 3000,
+      rounding: 0,
+      total: 27000,
+      paymentMethod: 'Tunai',
+      paymentReference: null,
+      cashReceived: 50000,
+      change: 23000,
+    });
+  };
 
   return {
     isConnected: printerState.isConnected,
     isSupported: printerState.isSupported,
+    deviceName: printerState.deviceName,
+    profile,
+    setProfile,
     connect,
+    reconnect,
+    testPrint,
     print,
-  }
+  };
 }

@@ -2,11 +2,15 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import * as XLSX from 'xlsx';
+import readXlsxFile from 'read-excel-file/node';
 import { prisma } from '@/core/db/prisma';
-import { requireRole } from '@/core/auth/requireRole';
+import { authenticateRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
+import { writeAudit } from '@/core/audit/logAudit';
 
 const MAX_PRODUCTS = 1000;
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+const MAX_IMPORT_ROWS = 5000;
 
 interface ImportError {
   row: number;
@@ -16,8 +20,8 @@ interface ImportError {
 
 export async function POST(request: NextRequest) {
   try {
-    const denied = await requireRole(request, ['admin']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
@@ -37,11 +41,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const size = typeof (file as File).size === 'number' ? (file as File).size : 0;
+    if (size > MAX_IMPORT_BYTES) {
+      return NextResponse.json(
+        { error: 'Ukuran file maksimal 5 MB' },
+        { status: 413 },
+      );
+    }
+
     const buffer = Buffer.from(await (file as Blob).arrayBuffer());
-    const workbook = XLSX.read(buffer, { type: 'buffer' });
-    const sheetName = workbook.SheetNames[0];
-    const sheet = workbook.Sheets[sheetName];
-    const rows: Record<string, unknown>[] = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+    let matrix: unknown[][];
+    try {
+      matrix = (await readXlsxFile(buffer)) as unknown as unknown[][];
+    } catch {
+      return NextResponse.json({ error: 'File Excel tidak dapat dibaca' }, { status: 400 });
+    }
+    if (matrix.length > MAX_IMPORT_ROWS + 1) {
+      return NextResponse.json(
+        { error: `Maksimal ${MAX_IMPORT_ROWS} baris per import` },
+        { status: 413 },
+      );
+    }
+    const headers = (matrix[0] ?? []).map((h) => String(h ?? '').trim());
+    const rows: Record<string, unknown>[] = matrix.slice(1).map((cells) => {
+      const row: Record<string, unknown> = {};
+      headers.forEach((header, index) => {
+        if (header) row[header] = cells[index] ?? '';
+      });
+      return row;
+    }).filter((row) => Object.values(row).some((v) => String(v ?? '').trim() !== ''));
 
     if (rows.length === 0) {
       return NextResponse.json({ error: 'File tidak memiliki data' }, { status: 400 });
@@ -88,6 +116,21 @@ export async function POST(request: NextRequest) {
     const importBarcodes = new Set<string>();
 
     await prisma.$transaction(async (tx) => {
+      const categoryCache = new Map<string, string>();
+      const brandCache = new Map<string, string>();
+      const unitCache = new Map<string, string>();
+      const ensureUnit = async (codeRaw: string, nameRaw: string) => {
+        const code = codeRaw.toUpperCase();
+        const cached = unitCache.get(code);
+        if (cached) return cached;
+        const unit = await tx.unit.upsert({
+          where: { tenantId_code: { tenantId, code } },
+          update: {},
+          create: { tenantId, code, name: nameRaw || code },
+        });
+        unitCache.set(code, unit.id);
+        return unit.id;
+      };
       for (const [kodeItem, groupRows] of Array.from(groups.entries())) {
         // Find base row (Konversi = 1)
         const baseRows = groupRows.filter((r: { row: Record<string, unknown>; rowNum: number }) => {
@@ -121,6 +164,16 @@ export async function POST(request: NextRequest) {
         const hargaJualBase = parseFloat(String(getCol(baseRowData, 'Harga Jual', 'harga jual')).replace(/[^0-9.-]/g, '')) || 0;
         const keterangan = getCol(baseRowData, 'Keterangan');
         const barcodeBase = getCol(baseRowData, 'Barcode') || null;
+        const rawTrackExpiry = getCol(
+          baseRowData,
+          'Lacak Kedaluwarsa',
+          'Track Expiry',
+          'track_expiry',
+          'Perishable',
+        );
+        const trackExpiry = rawTrackExpiry
+          ? ['true', '1', 'ya', 'yes', 'y'].includes(rawTrackExpiry.toLowerCase())
+          : undefined;
 
         if (!namaItem) {
           errors.push({ row: baseRows[0].rowNum, kodeItem, reason: 'MISSING_NAMA_ITEM' });
@@ -164,34 +217,39 @@ export async function POST(request: NextRequest) {
         // Auto-create Category
         let categoryId: string | null = null;
         if (jenis) {
-          const category = await tx.category.upsert({
-            where: { tenantId_name: { tenantId, name: jenis } },
-            update: {},
-            create: { tenantId, name: jenis },
-          });
-          categoryId = category.id;
+          let id = categoryCache.get(jenis);
+          if (!id) {
+            const category = await tx.category.upsert({
+              where: { tenantId_name: { tenantId, name: jenis } },
+              update: {},
+              create: { tenantId, name: jenis },
+            });
+            id = category.id;
+            categoryCache.set(jenis, id);
+          }
+          categoryId = id;
         }
 
         // Auto-create Brand
         let brandId: string | null = null;
         if (merek) {
-          const brand = await tx.brand.upsert({
-            where: { tenantId_name: { tenantId, name: merek } },
-            update: {},
-            create: { tenantId, name: merek },
-          });
-          brandId = brand.id;
+          let id = brandCache.get(merek);
+          if (!id) {
+            const brand = await tx.brand.upsert({
+              where: { tenantId_name: { tenantId, name: merek } },
+              update: {},
+              create: { tenantId, name: merek },
+            });
+            id = brand.id;
+            brandCache.set(merek, id);
+          }
+          brandId = id;
         }
 
         // Auto-create Unit for base satuan
         let baseUnitId: string | null = null;
         if (satuanBase) {
-          const unit = await tx.unit.upsert({
-            where: { tenantId_code: { tenantId, code: satuanBase.toUpperCase() } },
-            update: {},
-            create: { tenantId, code: satuanBase.toUpperCase(), name: satuanBase },
-          });
-          baseUnitId = unit.id;
+          baseUnitId = await ensureUnit(satuanBase, satuanBase);
         }
 
         // Kalau ada harga satuan konversi, produk memakai skema BY_UNIT agar harga itu terpakai di kasir
@@ -221,6 +279,7 @@ export async function POST(request: NextRequest) {
               brandId,
               defaultPrice: hargaJualBase,
               unitId: baseUnitId,
+              ...(trackExpiry !== undefined ? { trackExpiry } : {}),
             },
           });
           productId = existing.id;
@@ -254,6 +313,7 @@ export async function POST(request: NextRequest) {
               defaultPrice: hargaJualBase,
               unitId: baseUnitId,
               reorderPoint: 0,
+              trackExpiry: trackExpiry ?? false,
             },
           });
           productId = product.id;
@@ -309,18 +369,14 @@ export async function POST(request: NextRequest) {
             importBarcodes.add(barcodeKonv);
           }
 
-          // Auto-create conversion unit
-          const convUnit = await tx.unit.upsert({
-            where: { tenantId_code: { tenantId, code: satuanKonv.toUpperCase() } },
-            update: {},
-            create: { tenantId, code: satuanKonv.toUpperCase(), name: satuanKonv },
-          });
+          // Auto-create conversion unit (cached across rows)
+          const convUnitId = await ensureUnit(satuanKonv, satuanKonv);
 
           await tx.unitConversion.create({
             data: {
               tenantId,
               productId,
-              unitId: convUnit.id,
+              unitId: convUnitId,
               conversionFactor: konversi,
               barcode: barcodeKonv,
               unitCost: hargaPokokKonv,
@@ -332,7 +388,7 @@ export async function POST(request: NextRequest) {
             await tx.priceTier.create({
               data: {
                 productId,
-                unitId: convUnit.id,
+                unitId: convUnitId,
                 priceScheme: 'BY_UNIT',
                 price: hargaJualKonv,
               },
@@ -342,9 +398,20 @@ export async function POST(request: NextRequest) {
       }
     }, { maxWait: 10_000, timeout: 120_000 });
 
+    await writeAudit({
+      tenantId,
+      userId: auth.payload?.userId,
+      userName: auth.payload?.userName,
+      role: auth.payload?.role,
+      action: 'product.import',
+      entityType: 'product',
+      metadata: { created, updated, skipped, errorCount: errors.length },
+      request,
+    });
+
     return NextResponse.json({ created, updated, skipped, errors });
   } catch (error) {
-    console.error('[POST /api/products/import]', error);
+    logError('[POST /api/products/import]', error);
     return NextResponse.json(
       { error: 'Internal server error', message: error instanceof Error ? error.message : String(error) },
       { status: 500 },

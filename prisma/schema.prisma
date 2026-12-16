@@ -33,7 +33,15 @@ model Tenant {
   shiftReports     ShiftReport[]
   customerGroups   CustomerGroup[]
   customers        Customer[]
+  suppliers        Supplier[]
+  goodsReceipts    GoodsReceipt[]
   unitConversions  UnitConversion[]
+  stockOpnames     StockOpname[]
+  stockMovements   StockMovement[]
+  stockOuts        StockOut[]
+  stockTransfers   StockTransfer[]
+  openingStocks    OpeningStock[]
+  supplierCredits  SupplierCredit[]
 
   @@map("tenants")
 }
@@ -49,9 +57,17 @@ model Branch {
   deletedAt        DateTime?
   tenant           Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   inventoryBatches InventoryBatch[]
+  goodsReceipts    GoodsReceipt[]
   transactions     Transaction[]
   devices          Device[]
   shiftReports     ShiftReport[]
+  stockOpnames     StockOpname[]
+  stockMovements   StockMovement[]
+  stockOuts        StockOut[]
+  transfersFrom    StockTransfer[] @relation("TransferSource")
+  transfersTo      StockTransfer[] @relation("TransferDestination")
+  openingStocks    OpeningStock[]
+  supplierCredits  SupplierCredit[]
 
   @@unique([tenantId, code])
   @@map("branches")
@@ -64,6 +80,7 @@ model Branch {
 model User {
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId     String    @db.Uuid
+  branchId     String?   @db.Uuid
   name         String    @db.VarChar(255)
   email        String?   @db.VarChar(255) // for admin/owner email login
   pinHash      String    @db.VarChar(255)
@@ -74,8 +91,13 @@ model User {
   updatedAt    DateTime  @updatedAt
   deletedAt    DateTime?
   tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  stockOpnames StockOpname[]
+  stockOuts    StockOut[]
+  stockTransfers StockTransfer[]
+  openingStocks  OpeningStock[]
 
   @@unique([tenantId, email])
+  @@index([tenantId, branchId])
   @@map("users")
 }
 
@@ -87,6 +109,35 @@ model TenantAdmin {
   updatedAt    DateTime @updatedAt
 
   @@map("tenant_admins")
+}
+
+// Distributed credential rate-limit buckets (login/PIN/register) shared across instances.
+model RateLimitBucket {
+  key     String   @id @db.VarChar(255)
+  count   Int      @default(0)
+  resetAt DateTime
+  @@index([resetAt])
+  @@map("rate_limit_buckets")
+}
+
+// Append-only trail for sensitive actions (auth, user/device changes, voids, corrections).
+model AuditLog {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @db.Uuid
+  branchId   String?  @db.Uuid
+  userId     String?  @db.Uuid
+  userName   String?  @db.VarChar(255)
+  role       String?  @db.VarChar(50)
+  action     String   @db.VarChar(100)
+  entityType String?  @db.VarChar(50)
+  entityId   String?  @db.VarChar(100)
+  metadata   Json?
+  ip         String?  @db.VarChar(100)
+  userAgent  String?  @db.VarChar(500)
+  createdAt  DateTime @default(now())
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([tenantId, action])
+  @@map("audit_logs")
 }
 
 model Device {
@@ -254,6 +305,59 @@ model Customer {
   @@map("customers")
 }
 
+// Feature: master-supplier
+model Supplier {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code        String    @db.VarChar(20)
+  name        String    @db.VarChar(255)
+  address     String?   @db.Text
+  phone       String?   @db.VarChar(30)
+  email       String?   @db.VarChar(255)
+  provinsiId  String?   @map("provinsi_id") @db.VarChar(2)
+  kabupatenId String?   @map("kabupaten_id") @db.VarChar(4)
+  kecamatanId String?   @map("kecamatan_id") @db.VarChar(6)
+  kelurahanId String?   @map("kelurahan_id") @db.VarChar(10)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  goodsReceipts GoodsReceipt[]
+  stockOuts     StockOut[]
+  supplierCredits SupplierCredit[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, deletedAt])
+  @@map("suppliers")
+}
+
+// Feature: master-supplier — header for a barang-masuk submission
+model GoodsReceipt {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String           @db.Uuid
+  branchId      String           @db.Uuid
+  supplierId    String           @db.Uuid
+  invoiceNumber String           @db.VarChar(100)
+  requestId     String?          @db.Uuid
+  userId        String?          @db.Uuid
+  userName      String?          @db.VarChar(255)
+  receivedDate  DateTime
+  discountAmount Decimal         @default(0) @db.Decimal(12, 2)
+  freightCost    Decimal         @default(0) @db.Decimal(12, 2)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch        Branch           @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  supplier      Supplier         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  batches       InventoryBatch[]
+
+  @@unique([tenantId, branchId, supplierId, invoiceNumber])
+  @@unique([tenantId, requestId])
+  @@index([tenantId, receivedDate(sort: Desc)])
+  @@map("goods_receipts")
+}
+
 model Product {
   id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId         String            @db.Uuid
@@ -270,12 +374,16 @@ model Product {
   defaultPrice     Decimal           @db.Decimal(12, 2)
   // New fields — master-data-produk-revamp
   itemType         String            @db.VarChar(10)
+  /// Require batch/expiry entry on inbound; drives FEFO expectations.
+  trackExpiry      Boolean           @default(false)
   note             String?           @db.Text
   baseCost         Decimal           @default(0) @db.Decimal(12, 2)
   baseBarcode      String?           @db.VarChar(64)
   rack             String?           @db.VarChar(100)
   priceScheme      String            @default("SINGLE") @db.VarChar(20)
   basePrice        Decimal           @default(0) @db.Decimal(12, 2)
+  margin           Decimal           @default(0) @db.Decimal(5, 2)
+  autoUpdatePrice  Boolean           @default(false)
   baseUnitId       String?           @db.Uuid
   baseUnit         Unit?             @relation("ProductBaseUnit", fields: [baseUnitId], references: [id], onDelete: SetNull)
   createdAt        DateTime          @default(now())
@@ -346,13 +454,19 @@ model InventoryBatch {
   tenantId               String                 @db.Uuid
   branchId               String                 @db.Uuid
   productId              String                 @db.Uuid
+  receiptId              String?                @db.Uuid
   batchNumber            String?                @db.VarChar(100)
   receivedDate           DateTime
   expiryDate             DateTime?
   unitCost               Decimal                @db.Decimal(12, 2)
   initialQty             Int
   currentQty             Int
+  bonusQty               Int                    @default(0)
+  discountAmount         Decimal                @default(0) @db.Decimal(12, 2)
   isBlocked              Boolean                @default(false)
+  blockedAt              DateTime?
+  blockedBy              String?                @db.VarChar(255)
+  blockedReason          String?                @db.Text
   hasAnomalyFlag         Boolean                @default(false)
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt
@@ -360,10 +474,276 @@ model InventoryBatch {
   tenant                 Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch                 Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
   product                Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  receipt                GoodsReceipt?          @relation(fields: [receiptId], references: [id], onDelete: SetNull)
   transactionItemBatches TransactionItemBatch[]
 
   @@index([tenantId, branchId, productId, expiryDate(sort: Asc), receivedDate(sort: Asc)])
   @@map("inventory_batches")
+}
+
+// A posted stock count. Items snapshot product/batch labels so the document
+// still reads correctly after a master-data rename.
+model StockOpname {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String            @db.Uuid
+  branchId       String            @db.Uuid
+  userId         String?           @db.Uuid
+  userName       String?           @db.VarChar(255)
+  documentNumber String            @db.VarChar(100)
+  requestId      String?           @db.Uuid
+  countedAt      DateTime
+  notes          String?           @db.Text
+  /// posted | void
+  status         String            @default("posted") @db.VarChar(20)
+  voidedAt       DateTime?
+  voidedBy       String?           @db.VarChar(255)
+  voidReason     String?           @db.Text
+  createdAt      DateTime          @default(now())
+  tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  user           User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items          StockOpnameItem[]
+
+  @@unique([tenantId, documentNumber])
+  @@unique([tenantId, requestId])
+  @@index([tenantId, branchId, countedAt(sort: Desc)])
+  @@map("stock_opnames")
+}
+
+model StockOpnameItem {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  opnameId    String      @db.Uuid
+  productId   String      @db.Uuid
+  productName String      @db.VarChar(255)
+  sku         String      @db.VarChar(100)
+  batchId     String?     @db.Uuid
+  batchNumber String?     @db.VarChar(100)
+  expiryDate  DateTime?
+  systemQty   Int
+  physicalQty Int
+  delta       Int
+  reason      String?     @db.VarChar(50)
+  note        String?     @db.Text
+  /// True when this row created the batch (void must remove it, not restore qty).
+  createdBatch Boolean    @default(false)
+  createdAt   DateTime    @default(now())
+  opname      StockOpname @relation(fields: [opnameId], references: [id], onDelete: Cascade)
+
+  @@index([opnameId])
+  @@map("stock_opname_items")
+}
+
+// Append-only stock ledger. Every write path (inbound, sale, opname, write-off,
+// anomaly correction) posts one row so a product card can be reconstructed.
+model StockMovement {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String   @db.Uuid
+  branchId        String   @db.Uuid
+  productId       String   @db.Uuid
+  batchId         String?  @db.Uuid
+  batchNumber     String?  @db.VarChar(100)
+  /// in | sale | opname | opname_void | stock_out | stock_out_void | anomaly | adjustment
+  type            String   @db.VarChar(30)
+  qtyDelta        Int
+  unitCost        Decimal  @default(0) @db.Decimal(12, 2)
+  referenceType   String?  @db.VarChar(30)
+  referenceId     String?  @db.Uuid
+  referenceNumber String?  @db.VarChar(100)
+  note            String?  @db.Text
+  userName        String?  @db.VarChar(255)
+  /// When the document says it happened. Shown on the card.
+  createdAt       DateTime @default(now())
+  /// When it entered the ledger. Keeps same-day/backdated documents in a
+  /// stable order for the running balance.
+  postedAt        DateTime @default(now())
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch          Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, branchId, productId, postedAt])
+  @@index([batchId])
+  @@map("stock_movements")
+}
+
+// A posted write-off: damaged, expired, lost, or returned to supplier.
+model StockOut {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String        @db.Uuid
+  branchId       String        @db.Uuid
+  userId         String?       @db.Uuid
+  userName       String?       @db.VarChar(255)
+  documentNumber String        @db.VarChar(100)
+  /// Client-generated idempotency key; a retry returns the same document.
+  requestId      String?       @db.Uuid
+  outDate        DateTime
+  reason         String        @db.VarChar(30)
+  notes          String?       @db.Text
+  supplierId     String?       @db.Uuid
+  supplierName   String?       @db.VarChar(255)
+  /// Nilai kredit/nilai barang keluar, dihitung dari qty × HPP batch.
+  totalCost      Decimal       @default(0) @db.Decimal(12, 2)
+  /// posted | void
+  status         String        @default("posted") @db.VarChar(20)
+  voidedAt       DateTime?
+  voidedBy       String?       @db.VarChar(255)
+  voidReason     String?       @db.Text
+  createdAt      DateTime      @default(now())
+  tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  supplier       Supplier?     @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  items          StockOutItem[]
+  supplierCredit SupplierCredit?
+
+  @@unique([tenantId, documentNumber])
+  @@unique([tenantId, requestId])
+  @@index([tenantId, branchId, outDate(sort: Desc)])
+  @@map("stock_outs")
+}
+
+model StockOutItem {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  stockOutId  String    @db.Uuid
+  productId   String    @db.Uuid
+  productName String    @db.VarChar(255)
+  sku         String    @db.VarChar(100)
+  batchId     String    @db.Uuid
+  batchNumber String?   @db.VarChar(100)
+  expiryDate  DateTime?
+  qty         Int
+  unitCost    Decimal   @default(0) @db.Decimal(12, 2)
+  note        String?   @db.Text
+  createdAt   DateTime  @default(now())
+  stockOut    StockOut  @relation(fields: [stockOutId], references: [id], onDelete: Cascade)
+
+  @@index([stockOutId])
+  @@map("stock_out_items")
+}
+
+// Credit note created by a supplier return. This is the AP-facing document:
+// it carries the supplier and the value to be credited.
+model SupplierCredit {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String    @db.Uuid
+  branchId       String    @db.Uuid
+  supplierId     String    @db.Uuid
+  supplierName   String    @db.VarChar(255)
+  stockOutId     String    @unique @db.Uuid
+  documentNumber String    @db.VarChar(100)
+  creditDate     DateTime
+  totalCost      Decimal   @default(0) @db.Decimal(12, 2)
+  /// posted | void
+  status         String    @default("posted") @db.VarChar(20)
+  voidedAt       DateTime?
+  voidedBy       String?   @db.VarChar(255)
+  voidReason     String?   @db.Text
+  notes          String?   @db.Text
+  createdAt      DateTime  @default(now())
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  supplier       Supplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  stockOut       StockOut  @relation(fields: [stockOutId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, documentNumber])
+  @@index([tenantId, branchId, creditDate(sort: Desc)])
+  @@index([supplierId])
+  @@map("supplier_credits")
+}
+
+// A posted transfer of batch stock to another branch.
+model StockTransfer {
+  id             String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String              @db.Uuid
+  branchId       String              @db.Uuid
+  toBranchId     String              @db.Uuid
+  userId         String?             @db.Uuid
+  userName       String?             @db.VarChar(255)
+  documentNumber String              @db.VarChar(100)
+  requestId      String?             @db.Uuid
+  transferDate   DateTime
+  notes          String?             @db.Text
+  /// posted | void
+  status         String              @default("posted") @db.VarChar(20)
+  voidedAt       DateTime?
+  voidedBy       String?             @db.VarChar(255)
+  voidReason     String?             @db.Text
+  createdAt      DateTime            @default(now())
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch              @relation("TransferSource", fields: [branchId], references: [id], onDelete: Restrict)
+  toBranch       Branch              @relation("TransferDestination", fields: [toBranchId], references: [id], onDelete: Restrict)
+  user           User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items          StockTransferItem[]
+
+  @@unique([tenantId, documentNumber])
+  @@unique([tenantId, requestId])
+  @@index([tenantId, branchId, transferDate(sort: Desc)])
+  @@index([tenantId, toBranchId, transferDate(sort: Desc)])
+  @@map("stock_transfers")
+}
+
+model StockTransferItem {
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transferId         String        @db.Uuid
+  productId          String        @db.Uuid
+  productName        String        @db.VarChar(255)
+  sku                String        @db.VarChar(100)
+  sourceBatchId      String        @db.Uuid
+  destinationBatchId String        @db.Uuid
+  batchNumber        String?       @db.VarChar(100)
+  expiryDate         DateTime?
+  qty                Int
+  unitCost           Decimal       @default(0) @db.Decimal(12, 2)
+  createdAt          DateTime      @default(now())
+  transfer           StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+
+  @@index([transferId])
+  @@map("stock_transfer_items")
+}
+
+// Opening stock for onboarding, without a purchase receipt.
+model OpeningStock {
+  id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String             @db.Uuid
+  branchId       String             @db.Uuid
+  userId         String?            @db.Uuid
+  userName       String?            @db.VarChar(255)
+  documentNumber String             @db.VarChar(100)
+  requestId      String?            @db.Uuid
+  stockDate      DateTime
+  notes          String?            @db.Text
+  /// posted | void
+  status         String             @default("posted") @db.VarChar(20)
+  voidedAt       DateTime?
+  voidedBy       String?            @db.VarChar(255)
+  voidReason     String?            @db.Text
+  createdAt      DateTime           @default(now())
+  tenant         Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  user           User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items          OpeningStockItem[]
+
+  @@unique([tenantId, documentNumber])
+  @@unique([tenantId, requestId])
+  @@index([tenantId, branchId, stockDate(sort: Desc)])
+  @@map("opening_stocks")
+}
+
+model OpeningStockItem {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  openingStockId String        @db.Uuid
+  productId      String        @db.Uuid
+  productName    String        @db.VarChar(255)
+  sku            String        @db.VarChar(100)
+  batchId        String        @db.Uuid
+  batchNumber    String?       @db.VarChar(100)
+  expiryDate     DateTime?
+  qty            Int
+  unitCost       Decimal       @default(0) @db.Decimal(12, 2)
+  note           String?       @db.Text
+  createdAt      DateTime      @default(now())
+  openingStock   OpeningStock  @relation(fields: [openingStockId], references: [id], onDelete: Cascade)
+
+  @@index([openingStockId])
+  @@map("opening_stock_items")
 }
 
 // -----------------------------------------------------------------------------
@@ -376,10 +756,26 @@ model Transaction {
   branchId        String            @db.Uuid
   /// Device (till) that created the sale. Null for rows synced before this column existed.
   deviceId        String?           @db.Uuid
-  receiptNumber   String            @db.VarChar(100)
-  totalAmount     Decimal           @db.Decimal(12, 2)
-  paymentMethod   String            @db.VarChar(50)
-  cashierPinUsed  String?           @db.VarChar(10)
+  receiptNumber          String            @db.VarChar(100)
+  totalAmount            Decimal           @db.Decimal(12, 2)
+  discountAmount         Decimal           @default(0) @db.Decimal(12, 2)
+  manualDiscountAmount   Decimal           @default(0) @db.Decimal(12, 2)
+  discountApprovedBy     String?           @db.Uuid
+  roundingAmount         Decimal           @default(0) @db.Decimal(12, 2)
+  paymentMethod          String            @db.VarChar(50)
+  paymentReference       String?           @db.VarChar(100)
+  cashierId              String?           @db.Uuid
+  customerId             String?           @db.Uuid
+  hasPriceAnomaly        Boolean           @default(false)
+  priceAnomalyResolvedAt DateTime?
+  priceAnomalyResolvedBy String?           @db.VarChar(255)
+  priceAnomalyNote       String?           @db.Text
+  /// posted | void
+  status                 String            @default("posted") @db.VarChar(20)
+  voidedAt               DateTime?
+  voidedBy               String?           @db.VarChar(255)
+  voidReason             String?           @db.Text
+  cashierPinUsed         String?           @db.VarChar(10)
   transactionDate DateTime          @default(now())
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
@@ -388,6 +784,7 @@ model Transaction {
   items           TransactionItem[]
 
   @@index([tenantId, branchId, deviceId, createdAt])
+  @@index([tenantId, cashierId])
   @@map("transactions")
 }
 
@@ -449,6 +846,23 @@ model SyncFailure {
   @@map("sync_failures")
 }
 
+// Cash drawer entries (opening float, cash in/out) for the open shift of a till.
+model CashDrawerEntry {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @db.Uuid
+  branchId  String   @db.Uuid
+  deviceId  String   @db.Uuid
+  userId    String?  @db.Uuid
+  userName  String?  @db.VarChar(255)
+  /// opening | in | out
+  type      String   @db.VarChar(20)
+  amount    Decimal  @db.Decimal(12, 2)
+  note      String?  @db.Text
+  createdAt DateTime @default(now())
+  @@index([tenantId, branchId, deviceId, createdAt])
+  @@map("cash_drawer_entries")
+}
+
 model ShiftReport {
   id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId         String   @db.Uuid
@@ -457,8 +871,14 @@ model ShiftReport {
   expectedCash     Decimal  @db.Decimal(12, 2)
   physicalCash     Decimal  @db.Decimal(12, 2)
   variance         Decimal  @db.Decimal(12, 2)
+  openingCash      Decimal  @default(0) @db.Decimal(12, 2)
+  cashIn           Decimal  @default(0) @db.Decimal(12, 2)
+  cashOut          Decimal  @default(0) @db.Decimal(12, 2)
   status           String   @db.VarChar(20) // 'ok' or 'review'
   note             String?  @db.Text
+  resolvedAt       DateTime?
+  resolvedBy       String?  @db.VarChar(255)
+  resolutionNote   String?  @db.Text
   closedByDeviceId String   @db.Uuid
   transactionCount Int      @default(0)
   totalRevenue     Decimal  @db.Decimal(12, 2)

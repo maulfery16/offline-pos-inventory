@@ -4,10 +4,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
 import { requireRole } from '@/core/auth/requireRole';
-type RouteContext = { params: { id: string } };
+import { logError } from '@/core/observability/logger';
+type RouteContext = { params: Promise<{ id: string }> };
 
 // PATCH /api/brands/[id]
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
     const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
@@ -15,8 +17,6 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
-
-    const { id } = params;
 
     const existing = await prisma.brand.findFirst({
       where: { id, tenantId, deletedAt: null },
@@ -74,13 +74,14 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         { status: 409 },
       );
     }
-    console.error('[PATCH /api/brands/[id]]', error);
+    logError('[PATCH /api/brands/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
 // DELETE /api/brands/[id]
 export async function DELETE(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params;
   try {
     const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
@@ -88,8 +89,6 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
-
-    const { id } = params;
 
     const existing = await prisma.brand.findFirst({
       where: { id, tenantId, deletedAt: null },
@@ -115,7 +114,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('[DELETE /api/brands/[id]]', error);
+    logError('[DELETE /api/brands/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

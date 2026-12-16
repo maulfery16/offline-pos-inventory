@@ -31,6 +31,7 @@ const h = vi.hoisted(() => {
   };
 
   const prisma: any = {
+    customerGroup: { count: async ({ where }: any) => where?.id?.in?.length ?? 1 },
     product: {
       findUnique: async ({ where, include }: any) => {
         const p = state.products.find((r) => matches(r, where));
@@ -120,9 +121,18 @@ const h = vi.hoisted(() => {
     device: {
       findFirst: async () => ({ id: 'device-1' }),
     },
-    category: { upsert: async ({ create }: any) => ({ id: 'cat-1', ...create }) },
-    brand: { upsert: async ({ create }: any) => ({ id: 'brand-1', ...create }) },
-    unit: { upsert: async ({ create }: any) => ({ id: `unit-${create.code}` }) },
+    category: {
+      count: async () => 1,
+      upsert: async ({ create }: any) => ({ id: 'cat-1', ...create }),
+    },
+    brand: {
+      count: async () => 1,
+      upsert: async ({ create }: any) => ({ id: 'brand-1', ...create }),
+    },
+    unit: {
+      count: async ({ where }: any) => where?.id?.in?.length ?? 1,
+      upsert: async ({ create }: any) => ({ id: `unit-${create.code}` }),
+    },
     $transaction: async (fn: any) => {
       const snapshot = JSON.stringify({
         products: state.products,
@@ -220,7 +230,7 @@ describe('GET /api/products/[id]', () => {
 
     const res = await getProduct(
       jsonRequest(`http://localhost/api/products/${PRODUCT_ID}`, 'GET'),
-      { params: { id: PRODUCT_ID } },
+      { params: Promise.resolve({ id: PRODUCT_ID }) },
     );
 
     expect(res.status).toBe(404);
@@ -251,7 +261,7 @@ describe('GET /api/products/[id]', () => {
 
     const res = await getProduct(
       jsonRequest(`http://localhost/api/products/${PRODUCT_ID}`, 'GET'),
-      { params: { id: PRODUCT_ID } },
+      { params: Promise.resolve({ id: PRODUCT_ID }) },
     );
 
     expect(res.status).toBe(200);
@@ -343,7 +353,7 @@ describe('PATCH /api/products/[id]', () => {
         priceScheme: 'BY_UNIT',
         priceTiers: [{ unitId: UNIT_B, price: 9000 }],
       }),
-      { params: { id: PRODUCT_ID } },
+      { params: Promise.resolve({ id: PRODUCT_ID }) },
     );
 
     expect(res.status).toBe(200);
@@ -370,7 +380,7 @@ describe('POST /api/products/[id]/reactivate', () => {
 
     const res = await reactivateProduct(
       jsonRequest(`http://localhost/api/products/${PRODUCT_ID}/reactivate`, 'POST'),
-      { params: { id: PRODUCT_ID } },
+      { params: Promise.resolve({ id: PRODUCT_ID }) },
     );
 
     expect(res.status).toBe(200);
@@ -391,7 +401,7 @@ describe('POST /api/products/[id]/reactivate', () => {
 
     const res = await reactivateProduct(
       jsonRequest(`http://localhost/api/products/${PRODUCT_ID}/reactivate`, 'POST'),
-      { params: { id: PRODUCT_ID } },
+      { params: Promise.resolve({ id: PRODUCT_ID }) },
     );
 
     expect(res.status).toBe(409);

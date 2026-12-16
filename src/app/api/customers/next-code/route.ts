@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getNextCodePreview } from '@/features/customers/handlers';
 
 import { requireActiveDevice } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // GET /api/customers/next-code
 export async function GET(request: NextRequest) {
   try {
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
     const code = await getNextCodePreview(tenantId);
     return NextResponse.json({ code });
   } catch (error) {
-    console.error('[GET /api/customers/next-code]', error);
+    logError('[GET /api/customers/next-code]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

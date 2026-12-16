@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
+import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
-import { apiFetch, decodeSessionToken, getSessionToken, getTenantInfo } from '@/core/auth/client';
+import { apiFetch, getSessionInfo, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 
 type Period = 'today' | 'week' | 'month';
@@ -28,6 +28,26 @@ interface ReportData {
   transactionCount: number;
   paymentBreakdown: { tunai: number; qris: number; kartu: number };
   items: ReportItem[];
+  daily?: Array<{ date: string; revenue: number; grossProfit: number; transactionCount: number }>;
+  branchBreakdown?: Array<{
+    branchId: string;
+    branchName: string;
+    transactionCount: number;
+    totalRevenue: number;
+    grossProfit: number;
+  }>;
+  cashierBreakdown?: Array<{
+    cashierId: string | null;
+    cashierName: string;
+    transactionCount: number;
+    totalRevenue: number;
+  }>;
+  customerBreakdown?: Array<{
+    customerId: string | null;
+    customerName: string;
+    transactionCount: number;
+    totalRevenue: number;
+  }>;
 }
 
 interface ShiftReport {
@@ -38,6 +58,12 @@ interface ShiftReport {
   variance: number;
   status: 'ok' | 'review';
   note: string | null;
+  openingCash?: number;
+  cashIn?: number;
+  cashOut?: number;
+  resolvedAt?: string | null;
+  resolvedBy?: string | null;
+  resolutionNote?: string | null;
   transactionCount: number;
   totalRevenue: number;
 }
@@ -52,13 +78,18 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-function getPeriodRange(period: Period): { from: Date; to: Date } {
-  const now = new Date();
-  const from = new Date(now);
-  if (period === 'today') from.setHours(0, 0, 0, 0);
-  else if (period === 'week') from.setDate(now.getDate() - 6);
-  else from.setDate(now.getDate() - 29);
-  return { from, to: now };
+function wibDate(ms: number): string {
+  return new Date(ms + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function getPeriodRange(period: Period): { from: string; to: string } {
+  const today = wibDate(Date.now());
+  const startOfTodayWib = new Date(`${today}T00:00:00+07:00`).getTime();
+  const days = period === 'today' ? 0 : period === 'week' ? 6 : 29;
+  return {
+    from: wibDate(startOfTodayWib - days * 86_400_000),
+    to: today,
+  };
 }
 
 function periodLabel(period: Period) {
@@ -68,8 +99,11 @@ function periodLabel(period: Period) {
 }
 
 export default function LaporanPage() {
-  const sessionPayload = decodeSessionToken<{ userName?: string }>(getSessionToken() ?? '');
+  const sessionInfo = getSessionInfo();
   const [period, setPeriod] = useState<Period>('week');
+  const [branchScope, setBranchScope] = useState<'current' | 'all'>('current');
+  const [resolveNote, setResolveNote] = useState('');
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [shiftCash, setShiftCash] = useState<number | ''>('');
   const [shiftNote, setShiftNote] = useState('');
   const [showShiftDialog, setShowShiftDialog] = useState(false);
@@ -81,6 +115,12 @@ export default function LaporanPage() {
   const [isErrorReport, setIsErrorReport] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [shiftHistory, setShiftHistory] = useState<ShiftReport[]>([]);
+  const [openShift, setOpenShift] = useState<{
+    expectedCash: number;
+    totalRevenue: number;
+    transactionCount: number;
+    paymentBreakdown: { tunai: number; qris: number; kartu: number; other: number };
+  } | null>(null);
   const [isLoadingShifts, setIsLoadingShifts] = useState(false);
   const [expandedShiftId, setExpandedShiftId] = useState<string | null>(null);
 
@@ -105,12 +145,23 @@ export default function LaporanPage() {
       .finally(() => setIsLoadingShifts(false));
   };
 
+  const fetchOpenShift = () => {
+    if (!isOnline) return;
+    apiFetch('/api/reports/shift/open')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) setOpenShift(data);
+      })
+      .catch(() => {});
+  };
+
   const fetchReport = () => {
     if (!isOnline) return;
     const { from, to } = getPeriodRange(period);
     setIsLoadingReport(true);
     setIsErrorReport(false);
-    apiFetch(`/api/reports/profit?from=${from.toISOString()}&to=${to.toISOString()}`)
+    const scopeQuery = sessionInfo?.role === 'owner' && branchScope === 'all' ? '&branchId=all' : '';
+    apiFetch(`/api/reports/profit?from=${from}&to=${to}${scopeQuery}`)
       .then((res) => {
         if (!res.ok) throw new Error('Non-OK response');
         return res.json();
@@ -123,10 +174,13 @@ export default function LaporanPage() {
   useEffect(() => {
     fetchReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [period, isOnline]);
+  }, [period, isOnline, branchScope]);
 
   useEffect(() => {
-    if (isOnline) fetchShiftHistory();
+    if (isOnline) {
+      fetchShiftHistory();
+      fetchOpenShift();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOnline]);
 
@@ -139,14 +193,15 @@ export default function LaporanPage() {
   const products = reportData?.items ?? [];
   const basket = trxCount > 0 ? totalRevenue / trxCount : 0;
 
-  // Shift reconciliation — real payment breakdown from API
-  const expectedCash = reportData?.paymentBreakdown.tunai ?? 0;
-  const qrisAmount   = reportData?.paymentBreakdown.qris  ?? 0;
-  const cardAmount   = reportData?.paymentBreakdown.kartu ?? 0;
+  // Shift reconciliation — same open-shift source as the server close handler
+  const expectedCash = openShift?.expectedCash ?? 0;
+  const qrisAmount   = openShift?.paymentBreakdown.qris ?? 0;
+  const cardAmount   = openShift?.paymentBreakdown.kartu ?? 0;
+  const shiftTrxCount = openShift?.transactionCount ?? 0;
   const cashValue    = typeof shiftCash === 'number' ? shiftCash : 0;
   const variance     = cashValue - expectedCash;
 
-  const handleShiftClose = async (type: 'ok' | 'review') => {
+  const handleShiftClose = async () => {
     if (!isOnline) {
       toast.error('Tutup kasir membutuhkan koneksi internet.');
       return;
@@ -157,19 +212,69 @@ export default function LaporanPage() {
       const res = await apiFetch('/api/reports/shift/close', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cashAmount, note: shiftNote, status: type }),
+        body: JSON.stringify({ cashAmount, note: shiftNote }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error((err as { error?: string }).error || 'Gagal menutup kasir');
       }
-      setShiftResult(type);
+      const result = (await res.json()) as { status: 'ok' | 'review' };
+      setShiftResult(result.status);
       setShowShiftDialog(true);
-      fetchShiftHistory(); // refresh history after close
+      fetchShiftHistory();
+      fetchOpenShift();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Terjadi kesalahan saat menutup kasir.');
     } finally {
       setIsClosingShift(false);
+    }
+  };
+
+  const exportCsv = () => {
+    if (!reportData) return;
+    const lines = [
+      ['Tanggal', getPeriodRange(period).from + ' s/d ' + getPeriodRange(period).to].join(','),
+      ['Total Penjualan', reportData.totalRevenue].join(','),
+      ['HPP', reportData.totalCOGS].join(','),
+      ['Laba Kotor', reportData.grossProfit].join(','),
+      ['Margin %', reportData.grossMarginPct].join(','),
+      ['Jumlah Transaksi', reportData.transactionCount].join(','),
+      '',
+      'SKU,Nama Produk,Qty,Penjualan,HPP,Laba Kotor',
+      ...reportData.items.map((item) =>
+        [item.sku, `"${item.productName.replace(/"/g, '""')}"`, item.quantity, item.revenue, item.cogs, item.grossProfit].join(','),
+      ),
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `laporan-laba-${getPeriodRange(period).from}-${getPeriodRange(period).to}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleResolveShift = async (id: string) => {
+    if (!isOnline) {
+      toast.error('Verifikasi shift membutuhkan koneksi internet.');
+      return;
+    }
+    setResolvingId(id);
+    try {
+      const res = await apiFetch(`/api/reports/shift/${id}/resolve`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note: resolveNote }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Gagal menyelesaikan selisih shift');
+      toast.success('Selisih shift ditandai selesai ditinjau.');
+      setResolveNote('');
+      fetchShiftHistory();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyelesaikan selisih shift');
+    } finally {
+      setResolvingId(null);
     }
   };
 
@@ -182,6 +287,40 @@ export default function LaporanPage() {
           <span>Data tidak tersedia offline. Sambungkan ke internet untuk memuat laporan terbaru.</span>
         </div>
       )}
+
+      {/* Period actions: owner branch scope, CSV export, print */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {sessionInfo?.role === 'owner' && (
+            <div className="flex gap-1 p-1 bg-[#f7f8fa] rounded-[10px]">
+              <button
+                type="button"
+                onClick={() => setBranchScope('current')}
+                aria-pressed={branchScope === 'current'}
+                className={cn('min-h-[34px] px-3 text-xs font-medium rounded-[6px] cursor-pointer', branchScope === 'current' ? 'bg-white text-[#182230] font-semibold shadow-sm' : 'text-[#5a6675]')}
+              >
+                Cabang ini
+              </button>
+              <button
+                type="button"
+                onClick={() => setBranchScope('all')}
+                aria-pressed={branchScope === 'all'}
+                className={cn('min-h-[34px] px-3 text-xs font-medium rounded-[6px] cursor-pointer', branchScope === 'all' ? 'bg-white text-[#182230] font-semibold shadow-sm' : 'text-[#5a6675]')}
+              >
+                Semua cabang
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={exportCsv} disabled={!reportData} className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer">
+            <Download className="w-3.5 h-3.5" /> Ekspor CSV
+          </button>
+          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] cursor-pointer">
+            Cetak
+          </button>
+        </div>
+      </div>
 
       {/* Error state */}
       {isOnline && isErrorReport && !isLoadingReport && (
@@ -284,18 +423,37 @@ export default function LaporanPage() {
               <div className="w-full h-[120px] bg-[#f7f8fa] rounded-[10px] animate-pulse" />
             )}
 
-            {/* Chart placeholder when loaded */}
-            {!isLoadingReport && (
-              <div className="flex flex-col items-center justify-center gap-2 w-full h-[120px] rounded-[10px] bg-[#f7f8fa]">
-                <Info className="w-4 h-4 text-[#5a6675]" />
-                <p className="text-[13px] text-[#5a6675] m-0">Grafik tren per periode tersedia dalam pengembangan</p>
-                {reportData && (
+            {/* Trend bars */}
+            {!isLoadingReport && (() => {
+              const daily = reportData?.daily ?? [];
+              if (daily.length === 0) {
+                return (
+                  <div className="flex flex-col items-center justify-center gap-2 w-full h-[140px] rounded-[10px] bg-[#f7f8fa]">
+                    <Info className="w-4 h-4 text-[#5a6675]" />
+                    <p className="text-[13px] text-[#5a6675] m-0">Belum ada transaksi pada periode ini.</p>
+                  </div>
+                );
+              }
+              const maxValue = Math.max(1, ...daily.map((d) => Math.max(d.revenue, d.grossProfit)));
+              return (
+                <div className="grid gap-2">
+                  <div className="flex items-end gap-1.5 h-[150px] w-full overflow-x-auto pb-1">
+                    {daily.map((day) => (
+                      <div key={day.date} className="flex-1 min-w-[14px] flex flex-col justify-end items-center gap-1 group" title={`${day.date}: penjualan ${formatIDR(day.revenue)}, laba ${formatIDR(day.grossProfit)}, ${day.transactionCount} trx`}>
+                        <div className="flex items-end gap-[2px] w-full h-[120px]">
+                          <span className="flex-1 rounded-t bg-[#12507f]/70" style={{ height: `${Math.max(2, (Math.max(0, day.revenue) / maxValue) * 100)}%` }} />
+                          <span className="flex-1 rounded-t bg-[#0f6d5f]/80" style={{ height: `${Math.max(2, (Math.max(0, day.grossProfit) / maxValue) * 100)}%` }} />
+                        </div>
+                        <span className="text-[9px] text-[#8a94a3] whitespace-nowrap">{day.date.slice(5)}</span>
+                      </div>
+                    ))}
+                  </div>
                   <p className="text-xs text-[#5a6675] m-0">
                     Total {formatIDR(totalRevenue)} penjualan · {formatIDR(grossProfit)} laba kotor · {periodLabel(period)}
                   </p>
-                )}
-              </div>
-            )}
+                </div>
+              );
+            })()}
           </div>
         </section>
 
@@ -344,9 +502,29 @@ export default function LaporanPage() {
                 )}
               </div>
             )}
-            <div className="flex gap-2 p-3 mt-4 rounded-[10px] bg-[#e8eef7] text-[#12507f] text-xs">
-              <Info className="w-4 h-4 flex-none" />
-              <span>Breakdown per cabang tersedia dalam pengembangan selanjutnya.</span>
+            {(reportData?.cashierBreakdown?.length ?? 0) > 0 && (
+              <div className="mt-4 grid gap-2">
+                <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[#5a6675]">Penjualan per kasir</p>
+                {reportData!.cashierBreakdown!.slice(0, 5).map((row) => (
+                  <div key={row.cashierId ?? 'unknown'} className="flex items-baseline justify-between gap-3 text-[13px]">
+                    <span className="text-[#5a6675]">{row.cashierName} · {row.transactionCount} trx</span>
+                    <strong className="tabular-nums">{formatIDR(row.totalRevenue)}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="mt-4 grid gap-2">
+              <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[#5a6675]">Penjualan per cabang</p>
+              {(reportData?.branchBreakdown?.length ?? 0) === 0 ? (
+                <p className="m-0 text-xs text-[#5a6675]">Belum ada data cabang untuk periode ini.</p>
+              ) : (
+                reportData!.branchBreakdown!.slice(0, 8).map((row) => (
+                  <div key={row.branchId} className="flex items-baseline justify-between gap-3 text-[13px]">
+                    <span className="text-[#5a6675]">{row.branchName} · {row.transactionCount} trx</span>
+                    <strong className="tabular-nums">{formatIDR(row.totalRevenue)}</strong>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </section>
@@ -421,7 +599,7 @@ export default function LaporanPage() {
             <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">Shift terbuka</span>
           </div>
           <div className="p-4 lg:p-5">
-            <p className="text-[13px] text-[#5a6675]">{sessionPayload?.userName ?? 'Kasir'} · {getTenantInfo()?.branchName ?? 'Cabang'} · {trxCount} transaksi</p>
+            <p className="text-[13px] text-[#5a6675]">{sessionInfo?.userName ?? 'Kasir'} · {getTenantInfo()?.branchName ?? 'Cabang'} · {shiftTrxCount} transaksi shift terbuka</p>
             <ul className="mt-3 grid gap-2 list-none m-0 p-0 text-[13px]">
               <li className="flex items-baseline justify-between text-[#5a6675]">
                 <span>Kas seharusnya (tunai)</span>
@@ -486,19 +664,11 @@ export default function LaporanPage() {
             <div className="mt-4 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => handleShiftClose('ok')}
-                disabled={isClosingShift}
+                onClick={handleShiftClose}
+                disabled={isClosingShift || shiftCash === ''}
                 className="min-h-[42px] px-4 text-[13px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {isClosingShift ? 'Menutup…' : 'Tutup & tandai selesai'}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleShiftClose('review')}
-                disabled={isClosingShift}
-                className="min-h-[42px] px-4 text-[13px] font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                Tandai perlu ditinjau
+                {isClosingShift ? 'Menutup…' : 'Tutup shift'}
               </button>
             </div>
           </div>
@@ -607,7 +777,7 @@ export default function LaporanPage() {
                       {shift.note && (
                         <p className="mt-1 text-xs text-[#5a6675] italic">{shift.note}</p>
                       )}
-                      <div className="flex items-center gap-1.5 mt-1">
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
                         <span className={cn(
                           'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium',
                           isOk ? 'bg-[#e3f4e9] text-[#136b3f]' : 'bg-[#fdf0da] text-[#8a5300]'
@@ -615,7 +785,34 @@ export default function LaporanPage() {
                           {isOk ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
                           {isOk ? 'Ditandai selesai' : 'Perlu ditinjau'}
                         </span>
+                        {shift.resolvedAt && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[#e3f4e9] text-[#136b3f]">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Ditinjau {shift.resolvedBy ?? 'manajer'} · {formatDate(shift.resolvedAt)}
+                          </span>
+                        )}
                       </div>
+                      {shift.resolutionNote && (
+                        <p className="m-0 text-xs text-[#5a6675]">Catatan tinjauan: {shift.resolutionNote}</p>
+                      )}
+                      {!isOk && !shift.resolvedAt && (
+                        <div className="mt-2 grid gap-2 rounded-[8px] border border-[#e2e6ec] bg-white p-3">
+                          <textarea
+                            value={resolveNote}
+                            onChange={(e) => setResolveNote(e.target.value)}
+                            placeholder="Catatan verifikasi selisih oleh manajer"
+                            className="min-h-[60px] px-3 py-2 text-[13px] border border-[#cbd2dc] rounded-[8px] resize-y focus:outline-none focus:border-[#0f6d5f]"
+                          />
+                          <button
+                            type="button"
+                            disabled={resolvingId === shift.id}
+                            onClick={() => void handleResolveShift(shift.id)}
+                            className="justify-self-start min-h-[36px] px-3 text-xs font-semibold text-white bg-[#0f6d5f] rounded-[8px] hover:opacity-90 disabled:opacity-55 cursor-pointer"
+                          >
+                            {resolvingId === shift.id ? 'Menyimpan…' : 'Tandai selesai ditinjau'}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </li>

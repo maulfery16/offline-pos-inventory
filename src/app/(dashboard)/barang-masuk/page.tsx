@@ -1,26 +1,38 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
   ScanBarcode, Info, CircleAlert, TriangleAlert, CircleCheck,
-  Trash2, ChevronDown, ChevronUp, ReceiptText,
+  Trash2, ChevronDown, ChevronUp, ReceiptText, History,
   AlertTriangle, Clock,
 } from 'lucide-react';
 import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SearchableSelect } from '@/shared/components/ui/select';
 import { NumericFormat } from 'react-number-format';
 import { useDatabase } from '@/core/db/hooks';
-import { apiFetch } from '@/core/auth/client';
+import { apiFetch, decodeSessionRole, getSessionInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
 import { useSyncContext } from '@/core/sync/SyncContext';
 import { inboundHeaderSchema, inboundLineSchema } from '@/features/inventory/schemas';
+import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving';
 import { FieldError } from '@/shared/components/forms/FieldError';
 import { fieldBorder } from '@/shared/components/forms/fieldBorder';
+import { QuickAddOption } from '@/features/produk/QuickAddOption';
+
+/** Sentinel so the "no supplier selected" option can live in the Radix Select. */
+const NONE = '__none__';
+
+interface SupplierOption {
+  id: string;
+  code: string;
+  name: string;
+}
 
 // ─── Combined schema ───────────────────────────────────────────────────────────
 const inboundFormSchema = inboundHeaderSchema.extend({
@@ -28,11 +40,32 @@ const inboundFormSchema = inboundHeaderSchema.extend({
 });
 type InboundFormValues = z.infer<typeof inboundFormSchema>;
 
+const blankReceipt = (): InboundFormValues => ({
+  supplierId: '',
+  invoice: '',
+  date: new Date().toISOString().split('T')[0],
+  warehouse: '',
+  discount: 0,
+  freight: 0,
+  lines: [],
+});
+
 // ─── Display-only metadata not tracked by zod ─────────────────────────────────
+interface ReceivingUnit {
+  unitId: string;
+  code: string;
+  /** Base units per this unit (1 for the base unit). */
+  factor: number;
+  /** HPP per this unit from the product master. */
+  unitCost: number;
+}
+
 interface LineMeta {
+  productId: string;
   sku: string;
   name: string;
-  unit: string;
+  baseUnitCode: string;
+  units: ReceivingUnit[];
   perishable: boolean;
 }
 
@@ -69,6 +102,10 @@ export default function BarangMasukPage() {
   const db = useDatabase();
   const { triggerSync } = useSyncContext();
   const [isSaving, setIsSaving] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+  const currentBranchId =
+    getSessionInfo()?.branchId ?? '';
+  const requestIdRef = useRef(crypto.randomUUID());
   const [isOnline, setIsOnline] = useState(true);
   const [showMobileSummary, setShowMobileSummary] = useState(false);
 
@@ -82,19 +119,18 @@ export default function BarangMasukPage() {
   }, []);
 
   // ─── RHF ────────────────────────────────────────────────────────────────────
-  const { register, handleSubmit, control, setError, watch, formState: { errors } } =
+  const { register, handleSubmit, control, setError, setValue, reset, watch, formState: { errors } } =
     useForm<InboundFormValues>({
       resolver: zodResolver(inboundFormSchema),
-      defaultValues: {
-        supplier: '',
-        invoice: '',
-        date: new Date().toISOString().split('T')[0],
-        warehouse: '',
-        lines: [],
-      },
+      defaultValues: blankReceipt(),
     });
 
   const { fields, append, remove } = useFieldArray({ control, name: 'lines' });
+
+  useEffect(() => {
+    setIsOwner(decodeSessionRole() === 'owner');
+    if (currentBranchId) setValue('warehouse', currentBranchId);
+  }, [currentBranchId, setValue]);
 
   const [linesMeta, setLinesMeta] = useState<LineMeta[]>([]);
 
@@ -103,6 +139,8 @@ export default function BarangMasukPage() {
   const [showSaveDialog, setShowSaveDialog] = useState(false);
 
   const [warehouseOptions, setWarehouseOptions] = useState<{ value: string; label: string }[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
+  const [suppliersLoading, setSuppliersLoading] = useState(true);
 
   useEffect(() => {
     apiFetch('/api/branches')
@@ -115,15 +153,100 @@ export default function BarangMasukPage() {
       });
   }, []);
 
+  const loadSuppliers = useCallback(async () => {
+    setSuppliersLoading(true);
+    try {
+      const res = await apiFetch('/api/suppliers?pageSize=200&sort=name');
+      if (res.ok) {
+        const json = (await res.json()) as { data?: SupplierOption[] };
+        setSuppliers(json.data ?? []);
+      }
+    } catch {
+      // keep the current list when the refresh fails
+    } finally {
+      setSuppliersLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadSuppliers(); }, [loadSuppliers]);
+
   // ─── Derived totals ─────────────────────────────────────────────────────────
   const watchedLines = watch('lines') ?? [];
-  const totalUnits  = watchedLines.reduce((s, l) => s + (Number(l?.qty)  || 0), 0);
-  const totalCost   = watchedLines.reduce((s, l) => s + (Number(l?.qty)  || 0) * (Number(l?.cost) || 0), 0);
-  const totalSales  = watchedLines.reduce((s, l) => s + (Number(l?.qty)  || 0) * (Number(l?.cost) || 0) * (1 + (Number(l?.margin) || 0) / 100), 0);
-  const totalProfit = totalSales - totalCost;
-  const avgMargin   = totalSales > 0 ? ((totalProfit / totalSales) * 100).toFixed(1).replace('.', ',') : '0,0';
+  const headerDiscount = Number(watch('discount')) || 0;
+  const freightCost = Number(watch('freight')) || 0;
+  const receiptCosts = allocateReceiptCosts(
+    watchedLines.map((line, i) => {
+      const meta = linesMeta[i];
+      const unit = meta?.units.find(u => u.unitId === line?.unitId) ?? meta?.units[0];
+      return {
+        qty: Number(line?.qty) || 0,
+        bonusQty: Number(line?.bonusQty) || 0,
+        unitCost: Number(line?.cost) || 0,
+        discount: Number(line?.discount) || 0,
+        factor: unit?.factor ?? 1,
+      };
+    }),
+    headerDiscount,
+    freightCost,
+  );
+  const totalUnits  = receiptCosts.lines.reduce((sum, line) => sum + line.baseQty, 0);
+  const totalCost   = roundMoney(
+    receiptCosts.lines.reduce((sum, line) => sum + line.baseQty * line.baseUnitCost, 0),
+  );
 
   // ─── Scan ────────────────────────────────────────────────────────────────────
+  const fetchReceivingProduct = useCallback(async (productId: string): Promise<LineMeta | null> => {
+    const res = await apiFetch(`/api/products/${productId}`);
+    if (!res.ok) return null;
+
+    const p = (await res.json()) as {
+      id: string;
+      sku: string;
+      name: string;
+      trackExpiry?: boolean;
+      baseUnitId?: string | null;
+      unitId?: string | null;
+      baseCost?: number | string;
+      baseUnit?: { id: string; code: string } | null;
+      unitRef?: { id: string; code: string } | null;
+      unitConversions?: Array<{
+        unitId: string;
+        conversionFactor: number;
+        unitCost: number | string;
+        unit: { id: string; code: string };
+      }>;
+    };
+
+    const baseUnit = p.baseUnit ?? p.unitRef ?? null;
+    const baseUnitId = p.baseUnitId ?? p.unitId ?? baseUnit?.id ?? null;
+    if (!baseUnitId) return null;
+
+    const baseCost = Number(p.baseCost ?? 0);
+    const units: ReceivingUnit[] = [
+      {
+        unitId: baseUnitId,
+        code: baseUnit?.code ?? 'SATUAN',
+        factor: 1,
+        unitCost: baseCost,
+      },
+      ...(p.unitConversions ?? []).map(c => ({
+        unitId: c.unitId,
+        code: c.unit.code,
+        factor: c.conversionFactor,
+        unitCost: Number(c.unitCost ?? 0),
+      })),
+    ];
+
+    return {
+      productId: p.id,
+      sku: p.sku,
+      name: p.name,
+      baseUnitCode: baseUnit?.code ?? 'SATUAN',
+      units,
+      perishable: Boolean(p.trackExpiry),
+    };
+  }, []);
+
   const handleScan = useCallback(async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -131,59 +254,75 @@ export default function BarangMasukPage() {
     if (!sku) return;
 
     // Helper: add line from a product record
-    const addLine = (name: string, unit: string, defaultPrice = 0) => {
-      const idx = linesMeta.findIndex(m => m.sku === sku);
+    const addLine = (product: LineMeta) => {
+      const idx = linesMeta.findIndex(m => m.sku === product.sku);
       if (idx !== -1) {
-        toast.info(`SKU ${sku} sudah ada di baris ${idx + 1}. Ubah qty langsung di baris.`);
+        toast.info(`SKU ${product.sku} sudah ada di baris ${idx + 1}. Ubah qty langsung di baris.`);
         setScanInput('');
         return;
       }
-      append({ qty: 1, cost: defaultPrice, margin: 20, batch: `B${new Date().getFullYear()}-${String(rowSeq).padStart(3, '0')}`, expiry: '' });
-      setLinesMeta(prev => [...prev, { sku, name, unit: unit || 'pcs', perishable: true }]);
+      const baseUnit = product.units[0];
+      append({
+        unitId: baseUnit.unitId,
+        qty: 1,
+        bonusQty: 0,
+        cost: baseUnit.unitCost,
+        discount: 0,
+        batch: `B${new Date().getFullYear()}-${String(rowSeq).padStart(3, '0')}`,
+        expiry: '',
+      });
+      setLinesMeta(prev => [...prev, product]);
       setRowSeq(prev => prev + 1);
       setScanInput('');
     };
 
-    // 1. Try WatermelonDB (local, fast) first
+    // 1. Find the product locally first (fast, covers offline scanning)
+    let productId: string | null = null;
     if (db) {
       try {
         const Q = await import('@nozbe/watermelondb').then(m => m.Q);
         const products = await db.collections.get('products').query(Q.where('sku', sku)).fetch();
         if (products.length > 0) {
-          const p = products[0] as any;
-          addLine(p.name as string, p.unit as string, Number(p.defaultPrice) || 0);
-          return;
+          productId = (products[0] as any).id as string;
         }
       } catch (error){
-        console.log('Error while fetching products from WatermelonDB: ', error)
+        console.error('Error while fetching products from WatermelonDB:', error)
       }
     }
 
     // 2. Fallback: query backend API (covers cases where WatermelonDB not yet synced)
-    try {
-      const res = await apiFetch(`/api/products?search=${encodeURIComponent(sku)}`);
-      if (res.ok) {
-        const json = await res.json() as { data: Array<{ id: string; sku: string; name: string; unit?: string; defaultPrice?: number }> };
-        const match = (json.data ?? []).find(p => p.sku === sku);
-        if (match) {
-          addLine(match.name, match.unit ?? 'pcs', match.defaultPrice ?? 0);
-          return;
+    if (!productId) {
+      try {
+        const res = await apiFetch(`/api/products?search=${encodeURIComponent(sku)}&limit=10`);
+        if (res.ok) {
+          const json = await res.json() as { data: Array<{ id: string; sku: string }> };
+          productId = (json.data ?? []).find(p => p.sku === sku)?.id ?? null;
         }
+      } catch (error){
+        console.error('Error while fetching products from API:', error)
       }
-    } catch (error){
-      console.log('Error while fetching products from API: ', error)
     }
 
-    toast.error(
-      <span>
-        Produk tidak ditemukan.{' '}
-        <a href="/pengaturan/produk" className="underline font-semibold">
-          Tambahkan di Pengaturan
-        </a>
-      </span>
-    );
-    setScanInput('');
-  }, [scanInput, linesMeta, rowSeq, append, db]);
+    if (!productId) {
+      toast.error(
+        <span>
+          Produk tidak ditemukan.{' '}
+          <a href="/produk" className="underline font-semibold">
+            Tambahkan di Master Produk
+          </a>
+        </span>
+      );
+      setScanInput('');
+      return;
+    }
+
+    const product = await fetchReceivingProduct(productId);
+    if (!product) {
+      toast.error('Gagal memuat HPP dan satuan produk. Periksa koneksi lalu coba lagi.');
+      return;
+    }
+    addLine(product);
+  }, [scanInput, linesMeta, rowSeq, append, db, fetchReceivingProduct]);
 
   // ─── Remove ──────────────────────────────────────────────────────────────────
   const handleRemoveLine = useCallback((index: number) => {
@@ -197,6 +336,7 @@ export default function BarangMasukPage() {
     const meta = linesMeta[index];
     if (!line || !meta) return { level: 'ok', text: 'Siap disimpan' };
     const missing: string[] = [];
+    if (!line.unitId) missing.push('satuan');
     if ((Number(line.qty)  || 0) <= 0) missing.push('qty');
     if ((Number(line.cost) || 0) <= 0) missing.push('HPP');
     if (!String(line.batch ?? '').trim()) missing.push('no. batch');
@@ -204,6 +344,9 @@ export default function BarangMasukPage() {
     const expired = line.expiry ? new Date(line.expiry + 'T00:00:00') <= TODAY : false;
     if (missing.length > 0) return { level: 'danger', text: `Belum lengkap: ${missing.join(', ')}` };
     if (expired) return { level: 'danger', text: 'Kedaluwarsa — perbarui tanggal' };
+    if ((Number(line.discount) || 0) > (Number(line.qty) || 0) * (Number(line.cost) || 0)) {
+      return { level: 'danger', text: 'Diskon item melebihi subtotal' };
+    }
     if (meta.perishable) return { level: 'warn', text: 'Perishable · FEFO' };
     return { level: 'ok', text: 'Siap disimpan' };
   };
@@ -212,7 +355,7 @@ export default function BarangMasukPage() {
   const issues: { level: string; text: string }[] = [];
   if (fields.length === 0) issues.push({ level: 'warn', text: 'Belum ada baris penerimaan. Pindai SKU untuk menambah baris.' });
   const incompleteCount = fields.filter((_, i) => getLineStatus(i).level === 'danger').length;
-  if (incompleteCount > 0) issues.push({ level: 'danger', text: `${incompleteCount} baris belum lengkap. Lengkapi batch, kedaluwarsa, qty dan HPP.` });
+  if (incompleteCount > 0) issues.push({ level: 'danger', text: `${incompleteCount} baris belum lengkap. Lengkapi satuan, batch, kedaluwarsa, qty dan HPP.` });
   const soonExpiringCount = watchedLines.filter(l => {
     if (!l?.expiry) return false;
     return (new Date(l.expiry + 'T00:00:00').getTime() - TODAY.getTime()) / 86400000 <= 30;
@@ -223,7 +366,21 @@ export default function BarangMasukPage() {
   // ─── Save ────────────────────────────────────────────────────────────────────
   const onSave = handleSubmit(async (data) => {
     let hasError = false;
+    if ((Number(data.discount) || 0) > receiptCosts.grossNet) {
+      setError('discount', {
+        type: 'manual',
+        message: 'Diskon faktur melebihi subtotal pembelian',
+      });
+      hasError = true;
+    }
     data.lines.forEach((line, i) => {
+      if ((Number(line.discount) || 0) > (Number(line.qty) || 0) * (Number(line.cost) || 0)) {
+        setError(`lines.${i}.discount`, {
+          type: 'manual',
+          message: 'Diskon item melebihi subtotal baris',
+        });
+        hasError = true;
+      }
       if (linesMeta[i]?.perishable && !line.expiry) {
         setError(`lines.${i}.expiry`, { type: 'manual', message: 'Kedaluwarsa wajib diisi untuk produk perishable' });
         hasError = true;
@@ -239,16 +396,22 @@ export default function BarangMasukPage() {
     setIsSaving(true);
     try {
       const payload = {
+        requestId: requestIdRef.current,
         invoiceNumber: data.invoice,
+        supplierId: data.supplierId,
         branchId: data.warehouse,
         receivedDate: data.date,
+        discountAmount: data.discount,
+        freightCost: data.freight,
         items: data.lines.map((line, i) => ({
-          productId: linesMeta[i]?.sku ?? '',
+          productId: linesMeta[i]?.productId ?? '',
+          unitId: line.unitId,
           qty: line.qty,
+          bonusQty: line.bonusQty,
           unitCost: line.cost,
+          discount: line.discount,
           batchNumber: line.batch,
           expiryDate: line.expiry || null,
-          sellingPrice: Math.round(line.cost * (1 + line.margin / 100)),
         })),
       };
       const res = await apiFetch('/api/inbound', {
@@ -259,9 +422,12 @@ export default function BarangMasukPage() {
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Gagal menyimpan');
       toast.success('Penerimaan barang berhasil disimpan.');
       triggerSync();
-      fields.forEach((_, i) => remove(fields.length - 1 - i));
-      setLinesMeta([]);
       setShowSaveDialog(false);
+      reset(blankReceipt());
+      setValue('warehouse', currentBranchId);
+      setLinesMeta([]);
+      setScanInput('');
+      requestIdRef.current = crypto.randomUUID();
     } catch (err: unknown) {
       toast.error((err instanceof Error ? err.message : null) || 'Terjadi kesalahan. Coba lagi.');
     } finally {
@@ -279,24 +445,24 @@ export default function BarangMasukPage() {
         <div className="p-4">
           <ul className="grid gap-2.5 list-none m-0 p-0 text-sm">
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
-              <span>Total unit</span>
+              <span>Total unit dasar</span>
               <strong className="text-[#182230] tabular-nums">{totalUnits}</strong>
             </li>
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
-              <span>Total HPP</span>
-              <strong className="text-[#182230] tabular-nums">{formatIDR(totalCost)}</strong>
+              <span>Subtotal</span>
+              <strong className="text-[#182230] tabular-nums">{formatIDR(receiptCosts.grossNet)}</strong>
             </li>
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
-              <span>Est. penjualan</span>
-              <strong className="text-[#182230] tabular-nums">{formatIDR(totalSales)}</strong>
+              <span>Diskon faktur</span>
+              <strong className="text-[#182230] tabular-nums">− {formatIDR(headerDiscount)}</strong>
             </li>
             <li className="flex items-baseline justify-between gap-2 text-[#5a6675]">
-              <span>Est. laba kotor</span>
-              <strong className="text-[#182230] tabular-nums">{formatIDR(totalProfit)}</strong>
+              <span>Ongkos kirim</span>
+              <strong className="text-[#182230] tabular-nums">+ {formatIDR(freightCost)}</strong>
             </li>
             <li className="pt-3 border-t border-[#e2e6ec] flex items-baseline justify-between gap-2 text-[15px] font-bold text-[#182230]">
-              <span>Margin rata-rata</span>
-              <strong className="text-lg tabular-nums">{avgMargin}%</strong>
+              <span>Total HPP</span>
+              <strong className="text-lg tabular-nums">{formatIDR(totalCost)}</strong>
             </li>
           </ul>
         </div>
@@ -328,7 +494,7 @@ export default function BarangMasukPage() {
 
       <div className="flex gap-2 p-3 rounded-[10px] bg-[#e8eef7] text-[#12507f] text-xs leading-snug">
         <Info className="w-4 h-4 flex-none mt-px shrink-0" />
-        <span>Simpan menambah stok batch dan memakai HPP ini sebagai dasar COGS FEFO saat terjual.</span>
+        <span>Simpan menambah stok. HPP bersih dipakai untuk menghitung laba saat barang terjual.</span>
       </div>
     </>
   );
@@ -357,6 +523,17 @@ export default function BarangMasukPage() {
         {/* ── Main column ─────────────────────────────────────────────────────── */}
         <div className="grid gap-5 min-w-0">
 
+          {/* ── History link ─────────────────────────────────────────────────── */}
+          <div className="flex justify-end">
+            <Link
+              href="/barang-masuk/riwayat"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[#e2e6ec] bg-white px-3 text-[13px] font-medium text-[#5a6675] transition-colors hover:border-[#0f6d5f] hover:text-[#0f6d5f]"
+            >
+              <History className="h-4 w-4" />
+              Riwayat penerimaan
+            </Link>
+          </div>
+
           {/* ── Stats strip — live session counters ─────────────────────────── */}
           <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
@@ -371,7 +548,7 @@ export default function BarangMasukPage() {
             </div>
             <div className="hidden sm:block p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
               <span className="text-xs text-[#5a6675]">Supplier</span>
-              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{watch('supplier') || <span className="text-[#8a94a3] font-normal">—</span>}</p>
+              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{suppliers.find(s => s.id === watch('supplierId'))?.name || <span className="text-[#8a94a3] font-normal">—</span>}</p>
               <span className="text-xs text-[#5a6675]">Dari form</span>
             </div>
             <div className="hidden sm:block p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
@@ -394,15 +571,51 @@ export default function BarangMasukPage() {
               <div>
                 <div className="grid gap-1.5">
                   <label htmlFor="supplier" className="text-xs font-medium text-[#5a6675]">Supplier</label>
-                  <input
-                    id="supplier"
-                    type="text"
-                    placeholder="Nama supplier…"
-                    {...register('supplier')}
-                    className={inputCls(!!errors.supplier)}
+                  <Controller
+                    name="supplierId"
+                    control={control}
+                    render={({ field }) => (
+                      <div className="flex items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <SearchableSelect
+                            id="supplier"
+                            value={field.value || NONE}
+                            onValueChange={v => field.onChange(v === NONE ? '' : v)}
+                            options={[
+                              {
+                                value: NONE,
+                                label: suppliersLoading ? 'Memuat supplier…' : '-- Pilih Supplier --',
+                              },
+                              ...suppliers.map(s => ({ value: s.id, label: s.name })),
+                            ]}
+                            searchPlaceholder="Cari supplier…"
+                            emptyMessage="Supplier tidak ditemukan."
+                            disabled={suppliersLoading}
+                            ariaLabel="Supplier"
+                            className={inputCls(!!errors.supplierId)}
+                          />
+                        </div>
+                        <QuickAddOption
+                          kind="supplier"
+                          onCreated={option => {
+                            setSuppliers(prev =>
+                              prev.some(s => s.id === option.id)
+                                ? prev
+                                : [...prev, {
+                                    id: option.id,
+                                    code: option.code ?? '',
+                                    name: option.name ?? '',
+                                  }],
+                            );
+                            field.onChange(option.id);
+                            void loadSuppliers();
+                          }}
+                        />
+                      </div>
+                    )}
                   />
                 </div>
-                <FieldError>{errors.supplier?.message}</FieldError>
+                <FieldError>{errors.supplierId?.message}</FieldError>
               </div>
               <div>
                 <div className="grid gap-1.5">
@@ -425,7 +638,7 @@ export default function BarangMasukPage() {
                     name="warehouse"
                     control={control}
                     render={({ field }) => (
-                      <Select value={field.value} onValueChange={field.onChange}>
+                      <Select value={field.value} onValueChange={field.onChange} disabled={!isOwner}>
                         <SelectTrigger id="warehouse" className={inputCls(!!errors.warehouse)}>
                           <SelectValue placeholder="Pilih gudang…" />
                         </SelectTrigger>
@@ -438,7 +651,60 @@ export default function BarangMasukPage() {
                     )}
                   />
                 </div>
+                {!isOwner && (
+                  <p className="m-0 mt-1 text-[11px] text-[#5a6675]">
+                    Admin hanya dapat menerima barang ke cabangnya sendiri.
+                  </p>
+                )}
                 <FieldError>{errors.warehouse?.message}</FieldError>
+              </div>
+              <div>
+                <div className="grid gap-1.5">
+                  <label htmlFor="discount" className="text-xs font-medium text-[#5a6675]">Diskon faktur (Rp)</label>
+                  <Controller
+                    name="discount"
+                    control={control}
+                    render={({ field }) => (
+                      <NumericFormat
+                        id="discount"
+                        value={field.value || ''}
+                        onValueChange={({ floatValue }) => field.onChange(floatValue ?? 0)}
+                        thousandSeparator="."
+                        decimalSeparator=","
+                        prefix="Rp"
+                        allowNegative={false}
+                        placeholder="Rp0"
+                        inputMode="numeric"
+                        className={inputCls(!!errors.discount)}
+                      />
+                    )}
+                  />
+                </div>
+                <FieldError>{errors.discount?.message}</FieldError>
+              </div>
+              <div>
+                <div className="grid gap-1.5">
+                  <label htmlFor="freight" className="text-xs font-medium text-[#5a6675]">Ongkos kirim</label>
+                  <Controller
+                    name="freight"
+                    control={control}
+                    render={({ field }) => (
+                      <NumericFormat
+                        id="freight"
+                        value={field.value || ''}
+                        onValueChange={({ floatValue }) => field.onChange(floatValue ?? 0)}
+                        thousandSeparator="."
+                        decimalSeparator=","
+                        prefix="Rp"
+                        allowNegative={false}
+                        placeholder="Rp0"
+                        inputMode="numeric"
+                        className={inputCls(!!errors.freight)}
+                      />
+                    )}
+                  />
+                </div>
+                <FieldError>{errors.freight?.message}</FieldError>
               </div>
             </div>
           </section>
@@ -495,8 +761,10 @@ export default function BarangMasukPage() {
                     const status     = getLineStatus(index);
                     const meta       = linesMeta[index];
                     const watched    = watchedLines[index];
-                    const sellPrice  = (Number(watched?.cost) || 0) * (1 + (Number(watched?.margin) || 0) / 100);
-                    const lineCost   = (Number(watched?.qty)  || 0) * (Number(watched?.cost) || 0);
+                    const selectedUnit = meta?.units.find(u => u.unitId === watched?.unitId) ?? meta?.units[0];
+                    const factor     = selectedUnit?.factor ?? 1;
+                    const costLine   = receiptCosts.lines[index];
+                    const bonusBase  = (Number(watched?.bonusQty) || 0) * factor;
                     const lineErrors = errors.lines?.[index];
                     const isDanger   = status.level === 'danger';
 
@@ -512,7 +780,7 @@ export default function BarangMasukPage() {
                         <div className="flex items-start justify-between gap-3 min-w-0">
                           <div className="min-w-0 flex-1">
                             <p className="m-0 text-[15px] font-semibold leading-tight truncate">{meta?.name ?? '—'}</p>
-                            <p className="m-0 mt-0.5 text-xs text-[#5a6675] font-mono">{meta?.sku}{meta?.unit ? ' · ' + meta.unit : ''}</p>
+                            <p className="m-0 mt-0.5 text-xs text-[#5a6675] font-mono">{meta?.sku}{meta ? ' · ' + meta.baseUnitCode : ''}</p>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <StatusBadge level={status.level} text={status.text} />
@@ -541,7 +809,40 @@ export default function BarangMasukPage() {
                             <FieldError>{lineErrors?.qty?.message}</FieldError>
                           </div>
                           <div className="grid gap-1">
-                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`cost-${field.id}`}>HPP / unit</label>
+                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`unit-${field.id}`}>Satuan</label>
+                            <Controller
+                              name={`lines.${index}.unitId`}
+                              control={control}
+                              render={({ field: unitField }) => (
+                                <Select
+                                  value={unitField.value}
+                                  onValueChange={value => {
+                                    const next = meta?.units.find(u => u.unitId === value);
+                                    unitField.onChange(value);
+                                    if (next) {
+                                      setValue(`lines.${index}.cost`, next.unitCost, { shouldValidate: false });
+                                    }
+                                  }}
+                                >
+                                  <SelectTrigger id={`unit-${field.id}`} className={fieldInputCls(!!lineErrors?.unitId)}>
+                                    <SelectValue placeholder="Pilih satuan…" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {meta?.units.map(u => (
+                                      <SelectItem key={u.unitId} value={u.unitId}>
+                                        {u.code}{u.factor > 1 ? ` (${u.factor} ${meta.baseUnitCode})` : ''}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            />
+                            <FieldError>{lineErrors?.unitId?.message}</FieldError>
+                          </div>
+                          <div className="grid gap-1">
+                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`cost-${field.id}`}>
+                              HPP / {selectedUnit?.code ?? 'unit'}
+                            </label>
                             <Controller
                               name={`lines.${index}.cost`}
                               control={control}
@@ -563,17 +864,6 @@ export default function BarangMasukPage() {
                             <FieldError>{lineErrors?.cost?.message}</FieldError>
                           </div>
                           <div className="grid gap-1">
-                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`margin-${field.id}`}>Margin %</label>
-                            <input
-                              id={`margin-${field.id}`}
-                              type="number"
-                              min={0}
-                              {...register(`lines.${index}.margin`)}
-                              className={fieldInputCls(!!lineErrors?.margin)}
-                            />
-                            <FieldError>{lineErrors?.margin?.message}</FieldError>
-                          </div>
-                          <div className="grid gap-1">
                             <label className="text-xs font-medium text-[#5a6675]" htmlFor={`batch-${field.id}`}>No. batch</label>
                             <input
                               id={`batch-${field.id}`}
@@ -583,8 +873,40 @@ export default function BarangMasukPage() {
                             />
                             <FieldError>{lineErrors?.batch?.message}</FieldError>
                           </div>
+                          <div className="grid gap-1">
+                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`bonus-${field.id}`}>Bonus (qty)</label>
+                            <input
+                              id={`bonus-${field.id}`}
+                              type="number"
+                              min={0}
+                              {...register(`lines.${index}.bonusQty`)}
+                              className={fieldInputCls(!!lineErrors?.bonusQty)}
+                            />
+                            <FieldError>{lineErrors?.bonusQty?.message}</FieldError>
+                          </div>
+                          <div className="grid gap-1">
+                            <label className="text-xs font-medium text-[#5a6675]" htmlFor={`discount-${field.id}`}>Diskon item (Rp)</label>
+                            <Controller
+                              name={`lines.${index}.discount`}
+                              control={control}
+                              render={({ field: discountField }) => (
+                                <NumericFormat
+                                  id={`discount-${field.id}`}
+                                  value={discountField.value || ''}
+                                  onValueChange={({ floatValue }) => discountField.onChange(floatValue ?? 0)}
+                                  thousandSeparator="."
+                                  decimalSeparator=","
+                                  prefix="Rp"
+                                  allowNegative={false}
+                                  placeholder="Rp0"
+                                  inputMode="numeric"
+                                  className={fieldInputCls(!!lineErrors?.discount)}
+                                />
+                              )}
+                            />
+                            <FieldError>{lineErrors?.discount?.message}</FieldError>
+                          </div>
                         </div>
-
                         {/* ── Expiry — full width ── */}
                         <div className="grid gap-1">
                           <label className="text-xs font-medium text-[#5a6675]" htmlFor={`expiry-${field.id}`}>
@@ -606,12 +928,25 @@ export default function BarangMasukPage() {
                         {/* ── Derived totals strip ── */}
                         <div className="rounded-[10px] overflow-hidden border border-[#e2e6ec] bg-[#e2e6ec]">
                           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
-                            <span className="text-[#5a6675]">Harga jual</span>
-                            <strong className="tabular-nums text-[#182230]">{formatIDR(sellPrice)}</strong>
+                            <span className="text-[#5a6675]">Stok masuk</span>
+                            <strong className="tabular-nums text-[#182230]">
+                              {costLine?.baseQty ?? 0} {meta?.baseUnitCode ?? ''}
+                              {bonusBase > 0 ? ` · bonus ${bonusBase}` : ''}
+                            </strong>
                           </div>
                           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
-                            <span className="text-[#5a6675]">Subtotal HPP</span>
-                            <strong className="tabular-nums text-[#182230]">{formatIDR(lineCost)}</strong>
+                            <span className="text-[#5a6675]">
+                              HPP bersih / {meta?.baseUnitCode ?? 'satuan dasar'}
+                            </span>
+                            <strong className="tabular-nums text-[#182230]">
+                              {formatIDR(costLine?.baseUnitCost ?? 0)}
+                            </strong>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white text-[13px]">
+                            <span className="text-[#5a6675]">Subtotal bersih</span>
+                            <strong className="tabular-nums text-[#182230]">
+                              {formatIDR((costLine?.baseQty ?? 0) * (costLine?.baseUnitCost ?? 0))}
+                            </strong>
                           </div>
                         </div>
                       </li>

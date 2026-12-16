@@ -1,8 +1,8 @@
 'use client';
-import { Controller, Control, FieldErrors, UseFormWatch, useFieldArray } from 'react-hook-form';
+import { Controller, Control, FieldErrors, UseFormWatch, UseFormSetValue, useFieldArray } from 'react-hook-form';
 import { NumericFormat } from 'react-number-format';
 import { PriceTierTable } from './PriceTierTable';
-import { cn } from '@/shared/utils';
+import { cn, formatIDR, marginFromSellingPrice, sellingPriceFromMargin } from '@/shared/utils';
 import { PRICE_SCHEME_OPTIONS } from '@/shared/constants/priceScheme';
 import type { ProductFormValues } from './schemas';
 
@@ -26,14 +26,16 @@ interface TabHargaJualProps {
   control: Control<ProductFormValues>;
   errors: FieldErrors<ProductFormValues>;
   watch: UseFormWatch<ProductFormValues>;
+  setValue: UseFormSetValue<ProductFormValues>;
   units: UnitOption[];
   customerGroups: CustomerGroupOption[];
 }
 
-export function TabHargaJual({ control, errors, watch, units, customerGroups }: TabHargaJualProps) {
+export function TabHargaJual({ control, errors, watch, setValue, units, customerGroups }: TabHargaJualProps) {
   const { fields, append, remove, replace } = useFieldArray({ control, name: 'priceTiers' });
   const priceScheme = watch('priceScheme');
   const basePrice = watch('basePrice');
+  const baseCost = Number(watch('baseCost')) || 0;
 
   return (
     <div className="grid gap-5">
@@ -87,40 +89,117 @@ export function TabHargaJual({ control, errors, watch, units, customerGroups }: 
         )}
       </div>
 
-      {/* Harga Jual Dasar */}
-      <div className="grid gap-1.5">
-        <label className="text-[12px] font-medium text-[#5a6675]">
-          {priceScheme === 'SINGLE' ? 'Harga Jual' : 'Harga Jual Dasar (Fallback)'}{' '}
-          <span className="text-[#a52b22]">*</span>
-        </label>
-        <Controller
-          control={control}
-          name="basePrice"
-          render={({ field: f, fieldState: fs }) => (
-            <NumericFormat
-              value={f.value || ''}
-              onValueChange={(v) => f.onChange(v.floatValue ?? 0)}
-              thousandSeparator="."
-              decimalSeparator=","
-              prefix="Rp "
-              allowNegative={false}
-              className={cn(
-                'h-10 w-full rounded-[10px] border border-[#e2e6ec] bg-white px-3 text-[13px] tabular-nums text-[#182230]',
-                'focus:border-[#0f6d5f] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20',
-                fs.error && 'border-[#a52b22]',
-              )}
-            />
+      {/* Harga Jual Dasar + Margin */}
+      <div className="grid items-start gap-4 sm:grid-cols-2">
+        <div className="grid gap-1.5">
+          <label className="text-[12px] font-medium text-[#5a6675]">
+            {priceScheme === 'SINGLE' ? 'Harga Jual' : 'Harga Jual Dasar'}{' '}
+            <span className="text-[#a52b22]">*</span>
+          </label>
+          <Controller
+            control={control}
+            name="basePrice"
+            render={({ field: f, fieldState: fs }) => (
+              <NumericFormat
+                value={f.value || ''}
+                onValueChange={(v) => {
+                  const price = v.floatValue ?? 0;
+                  f.onChange(price);
+                  if (baseCost > 0) {
+                    setValue('margin', marginFromSellingPrice(price, baseCost), {
+                      shouldValidate: false,
+                    });
+                  }
+                }}
+                thousandSeparator="."
+                decimalSeparator=","
+                prefix="Rp "
+                allowNegative={false}
+                className={cn(
+                  'h-10 w-full rounded-[10px] border border-[#e2e6ec] bg-white px-3 text-[13px] tabular-nums text-[#182230]',
+                  'focus:border-[#0f6d5f] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20',
+                  fs.error && 'border-[#a52b22]',
+                )}
+              />
+            )}
+          />
+          {errors.basePrice && (
+            <p className="text-[11px] text-[#a52b22]">{errors.basePrice.message}</p>
           )}
-        />
-        {errors.basePrice && (
-          <p className="text-[11px] text-[#a52b22]">{errors.basePrice.message}</p>
-        )}
-        {priceScheme !== 'SINGLE' && (
+          {priceScheme !== 'SINGLE' && (
+            <p className="text-[11px] text-[#8a94a3]">
+              Dipakai jika tidak ada harga khusus yang cocok.
+            </p>
+          )}
+        </div>
+
+        <div className="grid gap-1.5">
+          <label htmlFor="produk-margin" className="text-[12px] font-medium text-[#5a6675]">
+            Margin (%)
+          </label>
+          <Controller
+            control={control}
+            name="margin"
+            render={({ field: f, fieldState: fs }) => (
+              <NumericFormat
+                id="produk-margin"
+                value={f.value ?? ''}
+                onValueChange={(v) => {
+                  const marginValue = v.floatValue ?? 0;
+                  f.onChange(marginValue);
+                  if (baseCost > 0) {
+                    setValue('basePrice', sellingPriceFromMargin(baseCost, marginValue), {
+                      shouldValidate: false,
+                    });
+                  }
+                }}
+                suffix="%"
+                decimalScale={2}
+                decimalSeparator=","
+                allowNegative={false}
+                className={cn(
+                  'h-10 w-full rounded-[10px] border border-[#e2e6ec] bg-white px-3 text-[13px] tabular-nums text-[#182230]',
+                  'focus:border-[#0f6d5f] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20',
+                  fs.error && 'border-[#a52b22]',
+                )}
+              />
+            )}
+          />
+          {errors.margin && (
+            <p className="text-[11px] text-[#a52b22]">{errors.margin.message}</p>
+          )}
           <p className="text-[11px] text-[#8a94a3]">
-            Digunakan sebagai harga fallback jika tidak ada tier yang cocok
+            {baseCost > 0
+              ? `Dihitung dari HPP ${formatIDR(baseCost)} per satuan dasar (tab Satuan).`
+              : 'Isi HPP di tab Satuan agar harga jual bisa dihitung dari margin.'}
           </p>
-        )}
+        </div>
       </div>
+
+      <Controller
+        control={control}
+        name="autoUpdatePrice"
+        render={({ field: f }) => (
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-[10px] border border-[#e2e6ec] bg-white p-3">
+            <input
+              type="checkbox"
+              checked={Boolean(f.value)}
+              onChange={(e) => f.onChange(e.target.checked)}
+              className="mt-0.5 h-4 w-4 flex-none accent-[#0f6d5f]"
+            />
+            <span className="min-w-0">
+              <span className="block text-[13px] font-medium text-[#182230]">
+                Perbarui harga jual otomatis saat HPP berubah
+              </span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-[#5a6675]">
+                Setiap penerimaan barang yang menyimpan HPP baru akan menghitung ulang{' '}
+                {priceScheme === 'SINGLE' ? 'harga jual' : 'harga jual dasar (fallback)'}{' '}
+                dari margin di atas. Harga per satuan, jumlah, atau level tidak diubah.
+              </span>
+            </span>
+          </label>
+        )}
+      />
 
       {/* Price Tier Table */}
       {priceScheme !== 'SINGLE' &&

@@ -214,7 +214,7 @@ describe('Property 3 — Soft delete tidak muncul di query aktif', () => {
             ),
           }),
           { minLength: 0, maxLength: 20 },
-        ),
+        ).map((units) => units.map((unit, index) => ({ ...unit, id: `unit-${index}` }))),
         (units) => {
           const active = queryActiveUnits(units);
 

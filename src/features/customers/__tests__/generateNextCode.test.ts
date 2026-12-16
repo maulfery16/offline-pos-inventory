@@ -32,4 +32,17 @@ describe('generateNextCode', () => {
   it('invalid codes are ignored, valid code determines next', () => {
     expect(generateNextCode(['INVALID', 'PL0001', 'ABC'])).toBe('PL0002');
   });
+
+  // Prefix parameter — supplier master data reuses the same generator.
+  it('prefix "SP" starts at "SP0001"', () => {
+    expect(generateNextCode([], 'SP')).toBe('SP0001');
+  });
+
+  it('prefix "SP" continues the SP sequence', () => {
+    expect(generateNextCode(['SP0001', 'SP0002'], 'SP')).toBe('SP0003');
+  });
+
+  it('codes from another prefix are ignored', () => {
+    expect(generateNextCode(['PL0009'], 'SP')).toBe('SP0001');
+  });
 });

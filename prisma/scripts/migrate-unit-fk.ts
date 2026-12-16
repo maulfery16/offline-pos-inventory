@@ -17,7 +17,7 @@
  *   DATABASE_URL=... npx ts-node --compiler-options '{"module":"CommonJS"}' prisma/scripts/migrate-unit-fk.ts
  */
 
-import { PrismaClient, Prisma } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 

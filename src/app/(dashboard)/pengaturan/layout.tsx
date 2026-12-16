@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getSessionToken, getDeviceToken, decodeSessionToken } from '@/core/auth/client';
+import { getSessionToken, getDeviceToken, getSessionInfo, decodeSessionToken } from '@/core/auth/client';
 import type { JWTPayload } from '@/core/auth/types';
 
 export default function PengaturanLayout({
@@ -18,10 +18,11 @@ export default function PengaturanLayout({
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    const info = getSessionInfo();
     const raw = getSessionToken() ?? getDeviceToken();
-    if (!raw) { router.replace('/masuk'); return; }
+    if (!info && !raw) { router.replace('/masuk'); return; }
 
-    const payload = decodeSessionToken<JWTPayload>(raw);
+    const payload = (info as JWTPayload | null) ?? decodeSessionToken<JWTPayload>(raw ?? '');
     if (!payload) { router.replace('/masuk'); return; }
 
     if (payload.role === 'kasir') { router.replace('/kasir'); return; }

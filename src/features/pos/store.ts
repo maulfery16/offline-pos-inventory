@@ -24,30 +24,48 @@ export interface HeldTransaction {
   timestamp: number
 }
 
-// eslint-disable-next-line no-unused-vars -- interface parameter names are documentation only
-/* eslint-disable no-unused-vars */
+const HELD_STORAGE_KEY = 'pos.heldTransactions'
+
+function loadHeldTransactions(): HeldTransaction[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = window.localStorage.getItem(HELD_STORAGE_KEY)
+    const parsed = raw ? (JSON.parse(raw) as unknown) : []
+    return Array.isArray(parsed) ? (parsed as HeldTransaction[]) : []
+  } catch {
+    return []
+  }
+}
+
+function saveHeldTransactions(list: HeldTransaction[]): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(HELD_STORAGE_KEY, JSON.stringify(list))
+  } catch {
+    // Storage full/private mode: held carts stay in memory for this session.
+  }
+}
+
 interface CartState {
   items: CartItem[]
   heldTransactions: HeldTransaction[]
   paymentMethod: 'tunai' | 'qris' | 'kartu' | null
   cashReceived: number
-  // computed (use get() pattern)
   subtotal: () => number
   change: () => number
-  // actions
-  addItem: (product: Omit<CartItem, 'quantity'>) => void
-  updateQty: (key: string, qty: number) => void
-  updatePrice: (key: string, price: number) => void
-  setUnit: (key: string, unit: { unitId: string; unitCode: string; unitFactor: number }) => void
-  removeItem: (key: string) => void
-  voidItem: (key: string) => void
+  addItem: (_product: Omit<CartItem, 'quantity'>) => void
+  updateQty: (_key: string, _qty: number) => void
+  updatePrice: (_key: string, _price: number) => void
+  setUnit: (_key: string, _unit: { unitId: string; unitCode: string; unitFactor: number }) => void
+  removeItem: (_key: string) => void
+  voidItem: (_key: string) => void
   holdTransaction: () => void
-  restoreTransaction: (id: string) => void
+  restoreTransaction: (_id: string) => void
+  hydrateHeld: () => void
   clearCart: () => void
-  setPaymentMethod: (method: 'tunai' | 'qris' | 'kartu') => void
-  setCashReceived: (amount: number) => void
+  setPaymentMethod: (_method: 'tunai' | 'qris' | 'kartu') => void
+  setCashReceived: (_amount: number) => void
 }
-/* eslint-enable no-unused-vars */
 
 const keyOf = (item: CartItem) => cartKey(item.productId, item.unitId)
 
@@ -121,33 +139,40 @@ export const useCartStore = create<CartState>()((set, get) => ({
       items: state.items.filter((i) => keyOf(i) !== key),
     })),
 
-  holdTransaction: () =>
-    set((state) => {
-      if (state.items.length === 0) return state
-      const held: HeldTransaction = {
-        id: uuidv4(),
-        items: [...state.items],
-        timestamp: Date.now(),
-      }
-      return {
-        items: [],
-        heldTransactions: [...state.heldTransactions, held],
-        paymentMethod: null,
-        cashReceived: 0,
-      }
-    }),
+  holdTransaction: () => {
+    const state = get()
+    if (state.items.length === 0) return
+    const held: HeldTransaction = {
+      id: uuidv4(),
+      items: [...state.items],
+      timestamp: Date.now(),
+    }
+    const heldTransactions = [...state.heldTransactions, held]
+    saveHeldTransactions(heldTransactions)
+    set({
+      items: [],
+      heldTransactions,
+      paymentMethod: null,
+      cashReceived: 0,
+    })
+  },
 
-  restoreTransaction: (id) =>
-    set((state) => {
-      const held = state.heldTransactions.find((t) => t.id === id)
-      if (!held) return state
-      return {
-        items: [...held.items],
-        heldTransactions: state.heldTransactions.filter((t) => t.id !== id),
-        paymentMethod: null,
-        cashReceived: 0,
-      }
-    }),
+  restoreTransaction: (id) => {
+    const state = get()
+    const held = state.heldTransactions.find((t) => t.id === id)
+    if (!held) return
+    const heldTransactions = state.heldTransactions.filter((t) => t.id !== id)
+    saveHeldTransactions(heldTransactions)
+    set({
+      items: [...held.items],
+      heldTransactions,
+      paymentMethod: null,
+      cashReceived: 0,
+    })
+  },
+
+  hydrateHeld: () =>
+    set(() => ({ heldTransactions: loadHeldTransactions() })),
 
   clearCart: () =>
     set({ items: [], paymentMethod: null, cashReceived: 0 }),

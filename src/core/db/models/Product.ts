@@ -33,5 +33,11 @@ export default class Product extends Model {
   // @ts-ignore
   @field('base_barcode') baseBarcode!: string | null
   // @ts-ignore
+  @field('category_id') categoryId!: string | null
+  // @ts-ignore
+  @field('rack') rack!: string | null
+  // @ts-ignore
+  @field('track_expiry') trackExpiry!: boolean | null
+  // @ts-ignore
   @children('inventory_batches') batches!: any
 }

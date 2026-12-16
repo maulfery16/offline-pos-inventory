@@ -10,6 +10,7 @@ import {
   Boxes,
   CalendarClock,
   ChartLine,
+  ReceiptText,
   Tag,
   Database,
   Settings,
@@ -25,8 +26,9 @@ import {
 import {
   clearSessionToken,
   clearAllTokens,
-  getSessionToken,
-  decodeSessionToken,
+  getSessionInfo,
+  setSessionInfo,
+  setTenantInfo,
   decodeSessionRole,
   getTenantInfo,
 } from '@/core/auth/client';
@@ -37,7 +39,8 @@ import { useExpiryBadge } from '@/features/inventory/hooks/useExpiryBadge';
 import { useDatabase } from '@/core/db/hooks';
 import useSyncManager from '@/core/sync/useSyncManager';
 import { SyncContext } from '@/core/sync/SyncContext';
-import { formatSyncLabel, getPageTitle, isPathActive } from './navPaths';
+import { formatSyncLabel, getPageTitle, isChildPathActive, isPathActive } from './navPaths';
+import { toast } from 'sonner';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -70,7 +73,23 @@ interface NavigationItem {
 const mainNavigationItems: NavigationItem[] = [
   { label: 'Kasir (POS)',        href: '/kasir',        icon: <ScanBarcode   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['kasir'] },
   { label: 'Barang Masuk',       href: '/barang-masuk', icon: <PackagePlus   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
-  { label: 'Inventaris',         href: '/inventaris',   icon: <Boxes         className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'], badge: 'lowStock' },
+  {
+    label: 'Inventaris',
+    href: '/inventaris',
+    icon: <Boxes className="w-[18px] h-[18px]" />,
+    group: 'Operasional',
+    roles: ['admin'],
+    badge: 'lowStock',
+    children: [
+      { label: 'Ringkasan', href: '/inventaris' },
+      { label: 'Stok Opname', href: '/inventaris/opname' },
+      { label: 'Barang Keluar', href: '/inventaris/barang-keluar' },
+      { label: 'Transfer', href: '/inventaris/transfer' },
+      { label: 'Saldo Awal', href: '/inventaris/saldo-awal' },
+      { label: 'Kartu Stok', href: '/inventaris/kartu-stok' },
+      { label: 'Laporan Persediaan', href: '/inventaris/laporan' },
+    ],
+  },
   { label: 'Kedaluwarsa & FEFO', href: '/kedaluwarsa',  icon: <CalendarClock className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'], badge: 'expiry' },
   { label: 'Produk',             href: '/produk',       icon: <Tag           className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
   {
@@ -94,9 +113,11 @@ const mainNavigationItems: NavigationItem[] = [
     children: [
       { label: 'Pelanggan',      href: '/pelanggan' },
       { label: 'Grup Pelanggan', href: '/grup-pelanggan' },
+      { label: 'Supplier',       href: '/supplier' },
     ],
   },
   { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['admin', 'owner'] },
+  { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['admin', 'owner'] },
 ];
 
 // Settings sits at the bottom of the rail, next to the user card — the place
@@ -111,6 +132,8 @@ const settingsNavigationItem: NavigationItem = {
     { label: 'Cabang',     href: '/pengaturan/cabang' },
     { label: 'Akun Kasir', href: '/pengaturan/kasir' },
     { label: 'Perangkat',  href: '/pengaturan/perangkat' },
+    { label: 'Sinkronisasi', href: '/pengaturan/sinkronisasi' },
+    { label: 'Audit Log', href: '/pengaturan/audit' },
     { label: 'Info Toko',  href: '/pengaturan/info-toko' },
   ],
 };
@@ -149,8 +172,8 @@ function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
   const navContentRef = useRef<HTMLDivElement>(null);
   const [navEdges, setNavEdges] = useState({ top: false, bottom: false });
 
-  const sessionPayload = decodeSessionToken<{ userName?: string; role?: string }>(getSessionToken() ?? '');
-  const userName = sessionPayload?.userName ?? 'Pengguna';
+  const sessionInfo = getSessionInfo();
+  const userName = sessionInfo?.userName ?? 'Pengguna';
   const role = decodeSessionRole() ?? 'kasir';
 
   const initials = (() => {
@@ -182,19 +205,27 @@ function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
     };
   }, [isSignoutOpen]);
 
-  const handleSignOut = () => {
-    clearSessionToken();
-    router.replace('/masuk');
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      clearSessionToken();
+      router.replace('/masuk');
+    }
   };
 
-  const handleEjectDevice = () => {
-    clearAllTokens();
-    // Sync state belongs to the device being removed — don't carry it into the
-    // next tenant's session on this browser.
-    localStorage.removeItem('lastSyncAt');
-    localStorage.removeItem('pendingSyncCount');
-    setIsEjectOpen(false);
-    router.replace('/masuk');
+  const handleEjectDevice = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      clearAllTokens();
+      // Local POS data belongs to the removed device/tenant — wipe it so a new
+      // registration on this browser cannot see or push the old tenant's sales.
+      const { resetLocalDeviceState } = await import('@/core/db/reset');
+      await resetLocalDeviceState();
+      setIsEjectOpen(false);
+      router.replace('/masuk');
+    }
   };
 
   // Fade the scrollable list at whichever edge has content behind it.
@@ -345,6 +376,77 @@ export const RetailShell: React.FC<RetailShellProps> = ({
 
   const [userRole, setUserRole] = useState<string | null>(null);
   useEffect(() => { setUserRole(decodeSessionRole()); }, []);
+  const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
+  const [activeBranchId, setActiveBranchId] = useState<string>('');
+  const [switchingBranch, setSwitchingBranch] = useState(false);
+  useEffect(() => {
+    setActiveBranchId(getSessionInfo()?.branchId ?? '');
+  }, []);
+  useEffect(() => {
+    if (userRole !== 'owner') return;
+    let cancelled = false;
+    fetch('/api/branches')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.data) setBranches(json.data);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [userRole]);
+  const handleSwitchBranch = async (branchId: string) => {
+    if (!branchId || branchId === activeBranchId || switchingBranch) return;
+    setSwitchingBranch(true);
+    try {
+      const res = await fetch('/api/auth/switch-branch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ branchId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Gagal pindah cabang');
+      const current = getSessionInfo();
+      setSessionInfo({
+        ...(current ?? {}),
+        role: json.role,
+        userName: json.userName,
+        userId: json.userId,
+        branchId: json.branchId,
+        tenantId: json.tenantId,
+        deviceId: json.deviceId,
+        expiresAt: json.expiresAt,
+      });
+      const tenant = getTenantInfo();
+      setTenantInfo({
+        tenantName: json.tenantName ?? tenant?.tenantName ?? 'Toko',
+        branchName: json.branchName ?? tenant?.branchName ?? 'Cabang',
+      });
+      window.location.reload();
+    } catch (err) {
+      setSwitchingBranch(false);
+      window.alert(err instanceof Error ? err.message : 'Gagal pindah cabang');
+    }
+  };
+
+  useEffect(() => {
+    if (!userRole || (userRole !== 'admin' && userRole !== 'owner')) return;
+    if (sessionStorage.getItem('syncAlertNotified')) return;
+    fetch('/api/sync/failures')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!json) return;
+        const total = (json.data?.length ?? 0) + (json.priceAnomalies?.length ?? 0);
+        if (total > 0) {
+          sessionStorage.setItem('syncAlertNotified', '1');
+          toast.warning(`${total} transaksi/anomali sinkron perlu ditinjau.`, {
+            action: {
+              label: 'Buka',
+              onClick: () => { window.location.href = '/pengaturan/sinkronisasi'; },
+            },
+          });
+        }
+      })
+      .catch(() => {});
+  }, [userRole]);
 
   const [tenantInfo, setTenantInfoState] = useState(() => getTenantInfo());
   useEffect(() => { setTenantInfoState(getTenantInfo()); }, []);
@@ -491,7 +593,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
 
   const renderNavRow = (item: NavigationItem, onClick?: () => void) => {
     const key          = itemKeyOf(item);
-    const childActive  = !!item.children?.some(child => isPathActive(pathname, child.href));
+    const childActive  = !!item.children?.some(child => isChildPathActive(pathname, child.href, item.href));
     const selfActive   = !!item.href && isPathActive(pathname, item.href);
     const isActive     = selfActive || childActive;
     const isExpanded   = item.children ? !!expanded[key] : false;
@@ -529,6 +631,11 @@ export const RetailShell: React.FC<RetailShellProps> = ({
               {item.icon}
             </span>
             <span className="flex-1 min-w-0 truncate text-left">{item.label}</span>
+            {badgeCount > 0 && (
+              <span className="flex-none min-w-[20px] px-1.5 py-0.5 text-xs font-bold rounded-full bg-[#fdf0da] text-[#8a5300] tabular-nums">
+                {badgeCount > 99 ? '99+' : badgeCount}
+              </span>
+            )}
             <ChevronDown
               className={cn(
                 'flex-none w-[14px] h-[14px] transition-transform duration-200',
@@ -567,7 +674,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
         {item.children && isExpanded && (
           <ul className="flex flex-col gap-0.5 ml-3 pl-3 border-l border-[#2a3648] list-none m-0 mt-0.5">
             {item.children.map(child => {
-              const isChildActive = isPathActive(pathname, child.href);
+              const isChildActive = isChildPathActive(pathname, child.href, item.href);
               return (
                 <li key={child.href}>
                   <Link
@@ -756,8 +863,22 @@ export const RetailShell: React.FC<RetailShellProps> = ({
               {pageTitle}
             </h1>
             {/* Right actions */}
-            {(isOffline || headerActions) && (
-              <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
+              {userRole === 'owner' && branches.length > 0 && (
+                <select
+                  value={activeBranchId}
+                  disabled={switchingBranch}
+                  onChange={(e) => void handleSwitchBranch(e.target.value)}
+                  aria-label="Pindah cabang aktif"
+                  className="h-9 rounded-[8px] border border-[#cbd2dc] bg-white px-2 text-[12px] text-[#182230] focus:outline-none focus:border-[#0f6d5f]"
+                >
+                  {branches.map((branch) => (
+                    <option key={branch.id} value={branch.id}>{branch.name}</option>
+                  ))}
+                </select>
+              )}
+              {(isOffline || headerActions) && (
+                <>
                 {isOffline && (
                   <Badge variant="warning" dot>
                     <WifiOff className="w-4 h-4" />
@@ -765,8 +886,9 @@ export const RetailShell: React.FC<RetailShellProps> = ({
                   </Badge>
                 )}
                 {headerActions}
-              </div>
-            )}
+                </>
+              )}
+            </div>
           </div>
         </header>
         {/* Content */}

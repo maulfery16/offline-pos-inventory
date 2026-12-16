@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
 import { requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // GET /api/inventory/anomalies
 // Returns all inventory batches flagged as anomalies for the authenticated tenant.
 // tenantId is extracted from the x-tenant-id header injected by middleware — never from query params.
@@ -13,8 +14,9 @@ export async function GET(request: NextRequest) {
     const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
 
-    if (!tenantId) {
+    if (!tenantId || !branchId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
@@ -22,6 +24,9 @@ export async function GET(request: NextRequest) {
       where: {
         hasAnomalyFlag: true,
         tenantId,
+        branchId,
+        deletedAt: null,
+        product: { deletedAt: null },
       },
       include: {
         product: true,
@@ -39,7 +44,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(anomalies, { status: 200 });
   } catch (error) {
-    console.error('[GET /api/inventory/anomalies]', error);
+    logError('[GET /api/inventory/anomalies]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

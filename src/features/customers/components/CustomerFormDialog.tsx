@@ -13,7 +13,7 @@ import type { CustomerRow } from '@/features/customers/types';
 import { apiFetch } from '@/core/auth/client';
 import { useDatabase } from '@/core/db/hooks';
 import { syncDatabase } from '@/core/sync/index';
-import { WilayahCascadeSearchable } from './WilayahCascadeSearchable';
+import { WilayahCascadeSearchable } from '@/features/wilayah/components/WilayahCascadeSearchable';
 import { useCustomerGroups } from '@/features/customer-groups/hooks/useCustomerGroups';
 import {
   Select,
@@ -39,7 +39,7 @@ import { Button } from '@/shared/components/ui/button';
 interface CustomerFormDialogProps {
   mode: 'tambah' | 'edit';
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onOpenChange: (_open: boolean) => void;
   record?: CustomerRow | null;
   onSuccess: () => void;
 }

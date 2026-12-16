@@ -1,15 +1,17 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { ScanBarcode, Sparkles, Wifi, WifiOff, Pause, Trash2, Check, Banknote, QrCode, CreditCard, Printer, AlertCircle, X, RefreshCw } from 'lucide-react';
+import { ScanBarcode, Wifi, WifiOff, Pause, Trash2, Check, Banknote, QrCode, CreditCard, Printer, AlertCircle, X, RefreshCw } from 'lucide-react';
 import { NumericFormat } from 'react-number-format';
 import { cn } from '@/shared/utils';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
-import { decodeSessionToken, getSessionToken, getAuthHeaders, getTenantInfo } from '@/core/auth/client';
+import { getSessionInfo, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { useDatabase, useProducts, useInventoryBatches, usePosMasterData } from '@/core/db/hooks';
 import { useCartStore, cartKey, type CartItem } from '@/features/pos/store';
 import { resolveSellingPrice } from '@/features/pos/priceResolver';
+import { persistSale } from '@/features/pos/checkout';
+import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 import { useSyncContext } from '@/core/sync/SyncContext';
 import { v4 as uuidv4 } from 'uuid';
 import { Q } from '@nozbe/watermelondb';
@@ -17,6 +19,7 @@ import { checkProductExpiry } from '@/features/inventory/expiryGuard';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { toast } from 'sonner';
 import { usePrinter } from '@/features/pos/hooks/usePrinter';
+import { scanFeedback } from '@/features/pos/hardware/feedback';
 import { SearchableSelect, Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/components/ui/select';
 
 type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
@@ -60,13 +63,12 @@ interface CartSnapshot {
 
 
 
-const discount = 0;
 
 export default function KasirPage() {
   useRequireAuth(['kasir']);
 
-  const sessionPayload = decodeSessionToken<{ userName?: string; userId?: string }>(getSessionToken() ?? '');
-  const userName = sessionPayload?.userName ?? 'Kasir';
+  const sessionInfo = getSessionInfo();
+  const userName = sessionInfo?.userName ?? 'Kasir';
   const storeName = getTenantInfo()?.tenantName ?? 'Kasir POS';
   const branchName = getTenantInfo()?.branchName ?? 'Cabang';
 
@@ -91,6 +93,38 @@ export default function KasirPage() {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [pendingRestoreId, setPendingRestoreId] = useState<string | null>(null);
   const [expiryBlockedMessage, setExpiryBlockedMessage] = useState<string | null>(null);
+  const [isPaying, setIsPaying] = useState(false);
+  const payingRef = useRef(false);
+  const [showShiftDialog, setShowShiftDialog] = useState(false);
+  const [shiftCash, setShiftCash] = useState('');
+  const [shiftNote, setShiftNote] = useState('');
+  const [isClosingShift, setIsClosingShift] = useState(false);
+  const [manualDiscountInput, setManualDiscountInput] = useState('');
+  const [discountApproval, setDiscountApproval] = useState<string | null>(null);
+  const [discountApprover, setDiscountApprover] = useState('');
+  const [showDiscountDialog, setShowDiscountDialog] = useState(false);
+  const [discountPin, setDiscountPin] = useState('');
+  const [discountError, setDiscountError] = useState('');
+  const [isApprovingDiscount, setIsApprovingDiscount] = useState(false);
+  const [paymentReference, setPaymentReference] = useState('');
+  const [roundingEnabled, setRoundingEnabled] = useState(false);
+  const [showReceiptHistory, setShowReceiptHistory] = useState(false);
+  const [receiptHistory, setReceiptHistory] = useState<Array<{
+    id: string; receiptNumber: string; transactionDate: number; totalAmount: number;
+    discountAmount: number; roundingAmount: number; paymentMethod: string; cashReceived: number;
+    paymentReference: string | null; items: Array<{ name: string; quantity: number; sellingPrice: number }>;
+  }>>([]);
+  const [showPrinterDialog, setShowPrinterDialog] = useState(false);
+  const [showCashDialog, setShowCashDialog] = useState(false);
+  const [cashSummary, setCashSummary] = useState<{
+    cashSales: number; openingCash: number; cashIn: number; cashOut: number; expectedCash: number;
+    transactionCount: number;
+  } | null>(null);
+  const [openingCashInput, setOpeningCashInput] = useState('');
+  const [cashMoveType, setCashMoveType] = useState<'in' | 'out'>('in');
+  const [cashMoveAmount, setCashMoveAmount] = useState('');
+  const [cashMoveNote, setCashMoveNote] = useState('');
+  const [savingCash, setSavingCash] = useState(false);
 
   const scanInputRef = useRef<HTMLInputElement>(null);
   const clearConfirmBtnRef = useRef<HTMLButtonElement>(null);
@@ -101,7 +135,17 @@ export default function KasirPage() {
   const { products: rawProducts } = useProducts();
   const { batches: allBatches } = useInventoryBatches();
   const { isSyncing, triggerSync } = useSyncContext();
-  const { isConnected: printerConnected, isSupported: printerSupported, connect: connectPrinter, print: printReceipt } = usePrinter();
+  const {
+    isConnected: printerConnected,
+    isSupported: printerSupported,
+    deviceName: printerDeviceName,
+    profile: printerProfile,
+    setProfile: setPrinterProfile,
+    connect: connectPrinter,
+    reconnect: reconnectPrinter,
+    testPrint,
+    print: printReceipt,
+  } = usePrinter();
 
   // Master data satuan/harga/pelanggan untuk resolusi harga offline
   const { units, unitConversions, priceTiers, customers, customerGroups } = usePosMasterData();
@@ -175,6 +219,12 @@ export default function KasirPage() {
 
   // Map WatermelonDB products to the Product interface used by the UI
   const now = Date.now();
+  const wibDay = (ms: number) => {
+    if (!Number.isFinite(ms)) return ''
+    const shifted = ms + 7 * 60 * 60 * 1000
+    return shifted > 8.64e15 ? '9999-12-31' : new Date(shifted).toISOString().slice(0, 10)
+  };
+  const todayWib = wibDay(now);
   const products: Product[] = rawProducts.map(p => {
     const allProductBatches = allBatches.filter(b => b.productId === p.id);
     const productBatches = allProductBatches.filter(b => !b.isBlocked);
@@ -187,11 +237,11 @@ export default function KasirPage() {
         return aT - bT;
       })[0];
     const daysToExpiry = nearestBatch
-      ? Math.floor(((nearestBatch.expiryDate instanceof Date ? nearestBatch.expiryDate.getTime() : Number(nearestBatch.expiryDate)) - now) / 86400000)
+      ? Math.ceil(((nearestBatch.expiryDate instanceof Date ? nearestBatch.expiryDate.getTime() : Number(nearestBatch.expiryDate)) - now) / 86400000)
       : 999;
     const allExpired = productBatches.length > 0 && productBatches.every(b => {
       const expT = b.expiryDate instanceof Date ? b.expiryDate.getTime() : Number(b.expiryDate);
-      return expT < now;
+      return wibDay(expT) < todayWib;
     });
     const allBlocked = allProductBatches.length > 0 && productBatches.length === 0;
     const itemType = p.itemType ?? ITEM_TYPE.INV;
@@ -230,14 +280,35 @@ export default function KasirPage() {
   const storeClearCart = useCartStore(state => state.clearCart);
   const storeSubtotal = useCartStore(state => state.subtotal);
   const storeHeldTransactions = useCartStore(state => state.heldTransactions);
+  const hydrateHeld = useCartStore(state => state.hydrateHeld);
   const cart = cartItems; // alias for existing UI code
+
+  // Restore held carts saved before a reload/crash.
+  useEffect(() => {
+    hydrateHeld();
+  }, [hydrateHeld]);
 
   // P1-A: Auto-focus on mount
   useEffect(() => {
     scanInputRef.current?.focus();
   }, []);
 
-  const total = storeSubtotal();
+  const subtotal = storeSubtotal();
+  const discountPercent = selectedCustomer && selectedGroup ? Number(selectedGroup.discount) : 0;
+  const groupDiscount =
+    discountPercent > 0 ? calculateDiscount(subtotal, discountPercent).discountAmount : 0;
+  const discount = groupDiscount;
+  const manualDiscount = Math.max(
+    0,
+    Math.min(Number(manualDiscountInput) || 0, Math.max(0, subtotal - groupDiscount)),
+  );
+  const afterManualDiscount = Math.max(0, subtotal - groupDiscount - manualDiscount);
+  const roundingAmount =
+    roundingEnabled && afterManualDiscount > 0
+      ? Math.round(afterManualDiscount / 100) * 100 - afterManualDiscount
+      : 0;
+  const totalDiscount = groupDiscount + manualDiscount;
+  const total = Math.max(0, afterManualDiscount + roundingAmount);
   const change = Math.max(0, cashReceived - total);
 
   const addToCart = useCallback((product: Product, unitId?: string) => {
@@ -262,6 +333,24 @@ export default function KasirPage() {
     setTimeout(() => scanInputRef.current?.focus(), 0);
   }, [cartItems, storeAddItem, unitOptionsFor, priceFor]);
 
+  // One gate for every way of adding to the cart: scan, suggestion, or card.
+  const addWithExpiryCheck = useCallback(async (product: Product, unitId?: string) => {
+    if (product.blocked) return;
+    if (!db) {
+      addToCart(product, unitId);
+      return;
+    }
+    const result = await checkProductExpiry(product.id, db, product.itemType);
+    if (result.status === 'blocked') {
+      setExpiryBlockedMessage(result.message);
+      return;
+    }
+    if (result.status === 'warning') {
+      toast.warning(result.message);
+    }
+    addToCart(product, unitId);
+  }, [addToCart, db]);
+
   const scanCode = scanInput.trim();
   const visibleProducts = scanInput.length >= 2
     ? products.filter((p) =>
@@ -272,43 +361,89 @@ export default function KasirPage() {
     : products;
   const suggestions = scanInput.length >= 2 ? visibleProducts.slice(0, 5) : [];
 
-  const handleScanKeyDown = async (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const bySku = products.find((p) => p.sku === scanCode);
-      const byBarcode = bySku ? undefined : products.find((p) => p.baseBarcode === scanCode);
-      // Barcode satuan konversi (mis. DUS) → tambah dengan satuan tersebut
-      const conversion = bySku || byBarcode
-        ? undefined
-        : unitConversions.find((c) => c.barcode === scanCode);
-      const exactMatch = bySku ?? byBarcode ?? (
-        conversion ? products.find((p) => p.id === conversion.productId) : undefined
-      );
-      if (exactMatch) {
-        // Req 6.1–6.5: check expiry before adding to cart (WatermelonDB only, no network)
-        if (db) {
-          const result = await checkProductExpiry(exactMatch.id, db, exactMatch.itemType);
-          if (result.status === 'blocked') {
-            setExpiryBlockedMessage(result.message);
-            setScanInput('');
-            return;
-          }
-          if (result.status === 'warning') {
-            toast.warning(result.message);
-          }
-        }
-        addToCart(exactMatch, conversion?.unitId);
-        setScanInput('');
-        setScanError('');
-      } else if (scanInput.trim().length > 0) {
-        // P0-B: Barcode not found error
-        setScanError('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
-        setShaking(false); // reset first in case already shaking
-        setTimeout(() => setShaking(true), 10); // force re-trigger
-        setTimeout(() => setShaking(false), 500); // fallback if onAnimationEnd doesn't fire
+  const scanIndex = useMemo(() => {
+    const skuMap = new Map<string, Product>();
+    const barcodeMap = new Map<string, Product>();
+    for (const product of products) {
+      const sku = product.sku.trim();
+      if (sku) {
+        skuMap.set(sku, product);
+        skuMap.set(sku.toLowerCase(), product);
+      }
+      if (product.baseBarcode) barcodeMap.set(product.baseBarcode.trim(), product);
+    }
+    const conversionMap = new Map<string, { productId: string; unitId: string }>();
+    for (const conversion of unitConversions) {
+      if (conversion.barcode) {
+        conversionMap.set(conversion.barcode.trim(), {
+          productId: conversion.productId,
+          unitId: conversion.unitId,
+        });
       }
     }
+    return { skuMap, barcodeMap, conversionMap };
+  }, [products, unitConversions]);
+
+  const processScanCode = useCallback(async (rawCode: string): Promise<boolean> => {
+    const code = rawCode.trim();
+    if (!code) return false;
+    const bySku = scanIndex.skuMap.get(code) ?? scanIndex.skuMap.get(code.toLowerCase());
+    const byBarcode = bySku ? undefined : scanIndex.barcodeMap.get(code);
+    const conversion = !bySku && !byBarcode ? scanIndex.conversionMap.get(code) : undefined;
+    const exactMatch =
+      bySku ??
+      byBarcode ??
+      (conversion ? products.find((p) => p.id === conversion.productId) : undefined);
+    if (exactMatch) {
+      await addWithExpiryCheck(exactMatch, conversion?.unitId);
+      setScanInput('');
+      setScanError('');
+      scanFeedback(true);
+      return true;
+    }
+    setScanError('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
+    scanFeedback(false);
+    setShaking(false);
+    setTimeout(() => setShaking(true), 10);
+    setTimeout(() => setShaking(false), 500);
+    return false;
+  }, [scanIndex, products, addWithExpiryCheck]);
+
+  const handleScanKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void processScanCode(scanInput);
+    }
   };
+
+  // Keyboard-emulation scanner works anywhere on the POS page, not only when
+  // the scan input has focus. Rapid keystrokes ending with Enter are treated as
+  // one barcode; dialogs and real inputs are left alone.
+  useEffect(() => {
+    let buffer = '';
+    let lastAt = 0;
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]:not(#nav-drawer), [role="alertdialog"][aria-modal="true"]')) return;
+      const now = Date.now();
+      if (now - lastAt > 120) buffer = '';
+      lastAt = now;
+      if (e.key === 'Enter') {
+        if (buffer.length >= 3) {
+          e.preventDefault();
+          void processScanCode(buffer);
+        }
+        buffer = '';
+        return;
+      }
+      if (e.key.length === 1) buffer += e.key;
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [processScanCode]);
 
   const setLineQty = useCallback((key: string, qty: number) => {
     const item = cartItems.find((i) => cartKey(i.productId, i.unitId) === key);
@@ -366,22 +501,17 @@ export default function KasirPage() {
   };
 
   const confirmVoid = async () => {
-    const token = getSessionToken();
-    if (!token) {
-      setVoidError(true);
-      return;
-    }
-    const session = decodeSessionToken<{ userId: string; role: string }>(token);
+    const session = getSessionInfo();
     if (!session?.userId) {
       setVoidError(true);
       return;
     }
     setIsVoidVerifying(true);
     try {
-      const res = await fetch('/api/auth/pin-verify', {
+      const res = await fetch('/api/auth/verify-admin-pin', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify({ userId: session.userId, pin: voidPin }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: voidPin }),
       });
       if (res.ok) {
         removeFromCart(voidTargetKey!);
@@ -419,46 +549,41 @@ export default function KasirPage() {
 
   // processPayment — writes to WatermelonDB (5.3), never fetch/API (critical constraint)
   const processPayment = useCallback(async () => {
+    if (payingRef.current) return;
     if (cartItems.length === 0) return;
     if (paymentMethod === 'Tunai' && cashReceived < total) return;
     const actualCash = paymentMethod === 'Tunai' ? cashReceived : total;
     const txRef = uuidv4();
     const receiptNumber = `RCP-${txRef.slice(0, 8).toUpperCase()}`;
 
-    // Write transaction to WatermelonDB — NEVER call fetch/API directly
-    if (db) {
-      try {
-        await db.write(async () => {
-          const txCollection = db.collections.get('transactions');
-          await txCollection.create((tx: any) => {
-            tx._raw.id = txRef;
-            tx.branchId = 'local'; // will be overwritten by sync with real branchId from JWT
-            tx.cashierId = sessionPayload?.userId ?? 'local';
-            tx.paymentMethod = paymentMethod.toLowerCase();
-            tx.totalAmount = total;
-            tx.cashReceived = actualCash;
-            tx.status = 'pending_sync';
-            // synced_at stays null until sync engine processes it
-          });
-          const itemsCollection = db.collections.get('transaction_items');
-          for (const item of cartItems) {
-            await itemsCollection.create((ti: any) => {
-              ti.transactionId = txRef;
-              ti.productId = item.productId;
-              ti.productName = item.name;
-              ti.quantity = item.quantity;
-              ti.sellingPrice = item.sellingPrice;
-              ti.unitId = item.unitId || null;
-              ti.unitFactor = item.unitFactor;
-            });
-          }
-        });
-        // Trigger background sync after write (5.4)
-        triggerSync();
-      } catch (err) {
-        console.error('Failed to write transaction to WatermelonDB:', err);
-      }
+    payingRef.current = true;
+    setIsPaying(true);
+    try {
+      await persistSale(db as any, {
+        txRef,
+        cashierId: sessionInfo?.userId ?? 'local',
+        customerId: selectedCustomer?.id ?? null,
+        paymentMethod: paymentMethod.toLowerCase(),
+        totalAmount: total,
+        discountAmount: totalDiscount,
+        manualDiscountAmount: manualDiscount,
+        roundingAmount,
+        paymentReference: paymentMethod === 'Tunai' ? null : paymentReference.trim() || null,
+        discountApproval: manualDiscount > 0 ? discountApproval : null,
+        cashReceived: actualCash,
+        items: cartItems,
+      });
+    } catch (err) {
+      console.error('Failed to write transaction to WatermelonDB:', err);
+      toast.error('Transaksi gagal disimpan. Keranjang tidak diubah — coba lagi.');
+      return;
+    } finally {
+      payingRef.current = false;
+      setIsPaying(false);
     }
+
+    // Trigger background sync after the local commit succeeds.
+    triggerSync();
 
     // Build and print receipt — fire-and-forget; never blocks the WatermelonDB write
     const receiptStoreName = storeName;
@@ -474,13 +599,18 @@ export default function KasirPage() {
         unitCode: i.unitCode,
         sellingPrice: i.sellingPrice,
       })),
-      subtotal: total,
+      subtotal,
+      discount: totalDiscount,
+      rounding: roundingAmount,
+      total,
       paymentMethod: paymentMethod,
+      paymentReference: paymentMethod === 'Tunai' ? null : paymentReference.trim() || null,
       cashReceived: paymentMethod === 'Tunai' ? cashReceived : total,
       change: paymentMethod === 'Tunai' ? change : 0,
     };
     printReceipt(receiptData).catch(() => {
       // Print failure must NOT roll back the WatermelonDB write (critical constraint)
+      toast.warning('Struk gagal dicetak — gunakan Riwayat struk untuk cetak ulang.');
     });
 
     // P1-D: snapshot cart before clearing
@@ -493,7 +623,159 @@ export default function KasirPage() {
     storeClearCart();
     setCustomerId('');
     setCashReceived(0);
-  }, [cartItems, paymentMethod, cashReceived, total, change, isOnline, db, triggerSync, storeClearCart]);
+    setManualDiscountInput('');
+    setDiscountApproval(null);
+    setDiscountApprover('');
+    setPaymentReference('');
+    setRoundingEnabled(false);
+  }, [cartItems, paymentMethod, cashReceived, subtotal, totalDiscount, manualDiscount, roundingAmount, total, change, isOnline, db, triggerSync, storeClearCart, selectedCustomer?.id, sessionInfo?.userId, storeName, branchName, printReceipt, paymentReference, discountApproval]);
+
+  const fetchCashSummary = useCallback(async () => {
+    try {
+      const res = await fetch('/api/reports/shift/open');
+      if (!res.ok) return;
+      const json = await res.json();
+      setCashSummary(json);
+    } catch {
+      // ignore — dialog remains usable for manual close
+    }
+  }, []);
+
+  const approveManualDiscount = async () => {
+    if (!/^\d{4,6}$/.test(discountPin)) {
+      setDiscountError('PIN harus 4–6 digit angka.');
+      return;
+    }
+    setIsApprovingDiscount(true);
+    setDiscountError('');
+    try {
+      const res = await fetch('/api/auth/verify-admin-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: discountPin }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.approvalToken) {
+        setDiscountError(json.error || 'PIN admin salah.');
+        return;
+      }
+      setDiscountApproval(json.approvalToken);
+      setDiscountApprover(json.approverName || 'Admin');
+      setShowDiscountDialog(false);
+      setDiscountPin('');
+      toast.success(`Diskon manual disetujui ${json.approverName || 'admin'}.`);
+    } catch {
+      setDiscountError('Gagal memverifikasi PIN admin.');
+    } finally {
+      setIsApprovingDiscount(false);
+    }
+  };
+
+  const submitCashEntry = async (type: 'opening' | 'in' | 'out', amount: number, note?: string) => {
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast.error('Jumlah kas harus lebih dari 0.');
+      return;
+    }
+    setSavingCash(true);
+    try {
+      const res = await fetch('/api/reports/shift/cash', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, amount, note }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Gagal menyimpan kas laci');
+      toast.success(type === 'opening' ? 'Kas awal disimpan.' : type === 'in' ? 'Kas masuk dicatat.' : 'Kas keluar dicatat.');
+      if (type === 'opening') setOpeningCashInput('');
+      else { setCashMoveAmount(''); setCashMoveNote(''); }
+      await fetchCashSummary();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan kas laci');
+    } finally {
+      setSavingCash(false);
+    }
+  };
+
+  const openReceiptHistory = async () => {
+    if (!db) return;
+    try {
+      const txs = await db.collections.get('transactions').query(Q.sortBy('created_at', Q.desc), Q.take(20)).fetch();
+      const rows = [];
+      for (const raw of txs as any[]) {
+        const items = await db.collections.get('transaction_items').query(Q.where('transaction_id', raw.id)).fetch();
+        rows.push({
+          id: raw.id,
+          receiptNumber: `RCP-${String(raw.id).slice(0, 8).toUpperCase()}`,
+          transactionDate: raw._raw?.created_at ?? Date.now(),
+          totalAmount: Number(raw.totalAmount ?? 0),
+          discountAmount: Number(raw.discountAmount ?? 0),
+          roundingAmount: Number(raw.roundingAmount ?? 0),
+          paymentMethod: String(raw.paymentMethod ?? 'tunai'),
+          cashReceived: Number(raw.cashReceived ?? 0),
+          paymentReference: raw.paymentReference ?? null,
+          items: (items as any[]).map((it) => ({
+            name: String(it.productName ?? 'Item'),
+            quantity: Number(it.quantity ?? 0),
+            sellingPrice: Number(it.sellingPrice ?? 0),
+          })),
+        });
+      }
+      setReceiptHistory(rows);
+      setShowReceiptHistory(true);
+    } catch (err) {
+      console.error('Gagal memuat riwayat struk:', err);
+      toast.error('Gagal memuat riwayat struk.');
+    }
+  };
+
+  const reprintReceipt = (row: (typeof receiptHistory)[number]) => {
+    const subtotalValue = row.items.reduce((sum, item) => sum + item.quantity * item.sellingPrice, 0);
+    printReceipt({
+      storeName,
+      branchName,
+      receiptRef: row.id,
+      transactionDate: new Date(row.transactionDate),
+      items: row.items,
+      subtotal: subtotalValue,
+      discount: row.discountAmount,
+      rounding: row.roundingAmount,
+      total: row.totalAmount,
+      paymentMethod: row.paymentMethod,
+      paymentReference: row.paymentReference,
+      cashReceived: row.cashReceived,
+      change: Math.max(0, row.cashReceived - row.totalAmount),
+    }).then(() => toast.success('Struk dicetak ulang.')).catch(() => toast.error('Gagal mencetak struk.'));
+  };
+
+  const handleCloseShift = async () => {
+    const cash = Number(shiftCash);
+    if (!Number.isFinite(cash) || cash < 0 || shiftCash === '') {
+      toast.error('Masukkan jumlah kas fisik.');
+      return;
+    }
+    setIsClosingShift(true);
+    try {
+      const res = await fetch('/api/reports/shift/close', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cashAmount: cash, note: shiftNote }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Gagal menutup shift');
+      toast.success(
+        json.status === 'ok'
+          ? 'Shift ditutup. Kas sesuai.'
+          : `Shift ditutup. Selisih ${formatIDR(json.variance)} perlu ditinjau.`,
+      );
+      setShowShiftDialog(false);
+      setShiftCash('');
+      setShiftNote('');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menutup shift');
+    } finally {
+      setIsClosingShift(false);
+    }
+  };
 
   // Keyboard shortcuts: F4 = Hold, F9 = Pay
   useEffect(() => {
@@ -553,23 +835,55 @@ export default function KasirPage() {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">Antrean normal</span>
+            <button
+              type="button"
+              onClick={() => { setShowShiftDialog(true); void fetchCashSummary(); }}
+              className="px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#cbd2dc] bg-white text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] cursor-pointer"
+            >
+              Tutup shift
+            </button>
+            <button
+              type="button"
+              onClick={() => { setShowCashDialog(true); void fetchCashSummary(); }}
+              className="px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#cbd2dc] bg-white text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] cursor-pointer"
+            >
+              Kas laci
+            </button>
+            <button
+              type="button"
+              onClick={() => void openReceiptHistory()}
+              className="px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#cbd2dc] bg-white text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] cursor-pointer"
+            >
+              Riwayat struk
+            </button>
             {/* Printer connect button — hidden if WebUSB not supported */}
             {printerSupported ? (
-              <button
-                type="button"
-                onClick={connectPrinter}
-                className={cn(
-                  'flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[8px] border transition-colors cursor-pointer',
-                  printerConnected
-                    ? 'bg-[#e3f4e9] border-[#7cc49b] text-[#136b3f]'
-                    : 'bg-white border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f]'
-                )}
-                aria-label={printerConnected ? 'Printer terhubung' : 'Hubungkan printer'}
-              >
-                <span className={cn('w-2 h-2 rounded-full', printerConnected ? 'bg-[#136b3f]' : 'bg-[#8a94a3]')} aria-hidden="true" />
-                <Printer className="w-3.5 h-3.5" />
-                {printerConnected ? 'Printer terhubung' : 'Hubungkan Printer'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => { if (printerConnected) setShowPrinterDialog(true); else void connectPrinter(); }}
+                  className={cn(
+                    'flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[8px] border transition-colors cursor-pointer',
+                    printerConnected
+                      ? 'bg-[#e3f4e9] border-[#7cc49b] text-[#136b3f]'
+                      : 'bg-white border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f]'
+                  )}
+                  aria-label={printerConnected ? 'Printer terhubung' : 'Hubungkan printer'}
+                  title={printerConnected ? 'Buka pengaturan printer' : undefined}
+                >
+                  <span className={cn('w-2 h-2 rounded-full', printerConnected ? 'bg-[#136b3f]' : 'bg-[#8a94a3]')} aria-hidden="true" />
+                  <Printer className="w-3.5 h-3.5" />
+                  {printerConnected ? 'Printer terhubung' : 'Hubungkan Printer'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPrinterDialog(true)}
+                  className="px-2 py-1.5 text-xs font-semibold rounded-[8px] border border-[#cbd2dc] bg-white text-[#5a6675] hover:border-[#0f6d5f] cursor-pointer"
+                  aria-label="Pengaturan printer"
+                >
+                  ⚙
+                </button>
+              </>
             ) : (
               /* Fallback icon when WebUSB not supported */
               <span title="Cetak via dialog browser" className="flex items-center gap-1 px-2 py-1 text-xs text-[#5a6675]">
@@ -608,7 +922,7 @@ export default function KasirPage() {
         </div>
         <div className="p-4 lg:p-5 space-y-4">
           {/* Scan Input */}
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
+          <div>
             {/* P0-B: scan-shake wrapper */}
             <div
               className={cn('relative', shaking && 'scan-shake')}
@@ -625,17 +939,6 @@ export default function KasirPage() {
                 className="w-full min-h-[48px] pl-10 pr-3 text-[15px] border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
               />
             </div>
-            <button
-              type="button"
-              disabled
-              title="Kamera SKU — segera hadir"
-              aria-describedby="camera-hint"
-              className="flex items-center justify-center gap-2 min-h-[48px] px-4 text-[15px] font-semibold bg-white border border-[#cbd2dc] rounded-[10px] opacity-50 cursor-not-allowed"
-            >
-              <Sparkles className="w-4 h-4" />
-              Aktifkan kamera
-            </button>
-            <p id="camera-hint" className="sr-only">Fitur kamera SKU akan segera tersedia</p>
           </div>
           <p className="text-xs text-[#5a6675]">Scanner fisik otomatis mengisi kolom ini. Tekan Enter untuk menambah barang.</p>
           {/* P0-B: Scan error alert */}
@@ -666,9 +969,8 @@ export default function KasirPage() {
                         setExpiryBlockedMessage('Produk tidak dapat dijual — batch kedaluwarsa atau diblokir.');
                         return;
                       }
-                      addToCart(item);
-                      setScanInput('');
-                      setTimeout(() => scanInputRef.current?.focus(), 0);
+                      void addWithExpiryCheck(item);
+                      setScanInput('');                      setTimeout(() => scanInputRef.current?.focus(), 0);
                     }}
                     className="flex w-full items-center justify-between gap-3 px-3 py-2.5 border border-transparent rounded-[10px] bg-[#f7f8fa] text-left cursor-pointer hover:border-[#0f6d5f] hover:bg-[#e2f2ee] disabled:opacity-60 disabled:cursor-not-allowed"
                   >
@@ -698,7 +1000,7 @@ export default function KasirPage() {
                 <li key={product.sku}>
                   <button
                     type="button"
-                    onClick={() => { addToCart(product); setTimeout(() => scanInputRef.current?.focus(), 0); }}
+                    onClick={() => { void addWithExpiryCheck(product); setTimeout(() => scanInputRef.current?.focus(), 0); }}
                     disabled={product.blocked}
                     className={cn(
                       'w-full h-full grid gap-2 content-start p-3 text-left border rounded-[10px] transition-all cursor-pointer',
@@ -871,13 +1173,71 @@ export default function KasirPage() {
           <dl className="grid gap-2 p-4 lg:p-5 border-t border-[#e2e6ec]">
             <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
               <dt>Subtotal</dt>
-              <dd className="tabular-nums">{formatIDR(total)}</dd>
+              <dd className="tabular-nums">{formatIDR(subtotal)}</dd>
             </div>
             {/* P2-D: hide discount row when zero */}
             {discount > 0 && (
               <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
-                <dt>Diskon member</dt>
+                <dt>Diskon member{discountPercent > 0 ? ` (${discountPercent}%)` : ''}</dt>
                 <dd className="tabular-nums">−{formatIDR(discount)}</dd>
+              </div>
+            )}
+            <div className="grid gap-1.5">
+              <label htmlFor="manual-discount" className="text-xs font-medium text-[#5a6675]">Diskon manual (Rp)</label>
+              <div className="flex items-center gap-2">
+                <NumericFormat
+                  id="manual-discount"
+                  value={manualDiscountInput}
+                  onValueChange={({ value }) => {
+                    setManualDiscountInput(value);
+                    setDiscountApproval(null);
+                    setDiscountApprover('');
+                  }}
+                  thousandSeparator="."
+                  decimalSeparator=","
+                  prefix="Rp"
+                  allowNegative={false}
+                  placeholder="Rp0"
+                  inputMode="numeric"
+                  className="min-h-[40px] w-full px-3 text-sm tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                />
+                {manualDiscount > 0 && (
+                  discountApproval ? (
+                    <span className="text-xs font-medium text-[#136b3f] whitespace-nowrap">✓ {discountApprover}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => { setShowDiscountDialog(true); setDiscountPin(''); setDiscountError(''); }}
+                      className="min-h-[40px] px-3 text-xs font-semibold rounded-[10px] border border-[#0f6d5f] text-[#0f6d5f] hover:bg-[#e2f2ee] cursor-pointer whitespace-nowrap"
+                    >
+                      Otorisasi
+                    </button>
+                  )
+                )}
+              </div>
+              {manualDiscount > 0 && !discountApproval && (
+                <span className="text-[11px] text-[#8a5300]">Diskon manual butuh PIN admin sebelum pembayaran.</span>
+              )}
+            </div>
+            {manualDiscount > 0 && (
+              <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
+                <dt>Diskon manual</dt>
+                <dd className="tabular-nums">−{formatIDR(manualDiscount)}</dd>
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-xs text-[#5a6675] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={roundingEnabled}
+                onChange={(e) => setRoundingEnabled(e.target.checked)}
+                className="h-4 w-4 accent-[#0f6d5f]"
+              />
+              Bulatkan total ke Rp100 terdekat
+            </label>
+            {roundingEnabled && roundingAmount !== 0 && (
+              <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
+                <dt>Pembulatan</dt>
+                <dd className="tabular-nums">{roundingAmount > 0 ? '+' : '−'}{formatIDR(Math.abs(roundingAmount))}</dd>
               </div>
             )}
             {/* P3: 20px/700, A11y-B: aria-live on total */}
@@ -914,6 +1274,22 @@ export default function KasirPage() {
                 </button>
               ))}
             </div>
+
+            {paymentMethod !== 'Tunai' && (
+              <div className="grid gap-1">
+                <label htmlFor="payment-reference" className="text-xs font-medium text-[#5a6675]">
+                  Nomor referensi {paymentMethod}
+                </label>
+                <input
+                  id="payment-reference"
+                  type="text"
+                  value={paymentReference}
+                  onChange={(e) => setPaymentReference(e.target.value.slice(0, 100))}
+                  placeholder="mis. nomor approval / referensi"
+                  className="min-h-[44px] w-full px-3 text-[15px] border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                />
+              </div>
+            )}
 
             {/* Cash Input */}
             {paymentMethod === 'Tunai' && (
@@ -996,7 +1372,7 @@ export default function KasirPage() {
             <button
               type="button"
               onClick={processPayment}
-              disabled={cart.length === 0 || (paymentMethod === 'Tunai' && cashReceived < total)}
+              disabled={isPaying || cart.length === 0 || (manualDiscount > 0 && !discountApproval) || (paymentMethod === 'Tunai' && cashReceived < total)}
               className="flex items-center justify-center gap-2 min-h-[48px] w-full px-4 text-[15px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
             >
               <Check className="w-4 h-4" />
@@ -1132,7 +1508,7 @@ export default function KasirPage() {
               )}
               <div className="flex gap-2 p-3 rounded-[10px] bg-[#e8eef7] text-[#12507f] text-xs">
                 <Printer className="w-4 h-4 flex-none" />
-                <span>Struk tercetak di printer kasir. Antrean berikutnya siap dilayani.</span>
+                <span>Struk diproses ke printer. Jika dialog cetak browser muncul, selesaikan pencetakan.</span>
               </div>
             </div>
             <div className="flex justify-end gap-2 p-4 lg:p-5 border-t border-[#e2e6ec] bg-[#f7f8fa]">
@@ -1188,6 +1564,248 @@ export default function KasirPage() {
               >
                 Ganti keranjang
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Close shift dialog */}
+      {showShiftDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="shift-dialog-title" className="w-[min(440px,92vw)] bg-white border border-[#e2e6ec] rounded-[14px]">
+            <div className="p-5 grid gap-3">
+              <h2 id="shift-dialog-title" className="m-0 text-lg font-bold">Tutup shift kasir</h2>
+              <p className="m-0 text-xs text-[#5a6675]">
+                Hitung uang tunai di laci, lalu masukkan jumlahnya. Sistem menghitung kas seharusnya dari transaksi tunai sejak tutup shift terakhir di perangkat ini.
+              </p>
+              {cashSummary && (
+                <div className="rounded-[10px] bg-[#f7f8fa] border border-[#e2e6ec] p-3 text-xs text-[#5a6675] grid gap-1">
+                  <div className="flex justify-between"><span>Kas awal</span><span className="tabular-nums">{formatIDR(cashSummary.openingCash)}</span></div>
+                  <div className="flex justify-between"><span>Penjualan tunai</span><span className="tabular-nums">{formatIDR(cashSummary.cashSales)}</span></div>
+                  <div className="flex justify-between"><span>Kas masuk / keluar</span><span className="tabular-nums">+{formatIDR(cashSummary.cashIn)} / −{formatIDR(cashSummary.cashOut)}</span></div>
+                  <div className="flex justify-between font-semibold text-[#182230]"><span>Kas seharusnya</span><span className="tabular-nums">{formatIDR(cashSummary.expectedCash)}</span></div>
+                </div>
+              )}
+              <div className="grid gap-1">
+                <label htmlFor="shift-cash-pos" className="text-xs font-medium text-[#5a6675]">Kas fisik (Rp)</label>
+                <input
+                  id="shift-cash-pos"
+                  type="number"
+                  min={0}
+                  step={1000}
+                  value={shiftCash}
+                  onChange={(e) => setShiftCash(e.target.value)}
+                  placeholder="0"
+                  className="min-h-[44px] px-3 text-[15px] tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                />
+              </div>
+              <div className="grid gap-1">
+                <label htmlFor="shift-note-pos" className="text-xs font-medium text-[#5a6675]">Catatan (opsional)</label>
+                <textarea
+                  id="shift-note-pos"
+                  value={shiftNote}
+                  onChange={(e) => setShiftNote(e.target.value)}
+                  className="min-h-[70px] px-3 py-2 text-sm border border-[#cbd2dc] rounded-[10px] resize-y focus:outline-none focus:border-[#0f6d5f]"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
+              <button
+                type="button"
+                onClick={() => setShowShiftDialog(false)}
+                className="min-h-[42px] px-4 text-sm font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseShift}
+                disabled={isClosingShift}
+                className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer disabled:opacity-55"
+              >
+                {isClosingShift ? 'Menutup…' : 'Tutup shift'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Printer settings dialog */}
+      {showPrinterDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="printer-dialog-title" className="w-[min(440px,92vw)] bg-white border border-[#e2e6ec] rounded-[14px]">
+            <div className="p-5 grid gap-3">
+              <h2 id="printer-dialog-title" className="m-0 text-lg font-bold">Pengaturan printer</h2>
+              <p className="m-0 text-xs text-[#5a6675]">
+                {printerSupported
+                  ? printerConnected
+                    ? `Terhubung: ${printerDeviceName ?? 'Printer USB'}`
+                    : 'Printer belum terhubung. Gunakan browser Chromium dengan dukungan WebUSB; browser lain memakai dialog cetak.'
+                  : 'Browser ini tidak mendukung WebUSB. Struk dicetak lewat dialog cetak browser.'}
+              </p>
+              <div className="grid gap-1">
+                <label htmlFor="printer-paper" className="text-xs font-medium text-[#5a6675]">Lebar kertas</label>
+                <select
+                  id="printer-paper"
+                  value={printerProfile.paperWidth}
+                  onChange={(e) => setPrinterProfile({ ...printerProfile, paperWidth: Number(e.target.value) === 80 ? 80 : 58 })}
+                  className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] px-3 text-sm focus:outline-none focus:border-[#0f6d5f]"
+                >
+                  <option value={58}>58 mm (32 karakter)</option>
+                  <option value={80}>80 mm (48 karakter)</option>
+                </select>
+              </div>
+              <div className="grid gap-1">
+                <label htmlFor="printer-codepage" className="text-xs font-medium text-[#5a6675]">Code page</label>
+                <select
+                  id="printer-codepage"
+                  value={printerProfile.codepage}
+                  onChange={(e) => setPrinterProfile({ ...printerProfile, codepage: e.target.value === 'CP1252' ? 'CP1252' : 'CP437' })}
+                  className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] px-3 text-sm focus:outline-none focus:border-[#0f6d5f]"
+                >
+                  <option value="CP437">CP437 (default ESC/POS)</option>
+                  <option value="CP1252">Windows-1252 (CP1252)</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void testPrint(storeName, branchName)}
+                  className="min-h-[40px] px-3 text-sm font-semibold rounded-[10px] border border-[#0f6d5f] text-[#0f6d5f] hover:bg-[#e2f2ee] cursor-pointer"
+                >
+                  Test print
+                </button>
+                {printerSupported && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowPrinterDialog(false); void connectPrinter(); }}
+                    className="min-h-[40px] px-3 text-sm font-semibold rounded-[10px] border border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] cursor-pointer"
+                  >
+                    {printerConnected ? 'Ganti printer' : 'Hubungkan printer'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void reconnectPrinter()}
+                  className="min-h-[40px] px-3 text-sm font-semibold rounded-[10px] border border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] cursor-pointer"
+                >
+                  Reconnect
+                </button>
+              </div>
+            </div>
+            <div className="flex justify-end p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
+              <button type="button" onClick={() => setShowPrinterDialog(false)} className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer">Tutup</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manual discount admin approval dialog */}
+      {showDiscountDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="discount-dialog-title" className="w-[min(440px,92vw)] bg-white border border-[#e2e6ec] rounded-[14px]">
+            <div className="p-5 grid gap-3">
+              <h2 id="discount-dialog-title" className="m-0 text-lg font-bold">Otorisasi diskon manual</h2>
+              <p className="m-0 text-xs text-[#5a6675]">
+                Diskon manual {formatIDR(manualDiscount)} memerlukan PIN admin/owner. Otorisasi berlaku 12 jam untuk perangkat ini.
+              </p>
+              <div className="grid gap-1">
+                <label htmlFor="discount-pin" className="text-xs font-medium text-[#5a6675]">PIN admin</label>
+                <input
+                  id="discount-pin"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={discountPin}
+                  onChange={(e) => { setDiscountPin(e.target.value.replace(/\D/g, '').slice(0, 6)); setDiscountError(''); }}
+                  className="min-h-[44px] px-3 text-center text-[22px] tabular-nums tracking-widest border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                />
+              </div>
+              {discountError && <p className="m-0 text-xs font-medium text-[#a52b22]">{discountError}</p>}
+            </div>
+            <div className="flex justify-end gap-2 p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
+              <button type="button" onClick={() => setShowDiscountDialog(false)} className="min-h-[42px] px-4 text-sm font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer">Batal</button>
+              <button type="button" onClick={() => void approveManualDiscount()} disabled={isApprovingDiscount} className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer disabled:opacity-55">
+                {isApprovingDiscount ? 'Memverifikasi…' : 'Setujui diskon'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Local receipt history */}
+      {showReceiptHistory && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="receipt-history-title" className="w-[min(520px,92vw)] max-h-[85vh] overflow-y-auto bg-white border border-[#e2e6ec] rounded-[14px]">
+            <div className="p-5 grid gap-3">
+              <h2 id="receipt-history-title" className="m-0 text-lg font-bold">Riwayat struk lokal</h2>
+              <p className="m-0 text-xs text-[#5a6675]">20 transaksi terakhir yang tersimpan di perangkat ini.</p>
+              {receiptHistory.length === 0 ? (
+                <p className="m-0 text-sm text-[#5a6675]">Belum ada transaksi lokal.</p>
+              ) : (
+                <ul className="grid gap-2 list-none m-0 p-0">
+                  {receiptHistory.map((row) => (
+                    <li key={row.id} className="flex items-center justify-between gap-3 p-3 border border-[#e2e6ec] rounded-[10px]">
+                      <div className="min-w-0">
+                        <p className="m-0 text-sm font-semibold tabular-nums">{row.receiptNumber}</p>
+                        <p className="m-0 text-xs text-[#5a6675]">
+                          {new Date(row.transactionDate).toLocaleString('id-ID')} · {row.paymentMethod} · {row.items.length} item
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 flex-none">
+                        <strong className="text-sm tabular-nums">{formatIDR(row.totalAmount)}</strong>
+                        <button type="button" onClick={() => reprintReceipt(row)} className="px-3 py-1.5 text-xs font-medium text-[#0f6d5f] border border-[#0f6d5f] rounded-[6px] hover:bg-[#e2f2ee] cursor-pointer">Cetak ulang</button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="flex justify-end p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
+              <button type="button" onClick={() => setShowReceiptHistory(false)} className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer">Tutup</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cash drawer dialog */}
+      {showCashDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="cash-dialog-title" className="w-[min(460px,92vw)] bg-white border border-[#e2e6ec] rounded-[14px]">
+            <div className="p-5 grid gap-3">
+              <h2 id="cash-dialog-title" className="m-0 text-lg font-bold">Kas laci</h2>
+              {cashSummary ? (
+                <div className="rounded-[10px] bg-[#f7f8fa] border border-[#e2e6ec] p-3 text-xs text-[#5a6675] grid gap-1">
+                  <div className="flex justify-between"><span>Kas awal</span><span className="tabular-nums">{formatIDR(cashSummary.openingCash)}</span></div>
+                  <div className="flex justify-between"><span>Penjualan tunai</span><span className="tabular-nums">{formatIDR(cashSummary.cashSales)}</span></div>
+                  <div className="flex justify-between"><span>Kas masuk</span><span className="tabular-nums">{formatIDR(cashSummary.cashIn)}</span></div>
+                  <div className="flex justify-between"><span>Kas keluar</span><span className="tabular-nums">{formatIDR(cashSummary.cashOut)}</span></div>
+                  <div className="flex justify-between font-semibold text-[#182230]"><span>Kas seharusnya</span><span className="tabular-nums">{formatIDR(cashSummary.expectedCash)}</span></div>
+                </div>
+              ) : (
+                <p className="m-0 text-xs text-[#5a6675]">Memuat ringkasan kas…</p>
+              )}
+              {(!cashSummary || cashSummary.openingCash === 0) && (
+                <div className="grid gap-2 border-t border-[#e2e6ec] pt-3">
+                  <label htmlFor="opening-cash" className="text-xs font-medium text-[#5a6675]">Kas awal shift (Rp)</label>
+                  <div className="flex gap-2">
+                    <input id="opening-cash" type="number" min={0} step={1000} value={openingCashInput} onChange={(e) => setOpeningCashInput(e.target.value)} placeholder="0" className="min-h-[42px] w-full px-3 text-sm tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]" />
+                    <button type="button" disabled={savingCash} onClick={() => void submitCashEntry('opening', Number(openingCashInput))} className="min-h-[42px] px-3 text-sm font-semibold text-white bg-[#0f6d5f] rounded-[10px] hover:opacity-90 disabled:opacity-55 cursor-pointer whitespace-nowrap">Simpan kas awal</button>
+                  </div>
+                </div>
+              )}
+              <div className="grid gap-2 border-t border-[#e2e6ec] pt-3">
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setCashMoveType('in')} className={cn('flex-1 min-h-[36px] rounded-[8px] border text-xs font-semibold cursor-pointer', cashMoveType === 'in' ? 'border-[#0f6d5f] bg-[#e2f2ee] text-[#0b564a]' : 'border-[#cbd2dc] bg-white text-[#5a6675]')}>Kas masuk</button>
+                  <button type="button" onClick={() => setCashMoveType('out')} className={cn('flex-1 min-h-[36px] rounded-[8px] border text-xs font-semibold cursor-pointer', cashMoveType === 'out' ? 'border-[#0f6d5f] bg-[#e2f2ee] text-[#0b564a]' : 'border-[#cbd2dc] bg-white text-[#5a6675]')}>Kas keluar</button>
+                </div>
+                <input type="number" min={0} step={1000} value={cashMoveAmount} onChange={(e) => setCashMoveAmount(e.target.value)} placeholder="Jumlah (Rp)" aria-label="Jumlah kas masuk atau keluar" className="min-h-[42px] px-3 text-sm tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]" />
+                <input type="text" value={cashMoveNote} onChange={(e) => setCashMoveNote(e.target.value)} placeholder="Catatan (opsional)" aria-label="Catatan kas laci" className="min-h-[42px] px-3 text-sm border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]" />
+                <button type="button" disabled={savingCash} onClick={() => void submitCashEntry(cashMoveType, Number(cashMoveAmount), cashMoveNote)} className="min-h-[42px] px-3 text-sm font-semibold text-white bg-[#0f6d5f] rounded-[10px] hover:opacity-90 disabled:opacity-55 cursor-pointer">Catat {cashMoveType === 'in' ? 'kas masuk' : 'kas keluar'}</button>
+              </div>
+            </div>
+            <div className="flex justify-end p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
+              <button type="button" onClick={() => setShowCashDialog(false)} className="min-h-[42px] px-4 text-sm font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer">Tutup</button>
             </div>
           </div>
         </div>

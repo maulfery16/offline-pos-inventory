@@ -5,11 +5,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
 import { requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // PATCH /api/branches/[id] — update name and/or address of a branch
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params;
   try {
     const denied = await requireRole(request, ['admin', 'owner']);
     if (denied) return denied;
@@ -17,8 +19,6 @@ export async function PATCH(
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
-
-    const { id } = params;
     const body = await request.json();
     const { name, address } = body as { name?: string; address?: string | null };
 
@@ -53,7 +53,7 @@ export async function PATCH(
     ) {
       return NextResponse.json({ error: 'Cabang tidak ditemukan' }, { status: 404 });
     }
-    console.error('[PATCH /api/branches/[id]]', error);
+    logError('[PATCH /api/branches/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

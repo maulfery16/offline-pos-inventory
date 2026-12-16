@@ -17,16 +17,20 @@ export const productFormSchema = z.object({
 });
 
 export const inboundHeaderSchema = z.object({
-  supplier: z.string().min(1, 'Supplier wajib diisi'),
+  supplierId: z.string().min(1, 'Supplier wajib dipilih'),
   invoice: z.string().min(1, 'Nomor faktur wajib diisi'),
   date: dateStr,
   warehouse: z.string().min(1, 'Gudang tujuan wajib diisi'),
+  discount: z.coerce.number().min(0, 'Diskon tidak boleh negatif').default(0),
+  freight: z.coerce.number().min(0, 'Ongkos kirim tidak boleh negatif').default(0),
 });
 
 export const inboundLineSchema = z.object({
+  unitId: z.string().uuid('Satuan wajib dipilih'),
   qty: z.coerce.number().int().min(1, 'Qty minimal 1'),
+  bonusQty: z.coerce.number().int().min(0, 'Bonus tidak boleh negatif').default(0),
   cost: z.coerce.number().min(0, 'HPP tidak boleh negatif'),
-  margin: z.coerce.number().min(0, 'Margin minimal 0').max(100, 'Margin maksimal 100'),
+  discount: z.coerce.number().min(0, 'Diskon tidak boleh negatif').default(0),
   batch: z.string().min(1, 'No. batch wajib diisi'),
   expiry: z
     .string()

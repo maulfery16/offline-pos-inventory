@@ -58,3 +58,13 @@ next-env.d.ts
 # Konfigurasi tool lokal per-mesin
 .mcp.json
 opencode.jsonc
+
+# Impeccable review artifacts
+.impeccable/review/
+
+# Playwright
+/test-results/
+/playwright-report/
+
+# DB backups
+/backups/

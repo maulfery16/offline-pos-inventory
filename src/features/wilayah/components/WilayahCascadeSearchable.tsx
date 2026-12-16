@@ -9,7 +9,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/shared/components/ui/select';
-import { Input } from '@/shared/components/ui/input';
 import { FieldError } from '@/shared/components/forms/FieldError';
 import type {
   KabupatenItem,
@@ -29,7 +28,7 @@ type WilayahErrors = Partial<Record<keyof WilayahValue, string>>;
 
 interface WilayahCascadeSearchableProps {
   value: WilayahValue;
-  onChange: (val: WilayahValue) => void;
+  onChange: (_val: WilayahValue) => void;
   disabled?: boolean;
 }
 
@@ -79,7 +78,7 @@ function filterByQuery<T extends { name: string }>(items: T[], query: string): T
 
 interface SearchInputProps {
   value: string;
-  onChange: (v: string) => void;
+  onChange: (_v: string) => void;
   placeholder?: string;
 }
 
