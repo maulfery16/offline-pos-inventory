@@ -8,12 +8,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import Product from '@/core/db/models/Product';
-import InventoryBatch from '@/core/db/models/InventoryBatch';
-import { useInventoryBatches, usePosMasterData, useProducts } from '@/core/db/hooks';
-import { useSyncContext } from '@/core/sync/SyncContext';
+import { useInventoryStock, type InventoryBatch, type InventoryProduct } from '@/features/inventory/hooks/useInventoryStock';
 import { apiFetch, decodeSessionRole, getSessionInfo } from '@/core/auth/client';
-import { useOnlineStatus } from '@/shared/hooks';
 import { cn, formatDate } from '@/shared/utils';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle,
@@ -70,7 +66,7 @@ const todayInput = (): string => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
-function buildRows(products: Product[], batches: InventoryBatch[]): BatchRow[] {
+function buildRows(products: InventoryProduct[], batches: InventoryBatch[]): BatchRow[] {
   const productById = new Map(products.map((product) => [product.id, product]));
   return batches
     .filter((batch) => batch.currentQty > 0)
@@ -95,11 +91,12 @@ function buildRows(products: Product[], batches: InventoryBatch[]): BatchRow[] {
 
 export default function TransferGudangPage() {
   const router = useRouter();
-  const isOnline = useOnlineStatus();
-  const { triggerSync, pendingCount, isSyncing } = useSyncContext();
-  const { products, isLoading: productsLoading } = useProducts();
-  const { batches, isLoading: batchesLoading } = useInventoryBatches();
-  const { units } = usePosMasterData();
+  const { stock, isLoading: stockLoading, error: stockError, refetch: refetchStock } = useInventoryStock();
+  const products = useMemo(() => stock?.products ?? [], [stock]);
+  const batches = useMemo(() => stock?.batches ?? [], [stock]);
+  const units = useMemo(() => stock?.units ?? [], [stock]);
+  const productsLoading = stockLoading;
+  const batchesLoading = stockLoading;
 
   const [isAdmin, setIsAdmin] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
@@ -203,15 +200,11 @@ export default function TransferGudangPage() {
     );
   });
 
-  const blockedBySync = !isOnline || pendingCount > 0 || isSyncing;
-
   const validationMessage = (() => {
     if (!toBranchId) return 'Cabang tujuan wajib dipilih.';
     if (!transferDate) return 'Tanggal transfer wajib diisi.';
     if (selectedRows.length === 0) return 'Isi qty minimal satu batch.';
     if (invalidKeys.length > 0) return 'Qty harus bilangan bulat antara 1 dan stok batch.';
-    if (!isOnline) return 'Transfer membutuhkan koneksi internet.';
-    if (pendingCount > 0) return 'Sinkronkan transaksi tertunda dulu sebelum transfer.';
     return '';
   })();
 
@@ -226,11 +219,6 @@ export default function TransferGudangPage() {
   };
 
   const postTransfer = async () => {
-    if (blockedBySync) {
-      setConfirmOpen(false);
-      toast.error('Koneksi atau sinkronisasi belum siap.');
-      return;
-    }
     setIsPosting(true);
     try {
       const res = await apiFetch('/api/inventory/transfer', {
@@ -275,7 +263,7 @@ export default function TransferGudangPage() {
       setAttempted(false);
       requestIdRef.current = crypto.randomUUID();
       toast.success(`Transfer ${data.documentNumber} tersimpan.`);
-      void triggerSync();
+      await refetchStock();
       void loadHistory();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Gagal menyimpan transfer');
@@ -307,7 +295,7 @@ export default function TransferGudangPage() {
       setVoidReason('');
       setHistory(null);
       await loadHistory();
-      void triggerSync();
+      await refetchStock();
     } catch (error) {
       setVoidError(error instanceof Error ? error.message : 'Gagal membatalkan transfer');
     } finally {
@@ -337,12 +325,9 @@ export default function TransferGudangPage() {
         </div>
         <button
           type="button"
-          onClick={async () => {
-            try {
-              await triggerSync();
-            } finally {
-              await loadHistory();
-            }
+          onClick={() => {
+            void refetchStock();
+            void loadHistory();
           }}
           className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
         >
@@ -357,24 +342,10 @@ export default function TransferGudangPage() {
         </div>
       )}
 
-      {blockedBySync && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#f0d9b3] bg-[#fdf0da] px-4 py-3 text-[13px] text-[#8a5300]">
-          <span>
-            {!isOnline
-              ? 'Anda sedang offline. Transfer membutuhkan koneksi ke server.'
-              : pendingCount > 0
-                ? `${pendingCount} transaksi belum tersinkron. Sinkronkan dulu agar stok batch akurat.`
-                : 'Sinkronisasi sedang berjalan. Tunggu sebentar.'}
-          </span>
-          {isOnline && pendingCount > 0 && (
-            <button
-              type="button"
-              onClick={() => void triggerSync()}
-              className="rounded-[8px] border border-[#8a5300] px-3 py-1.5 text-xs font-semibold hover:bg-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8a5300]"
-            >
-              Sinkronkan sekarang
-            </button>
-          )}
+      {stockError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
+          <span>{stockError}</span>
+          <button type="button" onClick={() => void refetchStock()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
         </div>
       )}
 
@@ -521,7 +492,7 @@ export default function TransferGudangPage() {
             <button
               type="button"
               onClick={requestPosting}
-              disabled={isPosting || blockedBySync || !isOwner}
+              disabled={isPosting || !isOwner}
               className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] bg-[#0f6d5f] px-4 text-[13px] font-semibold text-white hover:bg-[#0b564a] disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2"
             >
               {isPosting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />}
@@ -763,7 +734,7 @@ export default function TransferGudangPage() {
           <DialogFooter className="flex-row justify-end border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
             <button
               type="button"
-              onClick={() => { setConflicts(null); setQty({}); void triggerSync(); }}
+              onClick={() => { setConflicts(null); setQty({}); void refetchStock(); void loadHistory(); }}
               className="min-h-[42px] rounded-[10px] bg-[#0f6d5f] px-4 text-[13px] font-semibold text-white hover:bg-[#0b564a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2"
             >
               Muat ulang data
