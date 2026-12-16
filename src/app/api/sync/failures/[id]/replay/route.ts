@@ -10,6 +10,7 @@ import {
   type WDBTransactionItemRecord,
   type WDBTransactionRecord,
 } from '@/features/sync/processTransaction';
+import { reportError, requestMeta } from '@/core/observability/logger';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -67,7 +68,7 @@ export async function POST(
       );
     }
   } catch (error) {
-    console.error('[POST /api/sync/failures/[id]/replay]', error);
+    await reportError('[POST /api/sync/failures/[id]/replay]', error, requestMeta(request));
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

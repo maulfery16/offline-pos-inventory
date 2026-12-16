@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getNextCodePreview } from '@/features/suppliers/handlers';
 import { requireActiveDevice } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 
 // GET /api/suppliers/next-code
 export async function GET(request: NextRequest) {
@@ -19,7 +20,7 @@ export async function GET(request: NextRequest) {
     const code = await getNextCodePreview(tenantId);
     return NextResponse.json({ code });
   } catch (error) {
-    console.error('[GET /api/suppliers/next-code]', error);
+    logError('[GET /api/suppliers/next-code]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

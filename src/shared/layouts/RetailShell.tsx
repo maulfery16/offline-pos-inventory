@@ -128,6 +128,7 @@ const settingsNavigationItem: NavigationItem = {
     { label: 'Akun Kasir', href: '/pengaturan/kasir' },
     { label: 'Perangkat',  href: '/pengaturan/perangkat' },
     { label: 'Sinkronisasi', href: '/pengaturan/sinkronisasi' },
+    { label: 'Audit Log', href: '/pengaturan/audit' },
     { label: 'Info Toko',  href: '/pengaturan/info-toko' },
   ],
 };

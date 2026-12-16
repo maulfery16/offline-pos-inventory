@@ -6,6 +6,7 @@ import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { summarizeShift } from '@/features/reports/shiftSummary';
 import { getOpenShiftSummary } from '@/features/reports/getOpenShiftSummary';
+import { logError } from '@/core/observability/logger';
 
 // GET /api/reports/shift/open
 // Open shift summary for the current device, matching what /close records.
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
       ...totals,
     });
   } catch (error) {
-    console.error('[GET /api/reports/shift/open]', error);
+    logError('[GET /api/reports/shift/open]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

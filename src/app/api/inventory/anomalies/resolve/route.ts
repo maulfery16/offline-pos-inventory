@@ -5,6 +5,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { recordMovement } from '@/features/inventory/movements';
+import { logError } from '@/core/observability/logger';
+import { writeAudit } from '@/core/audit/logAudit';
 
 interface LockedBatch {
   id: string;
@@ -94,9 +96,21 @@ export async function POST(request: NextRequest) {
     if (!result) {
       return NextResponse.json({ error: 'Batch not found' }, { status: 404 });
     }
+    await writeAudit({
+      tenantId,
+      branchId,
+      userId: auth.payload.userId,
+      userName: auth.payload.userName,
+      role: auth.payload.role,
+      action: 'inventory.anomaly_resolve',
+      entityType: 'batch',
+      entityId: batchId,
+      metadata: { correctedQty },
+      request,
+    });
     return NextResponse.json(result, { status: 200 });
   } catch (error) {
-    console.error('[POST /api/inventory/anomalies/resolve]', error);
+    logError('[POST /api/inventory/anomalies/resolve]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

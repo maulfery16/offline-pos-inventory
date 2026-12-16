@@ -108,6 +108,34 @@ export function isDeviceTokenLikelyValid(): boolean {
     return false
   }
 }
+/**
+ * Rotates the stored device token when it expires within 7 days.
+ * Safe to call on dashboard mount; failures are ignored and retried later.
+ */
+export async function refreshDeviceTokenIfNeeded(): Promise<void> {
+  if (!isBrowser()) return
+  const token = getDeviceToken()
+  if (!token) return
+  try {
+    const parts = token.split('.')
+    if (parts.length !== 3) return
+    const payload = JSON.parse(
+      atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))
+    ) as Record<string, unknown>
+    const exp = typeof payload.exp === 'number' ? payload.exp * 1000 : 0
+    const sevenDays = 7 * 24 * 60 * 60 * 1000
+    if (exp && exp - Date.now() > sevenDays) return
+    const res = await fetch('/api/auth/refresh-device', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return
+    const data = (await res.json()) as { token?: string }
+    if (data.token) setDeviceToken(data.token)
+  } catch {
+    // Non-fatal: the current token still works until expiry.
+  }
+}
 // Authorization for auth/re-registration calls that need the device JWT.
 export function getDeviceAuthHeaders(): Record<string, string> {
   const token = getDeviceToken()

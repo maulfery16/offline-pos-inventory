@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
 import { requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // GET /api/devices
 export async function GET(request: NextRequest) {
   try {
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ devices });
   } catch (error) {
-    console.error('[GET /api/devices]', error);
+    logError('[GET /api/devices]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

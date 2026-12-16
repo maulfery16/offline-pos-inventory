@@ -5,6 +5,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/core/db/prisma';
 import { requireActiveDevice } from '@/core/auth/requireRole';
+import { writeAudit } from '@/core/audit/logAudit';
+import { logError } from '@/core/observability/logger';
 import {
   checkRateLimit,
   clearRateLimit,
@@ -38,7 +40,7 @@ export async function POST(request: NextRequest) {
     }
 
     const limitKey = rateLimitKey(request, 'admin-pin', tenantId);
-    const limit = checkRateLimit(limitKey);
+    const limit = await checkRateLimit(limitKey);
     if (!limit.ok) return rateLimitedResponse(limit.retryAfter);
 
     const approvers = await prisma.user.findMany({
@@ -48,25 +50,34 @@ export async function POST(request: NextRequest) {
         isActive: true,
         deletedAt: null,
       },
-      select: { pinHash: true },
+      select: { id: true, name: true, role: true, pinHash: true },
     });
 
-    let valid = false;
-    for (const approver of approvers) {
-      if (approver.pinHash && (await bcrypt.compare(pin, approver.pinHash))) {
-        valid = true;
+    let approver: (typeof approvers)[number] | null = null;
+    for (const candidate of approvers) {
+      if (candidate.pinHash && (await bcrypt.compare(pin, candidate.pinHash))) {
+        approver = candidate;
         break;
       }
     }
 
-    if (!valid) {
-      recordRateLimitFailure(limitKey);
+    if (!approver) {
+      await recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'PIN admin salah' }, { status: 401 });
     }
-    clearRateLimit(limitKey);
+    await clearRateLimit(limitKey);
+    await writeAudit({
+      tenantId,
+      branchId: request.headers.get('x-branch-id'),
+      userId: approver.id,
+      userName: approver.name,
+      role: approver.role,
+      action: 'auth.verify_admin_pin',
+      request,
+    });
     return NextResponse.json({ ok: true });
   } catch (error) {
-    console.error('[POST /api/auth/verify-admin-pin]', error);
+    logError('[POST /api/auth/verify-admin-pin]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

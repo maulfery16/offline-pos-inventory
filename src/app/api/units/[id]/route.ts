@@ -5,6 +5,7 @@ import { prisma } from '@/core/db/prisma';
 import { countUnitReferences } from '@/features/units/lib/unitReferences';
 
 import { requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 type RouteContext = { params: Promise<{ id: string }> };
 
 // PATCH /api/units/[id]
@@ -74,7 +75,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         { status: 409 },
       );
     }
-    console.error('[PATCH /api/units/[id]]', error);
+    logError('[PATCH /api/units/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -112,7 +113,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('[DELETE /api/units/[id]]', error);
+    logError('[DELETE /api/units/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

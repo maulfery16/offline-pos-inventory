@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
 import { requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 type RouteContext = { params: Promise<{ id: string }> };
 
 // PATCH /api/brands/[id]
@@ -73,7 +74,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         { status: 409 },
       );
     }
-    console.error('[PATCH /api/brands/[id]]', error);
+    logError('[PATCH /api/brands/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -113,7 +114,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('[DELETE /api/brands/[id]]', error);
+    logError('[DELETE /api/brands/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

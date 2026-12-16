@@ -7,6 +7,8 @@ import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { recordMovement } from '@/features/inventory/movements';
 import { voidReasonSchema } from '@/features/inventory/documents';
+import { logError } from '@/core/observability/logger';
+import { writeAudit } from '@/core/audit/logAudit';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -212,6 +214,18 @@ export async function POST(
       { maxWait: 5_000, timeout: 30_000 },
     );
 
+    await writeAudit({
+      tenantId,
+      branchId,
+      userId: auth.payload.userId,
+      userName: auth.payload.userName,
+      role: auth.payload.role,
+      action: 'stock_transfer.void',
+      entityType: 'document',
+      entityId: id,
+      metadata: { reason },
+      request,
+    });
     return NextResponse.json(result);
   } catch (error) {
     if (error instanceof VoidError) {
@@ -220,7 +234,7 @@ export async function POST(
         { status: error.status },
       );
     }
-    console.error('[POST /api/inventory/transfer/:id/void]', error);
+    logError('[POST /api/inventory/transfer/:id/void]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

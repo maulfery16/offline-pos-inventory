@@ -11,6 +11,7 @@ import {
 import { prisma } from '@/core/db/prisma';
 
 import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // GET /api/customers/[id]
 export async function GET(
   request: NextRequest,
@@ -102,7 +103,7 @@ export async function PATCH(
         { status: 404 },
       );
     }
-    console.error('[PATCH /api/customers/[id]]', e);
+    logError('[PATCH /api/customers/[id]]', e);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

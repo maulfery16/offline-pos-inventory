@@ -16,6 +16,7 @@ import {
 // visible on the next pull. Prisma interactive transactions time out at 5s.
 const SYNC_OVERLAP_MS = 60_000;
 import { requireActiveDevice } from '@/core/auth/requireRole';
+import { logError, reportError, requestMeta } from '@/core/observability/logger';
 // ---------------------------------------------------------------------------
 // GET /api/sync?lastPulledAt={timestamp}
 // WatermelonDB sync pull — returns created/updated/deleted records
@@ -28,6 +29,21 @@ export async function GET(request: NextRequest) {
     const branchId = request.headers.get('x-branch-id');
     if (!tenantId || !branchId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
+    }
+    const deviceId = request.headers.get('x-device-id');
+    if (deviceId) {
+      void prisma.device
+        .updateMany({
+          where: {
+            id: deviceId,
+            OR: [
+              { lastSeenAt: null },
+              { lastSeenAt: { lt: new Date(Date.now() - 5 * 60 * 1000) } },
+            ],
+          },
+          data: { lastSeenAt: new Date() },
+        })
+        .catch(() => {});
     }
     const { searchParams } = request.nextUrl;
     const lastPulledAtParam = searchParams.get('lastPulledAt');
@@ -426,7 +442,7 @@ export async function GET(request: NextRequest) {
       timestamp: now,
     });
   } catch (error) {
-    console.error('[GET /api/sync]', error);
+    await reportError('[GET /api/sync]', error, requestMeta(request));
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -464,6 +480,18 @@ export async function POST(request: NextRequest) {
     if (!tenantId || !branchId || !deviceId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
+    void prisma.device
+      .updateMany({
+        where: {
+          id: deviceId,
+          OR: [
+            { lastSeenAt: null },
+            { lastSeenAt: { lt: new Date(Date.now() - 5 * 60 * 1000) } },
+          ],
+        },
+        data: { lastSeenAt: new Date() },
+      })
+      .catch(() => {});
     const body = await request.json();
     // WatermelonDB pushChanges body shape:
     // { changes: { transactions: { created, updated, deleted }, transaction_items: { created, ... }, ... }, lastPulledAt }
@@ -501,7 +529,7 @@ export async function POST(request: NextRequest) {
         // through. Admins can review and replay it from Pengaturan → Sinkronisasi.
         failedCount++;
         const message = error instanceof Error ? error.message : String(error);
-        console.error(`[POST /api/sync] transaction ${tx?.id} failed:`, message);
+        logError('[POST /api/sync] transaction failed', message, { transactionId: tx?.id });
         await prisma.syncFailure.create({
           data: {
             tenantId,
@@ -624,7 +652,7 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({ processedCount, failedCount, anomalies, priceAnomalies });
   } catch (error) {
-    console.error('[POST /api/sync]', error);
+    await reportError('[POST /api/sync]', error, requestMeta(request));
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

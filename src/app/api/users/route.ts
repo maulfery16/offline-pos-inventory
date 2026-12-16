@@ -4,7 +4,9 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/core/db/prisma';
-import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
+import { authenticateRole, requireActiveDevice } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
+import { writeAudit } from '@/core/audit/logAudit';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -46,7 +48,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ data: users });
   } catch (error) {
-    console.error('[GET /api/users]', error);
+    logError('[GET /api/users]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -55,8 +57,8 @@ export async function GET(request: NextRequest) {
 // Creates a cashier. PIN is validated and hashed on the server.
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireRole(request, ['admin', 'owner']);
-    if (auth) return auth;
+    const auth = await authenticateRole(request, ['admin', 'owner']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const jwtBranchId = request.headers.get('x-branch-id');
     if (!tenantId) {
@@ -105,9 +107,22 @@ export async function POST(request: NextRequest) {
       select: { id: true, name: true, role: true, branchId: true, isActive: true, createdAt: true },
     });
 
+    await writeAudit({
+      tenantId,
+      branchId: user.branchId,
+      userId: auth.payload.userId,
+      userName: auth.payload.userName,
+      role: auth.payload.role,
+      action: 'user.create',
+      entityType: 'user',
+      entityId: user.id,
+      metadata: { role: user.role, name: user.name },
+      request,
+    });
+
     return NextResponse.json({ data: user }, { status: 201 });
   } catch (error) {
-    console.error('[POST /api/users]', error);
+    logError('[POST /api/users]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

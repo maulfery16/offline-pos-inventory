@@ -65,3 +65,6 @@ opencode.jsonc
 # Playwright
 /test-results/
 /playwright-report/
+
+# DB backups
+/backups/

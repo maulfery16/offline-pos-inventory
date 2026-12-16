@@ -12,6 +12,7 @@ import {
   isDuplicateInvoiceConflict,
   isRequestIdConflict,
 } from '@/features/inventory/idempotency';
+import { logError } from '@/core/observability/logger';
 
 interface InboundItem {
   productId: string;
@@ -468,7 +469,7 @@ export async function POST(request: NextRequest) {
       );
     }
     const message = error instanceof Error ? error.message : 'Internal server error';
-    console.error('[POST /api/inbound]', error);
+    logError('[POST /api/inbound]', error);
     const isClientError = message.includes('not found') || message.includes('Invalid item');
     return NextResponse.json(
       { error: message },

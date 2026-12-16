@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -66,7 +67,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('[POST /api/products/[id]/reactivate]', error);
+    logError('[POST /api/products/[id]/reactivate]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

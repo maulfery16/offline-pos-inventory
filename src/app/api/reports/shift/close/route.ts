@@ -6,6 +6,7 @@ import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { summarizeShift } from '@/features/reports/shiftSummary';
 import { getOpenShiftSummary } from '@/features/reports/getOpenShiftSummary';
+import { logError } from '@/core/observability/logger';
 
 // POST /api/reports/shift/close
 // Body: { cashAmount: number, note?: string }
@@ -73,7 +74,7 @@ export async function POST(request: NextRequest) {
       status: resolvedStatus,
     });
   } catch (error) {
-    console.error('[POST /api/reports/shift/close]', error);
+    logError('[POST /api/reports/shift/close]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

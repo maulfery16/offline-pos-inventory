@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
 import { requireRole } from '@/core/auth/requireRole';
+import { logError } from '@/core/observability/logger';
 // PATCH /api/branches/[id] — update name and/or address of a branch
 export async function PATCH(
   request: NextRequest,
@@ -52,7 +53,7 @@ export async function PATCH(
     ) {
       return NextResponse.json({ error: 'Cabang tidak ditemukan' }, { status: 404 });
     }
-    console.error('[PATCH /api/branches/[id]]', error);
+    logError('[PATCH /api/branches/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

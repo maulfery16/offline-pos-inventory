@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateId } from '@/features/wilayah/handlers/validate';
 import { queryKabupatenByProvinsi } from '@/features/wilayah/handlers/kabupaten';
+import { logError } from '@/core/observability/logger';
 
 export const runtime = 'nodejs';
 
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       { headers: { 'Cache-Control': 'public, max-age=86400' } }
     );
   } catch (error) {
-    console.error('[GET /api/wilayah/provinsi/[id]/kabupaten]', error);
+    logError('[GET /api/wilayah/provinsi/[id]/kabupaten]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
