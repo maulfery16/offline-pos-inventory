@@ -124,6 +124,7 @@ export async function POST(request: NextRequest) {
       categoryId,
       brandId,
       rack,
+      reorderPoint,
       note,
       baseUnitId,
       baseCost,
@@ -212,7 +213,7 @@ export async function POST(request: NextRequest) {
           brandId: brandId ?? null,
           defaultPrice: basePrice,
           unitId: baseUnitId ?? null,
-          reorderPoint: 0,
+          reorderPoint: reorderPoint ?? 0,
         },
       });
 

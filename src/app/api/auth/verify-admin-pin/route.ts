@@ -3,8 +3,9 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
+import { signJWT } from '@/core/auth';
 import { prisma } from '@/core/db/prisma';
-import { requireActiveDevice } from '@/core/auth/requireRole';
+import { authenticateSession } from '@/core/auth/requireRole';
 import { writeAudit } from '@/core/audit/logAudit';
 import { logError } from '@/core/observability/logger';
 import {
@@ -21,12 +22,11 @@ import {
  */
 export async function POST(request: NextRequest) {
   try {
-    const denied = await requireActiveDevice(request);
-    if (denied) return denied;
-    const tenantId = request.headers.get('x-tenant-id');
-    if (!tenantId) {
-      return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
-    }
+    const auth = await authenticateSession(request, ['kasir', 'admin', 'owner']);
+    if (!auth.ok) return auth.response;
+    const tenantId = auth.payload.tenantId;
+    const branchId = auth.payload.branchId;
+    const deviceId = auth.payload.deviceId;
 
     let body: { pin?: unknown };
     try {
@@ -68,14 +68,30 @@ export async function POST(request: NextRequest) {
     await clearRateLimit(limitKey);
     await writeAudit({
       tenantId,
-      branchId: request.headers.get('x-branch-id'),
+      branchId,
       userId: approver.id,
       userName: approver.name,
       role: approver.role,
       action: 'auth.verify_admin_pin',
       request,
     });
-    return NextResponse.json({ ok: true });
+    const approvalToken = await signJWT(
+        {
+          tenantId,
+          branchId,
+          deviceId,
+          role: 'approval',
+          userId: approver.id,
+          userName: approver.name,
+          action: 'manual_discount',
+        },
+        '12h',
+      );
+    return NextResponse.json({
+      ok: true,
+      approverName: approver.name,
+      approvalToken,
+    });
   } catch (error) {
     logError('[POST /api/auth/verify-admin-pin]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

@@ -9,6 +9,7 @@ export const productDataUmumSchema = z.object({
   categoryId: z.string().uuid().optional().nullable(),
   brandId: z.string().uuid().optional().nullable(),
   rack: z.string().max(100, 'Nomor rak maksimal 100 karakter').optional().nullable(),
+  reorderPoint: z.coerce.number().int('Stok minimum harus bilangan bulat').min(0, 'Stok minimum tidak boleh negatif').max(1_000_000).default(0),
   note: z.string().max(1000, 'Keterangan maksimal 1000 karakter').optional().nullable(),
 });
 

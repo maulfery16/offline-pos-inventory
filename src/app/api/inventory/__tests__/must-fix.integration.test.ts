@@ -22,6 +22,12 @@ import { POST as loginPost } from '../../auth/login/route';
 import { POST as usersPost } from '../../users/route';
 import { PATCH as userPatch } from '../../users/[id]/route';
 import { POST as refreshDevicePost } from '../../auth/refresh-device/route';
+import { POST as transactionVoidPost } from '../../transactions/[id]/void/route';
+import { POST as shiftCashPost } from '../../reports/shift/cash/route';
+import { PATCH as shiftResolvePatch } from '../../reports/shift/[id]/resolve/route';
+import { PATCH as priceAnomalyResolvePatch } from '../../sync/price-anomalies/[id]/resolve/route';
+import { POST as switchBranchPost } from '../../auth/switch-branch/route';
+import { POST as changePasswordPost } from '../../auth/change-password/route';
 import { checkRateLimit, clearRateLimit, recordRateLimitFailure } from '@/core/auth/rateLimit';
 
 const run = process.env.RUN_DB_TESTS === '1';
@@ -95,7 +101,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
         name: `Must Fix Admin ${suffix}`,
         email: `admin-${suffix}@test.local`.toLowerCase(),
         role: 'admin',
-        pinHash: await bcrypt.hash('4321', 10),
+        pinHash: await bcrypt.hash('654321', 10),
         passwordHash: await bcrypt.hash('admin-pass', 10),
         isActive: true,
       },
@@ -377,7 +383,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
           body: JSON.stringify({ pin }),
         }),
       );
-    const ok = await request('4321');
+    const ok = await request('654321');
     expect(ok.status).toBe(200);
     expect(ok.headers.get('set-cookie')).toBeNull();
     const bad = await request('7777');
@@ -636,6 +642,362 @@ describe.skipIf(!run)('production must-fix integration', () => {
     expect(typeof body.token).toBe('string');
     const device = await prisma.device.findUnique({ where: { id: fx.deviceId } });
     expect(device?.lastSeenAt).not.toBeNull();
+  });
+
+  it('requires admin approval token for manual discount and stores rounding/reference', async () => {
+    const stamp = Date.now().toString(36).toUpperCase();
+    const product = await prisma.product.create({
+      data: {
+        tenantId: fx.tenantId,
+        sku: `MDS-${stamp}`,
+        name: `Manual Discount Service ${stamp}`,
+        itemType: 'SRV',
+        defaultPrice: 1000,
+        basePrice: 1000,
+        baseCost: 0,
+        priceScheme: 'SINGLE',
+      },
+    });
+    const cleanupTx: string[] = [];
+    created.push(async () => {
+      if (cleanupTx.length) {
+        const items = await prisma.transactionItem.findMany({ where: { transactionId: { in: cleanupTx } }, select: { id: true } });
+        const itemIds = items.map((i) => i.id);
+        if (itemIds.length) await prisma.transactionItemBatch.deleteMany({ where: { transactionItemId: { in: itemIds } } });
+        await prisma.transactionItem.deleteMany({ where: { transactionId: { in: cleanupTx } } });
+        await prisma.transaction.deleteMany({ where: { id: { in: cleanupTx } } });
+      }
+      await prisma.syncFailure.deleteMany({ where: { transactionId: { in: cleanupTx } } });
+      await prisma.product.delete({ where: { id: product.id } });
+    });
+
+    const makePush = (txId: string, approval?: string) =>
+      syncPost(
+        new NextRequest('http://localhost/api/sync', {
+          method: 'POST',
+          headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+          body: JSON.stringify({
+            changes: {
+              transactions: {
+                created: [
+                  {
+                    id: txId,
+                    branch_id: 'local',
+                    cashier_id: fx.adminId,
+                    payment_method: 'qris',
+                    payment_reference: 'QRIS-123',
+                    total_amount: 1750,
+                    discount_amount: 300,
+                    manual_discount_amount: 300,
+                    rounding_amount: 50,
+                    discount_approval: approval,
+                    created_at: Date.now(),
+                  },
+                ],
+              },
+              transaction_items: {
+                created: [
+                  {
+                    id: randomUUID(),
+                    transaction_id: txId,
+                    product_id: product.id,
+                    product_name: product.name,
+                    quantity: 2,
+                    selling_price: 1000,
+                  },
+                ],
+              },
+            },
+          }),
+        }),
+      );
+
+    const deniedTx = randomUUID();
+    cleanupTx.push(deniedTx);
+    const denied = await (await makePush(deniedTx)).json();
+    expect(denied.failedCount).toBe(1);
+
+    const pinRes = await verifyAdminPinPost(
+      new NextRequest('http://localhost/api/auth/verify-admin-pin', {
+        method: 'POST',
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+        body: JSON.stringify({ pin: '654321' }),
+      }),
+    );
+    const pinJson = await pinRes.json();
+    expect(pinJson.approvalToken).toBeTruthy();
+
+    const okTx = randomUUID();
+    cleanupTx.push(okTx);
+    const ok = await (await makePush(okTx, pinJson.approvalToken)).json();
+    expect(ok.processedCount).toBe(1);
+    expect(ok.failedCount).toBe(0);
+    expect(ok.priceAnomalies).toEqual([]);
+    const saved = await prisma.transaction.findUnique({ where: { id: okTx } });
+    expect(Number(saved?.totalAmount)).toBe(1750);
+    expect(Number(saved?.manualDiscountAmount)).toBe(300);
+    expect(Number(saved?.roundingAmount)).toBe(50);
+    expect(saved?.discountApprovedBy).toBe(fx.adminId);
+    expect(saved?.paymentReference).toBe('QRIS-123');
+  });
+
+  it('voids a posted sale, restores batch stock, and excludes it from profit', async () => {
+    const stamp = Date.now().toString(36).toUpperCase();
+    const product = await prisma.product.create({
+      data: {
+        tenantId: fx.tenantId,
+        sku: `VDS-${stamp}`,
+        name: `Void Product ${stamp}`,
+        itemType: 'INV',
+        defaultPrice: 1000,
+        basePrice: 1000,
+        baseCost: 500,
+        priceScheme: 'SINGLE',
+      },
+    });
+    const batch = await prisma.inventoryBatch.create({
+      data: {
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        productId: product.id,
+        batchNumber: `VDB-${stamp}`,
+        receivedDate: new Date(),
+        unitCost: 500,
+        initialQty: 10,
+        currentQty: 10,
+      },
+    });
+    const txId = randomUUID();
+    const pushRes = await syncPost(
+      new NextRequest('http://localhost/api/sync', {
+        method: 'POST',
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+        body: JSON.stringify({
+          changes: {
+            transactions: {
+              created: [
+                {
+                  id: txId,
+                  branch_id: 'local',
+                  payment_method: 'tunai',
+                  total_amount: 2000,
+                  discount_amount: 0,
+                  created_at: Date.now(),
+                },
+              ],
+            },
+            transaction_items: {
+              created: [
+                {
+                  id: randomUUID(),
+                  transaction_id: txId,
+                  product_id: product.id,
+                  quantity: 2,
+                  selling_price: 1000,
+                },
+              ],
+            },
+          },
+        }),
+      }),
+    );
+    expect((await pushRes.json()).processedCount).toBe(1);
+    expect((await prisma.inventoryBatch.findUnique({ where: { id: batch.id } }))?.currentQty).toBe(8);
+
+    const voidRes = await transactionVoidPost(
+      new NextRequest(`http://localhost/api/transactions/${txId}/void`, {
+        method: 'POST',
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+        body: JSON.stringify({ reason: 'salah input' }),
+      }),
+      { params: Promise.resolve({ id: txId }) },
+    );
+    expect(voidRes.status).toBe(200);
+    const restored = await prisma.inventoryBatch.findUnique({ where: { id: batch.id } });
+    expect(restored?.currentQty).toBe(10);
+    const tx = await prisma.transaction.findUnique({ where: { id: txId } });
+    expect(tx?.status).toBe('void');
+    expect(tx?.voidReason).toBe('salah input');
+    const movement = await prisma.stockMovement.findFirst({ where: { referenceId: txId, type: 'sale_void' } });
+    expect(movement?.qtyDelta).toBe(2);
+
+    const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const profitRes = await profitGet(
+      new NextRequest(`http://localhost/api/reports/profit?from=${todayWib}&to=${todayWib}`, {
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+      }),
+    );
+    const profitJson = await profitRes.json();
+    expect(profitJson.items.some((item: { productId: string }) => item.productId === product.id)).toBe(false);
+
+    const replay = await transactionVoidPost(
+      new NextRequest(`http://localhost/api/transactions/${txId}/void`, {
+        method: 'POST',
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+        body: JSON.stringify({ reason: 'lagi' }),
+      }),
+      { params: Promise.resolve({ id: txId }) },
+    );
+    expect((await replay.json()).replayed).toBe(true);
+
+    created.push(async () => {
+      const items = await prisma.transactionItem.findMany({ where: { transactionId: txId }, select: { id: true } });
+      const itemIds = items.map((i) => i.id);
+      if (itemIds.length) await prisma.transactionItemBatch.deleteMany({ where: { transactionItemId: { in: itemIds } } });
+      await prisma.transactionItem.deleteMany({ where: { transactionId: txId } });
+      await prisma.transaction.deleteMany({ where: { id: txId } });
+      await prisma.stockMovement.deleteMany({ where: { productId: product.id } });
+      await prisma.inventoryBatch.delete({ where: { id: batch.id } });
+      await prisma.product.delete({ where: { id: product.id } });
+    });
+  });
+
+  it('tracks cash drawer opening/in/out and resolves shift variance', async () => {
+    const device = await prisma.device.create({
+      data: { tenantId: fx.tenantId, branchId: fx.branchId, name: `Cash Device ${Date.now()}` },
+    });
+    const token = await signToken({
+      tenantId: fx.tenantId,
+      branchId: fx.branchId,
+      deviceId: device.id,
+      role: 'kasir',
+      userId: fx.adminId,
+      userName: 'Kasir Kas',
+    });
+    const headers = headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: device.id }, token);
+    const postCash = (type: string, amount: number) =>
+      shiftCashPost(
+        new NextRequest('http://localhost/api/reports/shift/cash', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ type, amount }),
+        }),
+      );
+    expect((await postCash('opening', 50000)).status).toBe(201);
+    expect((await postCash('in', 10000)).status).toBe(201);
+    expect((await postCash('out', 5000)).status).toBe(201);
+    expect((await postCash('opening', 20000)).status).toBe(409);
+
+    const tx = await prisma.transaction.create({
+      data: {
+        id: randomUUID(),
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        deviceId: device.id,
+        receiptNumber: `RCP-CASH-${Date.now()}`,
+        totalAmount: 4000,
+        paymentMethod: 'tunai',
+      },
+    });
+    const openRes = await shiftOpenGet(new NextRequest('http://localhost/api/reports/shift/open', { headers }));
+    const openJson = await openRes.json();
+    expect(openJson.openingCash).toBe(50000);
+    expect(openJson.cashIn).toBe(10000);
+    expect(openJson.cashOut).toBe(5000);
+    expect(openJson.expectedCash).toBe(59000);
+
+    const closeRes = await shiftClosePost(
+      new NextRequest('http://localhost/api/reports/shift/close', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ cashAmount: 59000 }),
+      }),
+    );
+    const closeJson = await closeRes.json();
+    expect(closeJson.status).toBe('ok');
+    expect(closeJson.expectedCash).toBe(59000);
+    expect(closeJson.variance).toBe(0);
+
+    const resolveRes = await shiftResolvePatch(
+      new NextRequest(`http://localhost/api/reports/shift/${closeJson.shiftReportId}/resolve`, {
+        method: 'PATCH',
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+        body: JSON.stringify({ note: 'sudah dicek' }),
+      }),
+      { params: Promise.resolve({ id: closeJson.shiftReportId }) },
+    );
+    expect(resolveRes.status).toBe(200);
+    const resolved = await resolveRes.json();
+    expect(resolved.resolutionNote).toBe('sudah dicek');
+
+    created.push(async () => {
+      await prisma.cashDrawerEntry.deleteMany({ where: { deviceId: device.id } });
+      await prisma.shiftReport.deleteMany({ where: { closedByDeviceId: device.id } });
+      await prisma.transaction.deleteMany({ where: { id: tx.id } });
+      await prisma.device.delete({ where: { id: device.id } });
+    });
+  });
+
+  it('resolves a price anomaly for review', async () => {
+    const tx = await prisma.transaction.create({
+      data: {
+        id: randomUUID(),
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        deviceId: fx.deviceId,
+        receiptNumber: `RCP-ANOM-${Date.now()}`,
+        totalAmount: 1000,
+        paymentMethod: 'tunai',
+        hasPriceAnomaly: true,
+      },
+    });
+    const res = await priceAnomalyResolvePatch(
+      new NextRequest(`http://localhost/api/sync/price-anomalies/${tx.id}/resolve`, {
+        method: 'PATCH',
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+        body: JSON.stringify({ note: 'harga promo' }),
+      }),
+      { params: Promise.resolve({ id: tx.id }) },
+    );
+    expect(res.status).toBe(200);
+    const updated = await prisma.transaction.findUnique({ where: { id: tx.id } });
+    expect(updated?.priceAnomalyResolvedAt).not.toBeNull();
+    expect(updated?.priceAnomalyNote).toBe('harga promo');
+    created.push(() => prisma.transaction.delete({ where: { id: tx.id } }));
+  });
+
+  it('owner switches active branch and changes own password', async () => {
+    const switchRes = await switchBranchPost(
+      new NextRequest('http://localhost/api/auth/switch-branch', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${fx.ownerToken}`,
+          'Content-Type': 'application/json',
+          'x-forwarded-for': TEST_IP,
+        },
+        body: JSON.stringify({ branchId: fx.branch2Id }),
+      }),
+    );
+    const switchJson = await switchRes.json();
+    expect(switchRes.status, JSON.stringify(switchJson)).toBe(200);
+    expect(switchJson.branchId).toBe(fx.branch2Id);
+    expect(switchRes.headers.get('set-cookie')).toContain('pos_session=');
+
+    const change = (currentPassword: string, newPassword: string) =>
+      changePasswordPost(
+        new NextRequest('http://localhost/api/auth/change-password', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${fx.ownerToken}`,
+            'Content-Type': 'application/json',
+            'x-forwarded-for': TEST_IP,
+          },
+          body: JSON.stringify({ currentPassword, newPassword }),
+        }),
+      );
+    expect((await change('owner-pass', 'owner-pass-baru')).status).toBe(200);
+    const newLogin = await loginPost(
+      new NextRequest('http://localhost/api/auth/login', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${fx.adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email: fx.ownerEmail, password: 'owner-pass-baru' }),
+      }),
+    );
+    expect(newLogin.status).toBe(200);
+    expect((await change('owner-pass-baru', 'owner-pass')).status).toBe(200);
   });
 
   it('owner can choose another branch at login; admin cannot', async () => {

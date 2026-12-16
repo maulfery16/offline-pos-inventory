@@ -241,6 +241,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
           baseCost:    data.baseCost,
           baseBarcode: data.baseBarcode ?? null,
           rack:        data.rack ?? null,
+          reorderPoint: data.reorderPoint ?? 0,
           priceScheme: data.priceScheme,
           basePrice:   data.basePrice,
           margin:      data.margin,

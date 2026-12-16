@@ -42,7 +42,7 @@ const TAB_FIELDS: Array<{ value: string; label: string; fields: (keyof ProductFo
   {
     value: 'data-umum',
     label: 'Data Umum',
-    fields: ['itemType', 'trackExpiry', 'sku', 'name', 'categoryId', 'brandId', 'rack', 'note'],
+    fields: ['itemType', 'trackExpiry', 'sku', 'name', 'categoryId', 'brandId', 'rack', 'reorderPoint', 'note'],
   },
   {
     value: 'satuan',
@@ -60,6 +60,7 @@ const DEFAULT_VALUES: ProductFormValues = {
   categoryId: null,
   brandId: null,
   rack: null,
+  reorderPoint: 0,
   note: null,
   baseUnitId: '',
   baseCost: 0,
@@ -223,6 +224,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
           })),
           priceScheme: (p.priceScheme ?? 'SINGLE') as ProductFormValues['priceScheme'],
           basePrice: Number(p.basePrice ?? 0),
+          reorderPoint: Number((p as { reorderPoint?: number }).reorderPoint ?? 0),
           margin: Number(p.margin ?? 0),
           autoUpdatePrice: Boolean(p.autoUpdatePrice ?? false),
           // SINGLE tidak memakai baris harga — jangan bawa baris lama yang tak terlihat
