@@ -4,12 +4,10 @@ import { useRouter } from 'next/navigation';
 import { ShieldAlert, ArrowDownNarrowWide, Lock, Bell, Calculator, History } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { cn } from '@/shared/utils';
-import { useDatabase, useInventoryBatches, useProducts } from '@/core/db/hooks';
+import { useInventoryStock } from '@/features/inventory/hooks/useInventoryStock';
 import { apiFetch, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
-import { useOnlineStatus } from '@/shared/hooks';
 import { toast } from 'sonner';
-import type InventoryBatch from '@/core/db/models/InventoryBatch';
 interface Batch {
   id: string;
   sku: string;
@@ -28,16 +26,8 @@ type Range = '7' | '14' | '30' | 'all';
 type Sort = 'fefo' | 'latest' | 'value';
 export default function KedaluwarsaPage() {
   const router = useRouter();
-  const isOnline = useOnlineStatus();
-  const { batches: rawBatches, isLoading } = useInventoryBatches();
-  const { products } = useProducts();
-  const db = useDatabase();
-  const productMap: Record<string, string> = {};
-  const skuMap: Record<string, string> = {};
-  for (const p of products) {
-    productMap[p.id] = p.name;
-    skuMap[p.id] = p.sku;
-  }
+  const { stock, isLoading, error, refetch } = useInventoryStock();
+  const rawBatches = stock?.batches ?? [];
 
   // Branch name from device registration — all batches on this device belong
   // to the same branch, so a single lookup is sufficient.
@@ -53,12 +43,10 @@ export default function KedaluwarsaPage() {
 
   const batches: Batch[] = rawBatches.filter((b) => b.expiryDate != null).map(b => ({
     id: b.id,
-    sku: skuMap[b.productId] ?? b.productId,
-    name: productMap[b.productId] ?? b.batchNumber,
-    batch: b.batchNumber,
-    expiry: b.expiryDate instanceof Date
-      ? b.expiryDate.toISOString().split('T')[0]
-      : new Date(Number(b.expiryDate)).toISOString().split('T')[0],
+    sku: b.productSku ?? b.productId,
+    name: b.productName ?? b.batchNumber ?? 'Produk',
+    batch: b.batchNumber ?? '',
+    expiry: new Date(b.expiryDate as string).toISOString().split('T')[0],
     branch: branchName,
     qty: b.currentQty,
     cost: b.unitCost,
@@ -96,11 +84,8 @@ export default function KedaluwarsaPage() {
     return daysLeft(a.expiry) - daysLeft(b.expiry);
   });
   const setBatchBlocked = async (id: string, blocked: boolean) => {
-    if (!isOnline) {
-      toast.error('Blokir batch membutuhkan koneksi internet.');
-      return;
-    }
     if (pendingBlock.has(id)) return;
+    const batch = batches.find((b) => b.id === id);
     setPendingBlock((prev) => new Set(prev).add(id));
     try {
       const res = await apiFetch(`/api/inventory/batches/${id}/block`, {
@@ -112,23 +97,7 @@ export default function KedaluwarsaPage() {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(data.error ?? 'Gagal mengubah status blokir');
       }
-
-      // Mirror the server decision locally so the list updates immediately.
-      if (db) {
-        try {
-          const collection = db.collections.get<InventoryBatch>('inventory_batches');
-          const record = await collection.find(id);
-          await db.write(async () => {
-            await record.update((b) => {
-              (b as any).isBlocked = blocked;
-            });
-          });
-        } catch {
-          // The next sync pull carries the server value anyway.
-        }
-      }
-
-      const batch = batches.find((b) => b.id === id);
+      await refetch();
       if (batch) {
         setLog((prev) => [
           `${batch.name} batch ${batch.batch} ${blocked ? 'diblokir' : 'dibuka kembali'}.`,
@@ -136,8 +105,8 @@ export default function KedaluwarsaPage() {
         ]);
       }
       toast.success(blocked ? 'Batch diblokir dari kasir.' : 'Blokir batch dibuka.');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Gagal mengubah status blokir');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengubah status blokir');
     } finally {
       setPendingBlock((prev) => {
         const next = new Set(prev);
@@ -165,18 +134,16 @@ export default function KedaluwarsaPage() {
     .filter((b) => b.isBlocked)
     .map((b) => ({
       id: b.id,
-      name: productMap[b.productId] ?? b.batchNumber,
-      batch: b.batchNumber,
+      name: b.productName ?? b.batchNumber ?? 'Produk',
+      batch: b.batchNumber ?? '',
       qty: b.currentQty,
     }));
   return (
     <div className="grid gap-6">
-      {!isOnline && (
-        <div
-          role="alert"
-          className="rounded-[14px] border border-[#f0d9b3] bg-[#fdf0da] px-4 py-3 text-[13px] text-[#8a5300]"
-        >
-          Anda sedang offline. Daftar batch tetap bisa dilihat, tetapi blokir/buka blokir membutuhkan koneksi ke server.
+      {error && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
+          <span>{error}</span>
+          <button type="button" onClick={() => void refetch()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
         </div>
       )}
 
@@ -355,8 +322,7 @@ export default function KedaluwarsaPage() {
                               <button
                                 type="button"
                                 onClick={() => isBlocked ? handleUnblock(batch.id) : handleBlock(batch.id)}
-                                disabled={isPending || !isOnline}
-                                title={!isOnline ? 'Membutuhkan koneksi internet' : undefined}
+                                disabled={isPending}
                                 className={cn(
                                   'min-h-[36px] px-2 text-xs font-semibold rounded-[10px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed',
                                   isBlocked
@@ -421,7 +387,7 @@ export default function KedaluwarsaPage() {
                       <button
                         type="button"
                         onClick={() => handleUnblock(batch.id)}
-                        disabled={pendingBlock.has(batch.id) || !isOnline}
+                        disabled={pendingBlock.has(batch.id)}
                         className="min-h-[36px] px-2 text-xs font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {pendingBlock.has(batch.id) ? 'Menyimpan…' : 'Buka'}
