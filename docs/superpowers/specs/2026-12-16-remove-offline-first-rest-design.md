@@ -138,6 +138,7 @@ Validasi:
 - `id` wajib UUID valid; dipakai sebagai ID transaksi dan idempotency key.
 - `items` minimal 1; tiap `quantity` integer > 0; `sellingPrice` angka finite >= 0; `productId` wajib; `unitId` opsional string.
 - `paymentMethod` salah satu dari tiga nilai (case-insensitive dinormalisasi ke lowercase).
+- `cashReceived` opsional secara tipe, tetapi wajib untuk `paymentMethod = tunai`; harus angka finite >= 0. Setelah total server dihitung, `tunai` dengan `cashReceived < totalAmount` ditolak 400 `{ error: 'Uang tunai kurang', code: 'INSUFFICIENT_CASH' }`.
 - Semua produk dicari dalam tenant yang sama dan aktif (`deletedAt: null`); produk tidak ditemukan → 404/400.
 - Satuan jual: jika `unitId` sama dengan `baseUnitId`, faktor 1; selain itu harus ada `UnitConversion` aktif untuk produk+unit tersebut; faktor diambil dari DB, bukan payload. `unitId` yang tidak valid ditolak 400 agar tidak menyimpan referensi palsu.
 - Total dihitung server dari `sum(quantity * sellingPrice)` dibulatkan 2 desimal; harga tier/diskon tetap dihitung klien seperti perilaku sync saat ini.
@@ -158,9 +159,13 @@ Validasi:
   "receiptNumber": "RCP-XXXXXXXX",
   "totalAmount": 20000,
   "paymentMethod": "tunai",
+  "cashReceived": 50000,
+  "change": 30000,
   "transactionDate": "ISO-8601"
 }
 ```
+
+`cashReceived` dan `change` tidak disimpan sebagai kolom baru; keduanya diturunkan dari request yang tervalidasi dan total server (`change = tunai ? cashReceived - totalAmount : 0`) agar struk/dialog memakai angka yang sama dengan yang tercatat.
 
 #### `GET /api/transactions`
 
@@ -248,7 +253,7 @@ Auth: `requireRole(request, ['admin'])` (owner superset). Body `{ "isBlocked": t
   - Ganti hook WDB dengan `usePosCatalog`; mapping produk/batch dari response REST, termasuk unit/conversion/price tier/customer/group.
   - Hapus banner online/offline, tombol simulasi, status `isSyncing`, dan indikator transaksi tersimpan lokal/tersinkron.
   - Checkout memanggil `POST /api/transactions` dengan id UUID, paymentMethod, cashReceived, dan item cart; cegah double submit; tombol/status menampilkan loading.
-  - Sukses: gunakan `receiptNumber`, total, metode, dan waktu dari response server untuk dialog/struk; cetak struk setelah checkout sukses; kosongkan cart; perbarui hitungan transaksi hari ini.
+  - Sukses: gunakan `receiptNumber`, total, metode, `cashReceived`, `change`, dan waktu dari response server untuk dialog/struk; cetak struk setelah checkout sukses; kosongkan cart; perbarui hitungan transaksi hari ini.
   - Gagal (stok kurang/expired/validasi/jaringan): tampilkan toast error, pertahankan cart, dan refetch katalog untuk stok terbaru.
   - Hitungan transaksi hari ini diambil dari `GET /api/transactions?from=<awal hari lokal>&to=<akhir hari lokal>&limit=1` memakai field `total`.
   - Pre-check expiry saat scan memakai fungsi pure atas batch dari catalog; server tetap validasi final.
@@ -278,6 +283,7 @@ Auth: `requireRole(request, ['admin'])` (owner superset). Body `{ "isBlocked": t
 - `next.config.js`: jadikan konfigurasi Next biasa tanpa wrapper `next-pwa`/runtime caching/fallback offline.
 - Hapus aset PWA/offline: `public/sw.js`, `public/workbox-*.js`, `public/worker-*.js`, `public/fallback-*.js`, `public/offline.html`, `public/manifest.json`, dan ikon PWA di `public/icons/` jika hanya dirujuk manifest.
 - `src/app/layout.tsx`: hapus import manifest/PWA dan `DatabaseProvider`.
+- Tambahkan pembersihan transisi sekali jalan di root layout (komponen client kecil, mis. `LegacyServiceWorkerCleanup`): saat mount, unregister semua service worker lama (`navigator.serviceWorker.getRegistrations()`) dan hapus cache lama (`caches.keys()` → `caches.delete`), tanpa menghapus localStorage/token/tenant. Ini mencegah service worker lama tetap menyajikan app shell/chunk offline setelah aset PWA dihapus; komponen ini murni pembersihan migrasi dan bisa dihapus pada rilis berikutnya setelah perangkat lama ter-update.
 - `src/shared/utils/env.ts` dan `.env.example`: ganti default nama aplikasi menjadi nama non-offline (mis. `POS Inventory`), hapus `NEXT_PUBLIC_SYNC_INTERVAL_MS`; nama package/repo dipertahankan.
 - Hapus file/dokumentasi offline: `src/core/sync/README.md` (ikut folder sync), `src/core/db/README.md` ditulis ulang untuk Prisma, `src/features/pos/README.md` diperbarui (checkout lewat REST, bukan WatermelonDB), dan referensi offline di `AGENTS.md`, `PRODUCT.md`, `DESIGN.md`, `overview.txt`, `principles.txt`, `patterns.txt`, `components.txt`, `src/shared/components/README.md`, `src/core/auth/types.ts`, `src/features/inventory/README.md`, `src/features/tenants/README.md`, `src/core/auth/README.md` bila ada.
 
