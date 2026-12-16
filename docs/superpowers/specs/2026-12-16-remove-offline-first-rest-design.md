@@ -389,10 +389,8 @@ Test baru yang wajib:
 ## 12. Rollout dan Kompatibilitas Perangkat Lama
 
 - Rilis ini menghapus `/api/sync` dan aset PWA. Perangkat lama yang masih punya service worker akan dibersihkan oleh `LegacyServiceWorkerCleanup` saat memuat build baru (unregister SW + hapus cache + hapus data offline lama).
-- **Keputusan rollout yang perlu konfirmasi sebelum implementasi/deploy:** apakah sudah ada perangkat produksi dengan transaksi lokal WatermelonDB yang belum tersinkron?
-  - Jika belum/tidak ada antrean penting: hapus langsung di rilis ini (paling sederhana).
-  - Jika ada: perlu rilis bridge dulu (pertahankan `/api/sync` dan kolom terkait sementara sampai semua antrean lokal tersinkron), baru rilis penghapusan.
-- Operasional: backup DB sebelum `prisma migrate deploy`; minta semua perangkat sinkron penuh sebelum deploy bila memilih direct removal.
+- **Keputusan rollout (dikonfirmasi 2026-12-16):** tidak ada perangkat produksi dengan transaksi lokal WatermelonDB yang belum tersinkron. Penghapusan dilakukan langsung dalam satu rilis; tidak perlu rilis bridge atau mempertahankan `/api/sync` sementara.
+- Operasional: backup DB sebelum `prisma migrate deploy`; tetap jalankan cleanup service worker/cache/IndexedDB lama di client.
 
 ## 13. Yang Diserahkan ke Builder
 
