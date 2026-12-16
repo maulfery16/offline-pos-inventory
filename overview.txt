@@ -1,7 +1,7 @@
-A modern, offline-first Point of Sale and inventory management system designed for reliability, speed, and ease of use in retail environments.
+A modern Point of Sale and inventory management system built with a REST API and server-authoritative inventory, designed for reliability, speed, and ease of use in retail environments.
 
 **Product Vision**
-This system enables small to medium retail businesses to process transactions and manage inventory seamlessly, even without internet connectivity.
+This system enables small to medium retail businesses to process transactions and manage inventory with accurate, server-validated stock and FEFO batch accounting.
 
 **Target Users**
 - Cashiers: Fast transaction processing
@@ -9,7 +9,7 @@ This system enables small to medium retail businesses to process transactions an
 - Business Owners: Multi-location management and analytics
 
 **Core Capabilities**
-- Process sales transactions offline
-- Real-time inventory tracking
+- Process sales transactions via REST API
+- Real-time inventory tracking and FEFO deduction
 - Multi-tenant support for multiple locations
-- Automatic sync when online
+- Reports, audit logs, and device management

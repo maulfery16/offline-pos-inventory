@@ -3,19 +3,17 @@
  * Simple HTTP load test for production readiness checks.
  *
  * Modes:
- *   read (default) — hit health, products catalog, and sync pull concurrently.
- *   push           — push N offline transactions to POST /api/sync in batches.
+ *   read (default) — hit health, products catalog, and POS catalog concurrently.
+ *   push           — create N sales through POST /api/transactions concurrently.
  *
  * Env:
  *   LOAD_TEST_BASE_URL=https://staging.example.com
- *   LOAD_TEST_TOKEN=<device JWT>
+ *   LOAD_TEST_TOKEN=<device or session JWT>
  *   LOAD_TEST_MODE=read|push
  *   LOAD_TEST_REQUESTS=200
  *   LOAD_TEST_CONCURRENCY=20
- *   LOAD_TEST_FULL_PULL=1        (read mode: lastPulledAt=0, pulls full catalog)
- *   LOAD_TEST_PRODUCT_ID=<uuid>  (push mode: use a service/non-stock test product)
- *   LOAD_TEST_SELLING_PRICE=1000 (push mode: must match product basePrice)
- *   LOAD_TEST_BATCH_SIZE=50
+ *   LOAD_TEST_PRODUCT_ID=<uuid>  (push mode: use a service/non-stock or stocked test product)
+ *   LOAD_TEST_SELLING_PRICE=1000 (push mode: must match product price)
  */
 import { randomUUID } from 'node:crypto';
 
@@ -24,7 +22,6 @@ const token = process.env.LOAD_TEST_TOKEN ?? '';
 const mode = process.env.LOAD_TEST_MODE ?? 'read';
 const total = Number(process.env.LOAD_TEST_REQUESTS ?? 200);
 const concurrency = Math.max(1, Number(process.env.LOAD_TEST_CONCURRENCY ?? 20));
-const batchSize = Math.max(1, Number(process.env.LOAD_TEST_BATCH_SIZE ?? 50));
 const sellingPrice = Number(process.env.LOAD_TEST_SELLING_PRICE ?? 1000);
 
 function authHeaders(extra = {}) {
@@ -54,10 +51,7 @@ async function runRead() {
   const endpoints = [
     () => fetch(`${baseUrl}/api/health`),
     () => fetch(`${baseUrl}/api/products?limit=50`, { headers: authHeaders() }),
-    () =>
-      fetch(`${baseUrl}/api/sync?lastPulledAt=${process.env.LOAD_TEST_FULL_PULL === '1' ? 0 : Date.now()}`, {
-        headers: authHeaders(),
-      }),
+    () => fetch(`${baseUrl}/api/pos/catalog`, { headers: authHeaders() }),
   ];
   let next = 0;
   const latencies = [];
@@ -88,53 +82,30 @@ async function runPush() {
     throw new Error('LOAD_TEST_PRODUCT_ID wajib diisi untuk mode push');
   }
   const productId = process.env.LOAD_TEST_PRODUCT_ID;
-  const batches = Math.ceil(total / batchSize);
-  let nextBatch = 0;
+  let next = 0;
   let failures = 0;
   const latencies = [];
   await Promise.all(
-    Array.from({ length: Math.min(concurrency, batches) }, async () => {
+    Array.from({ length: concurrency }, async () => {
       while (true) {
-        const batchIndex = nextBatch++;
-        if (batchIndex >= batches) break;
-        const count = Math.min(batchSize, total - batchIndex * batchSize);
-        const now = Date.now();
-        const transactions = [];
-        const items = [];
-        for (let i = 0; i < count; i++) {
-          const txId = randomUUID();
-          transactions.push({
-            id: txId,
-            branch_id: 'local',
-            payment_method: 'tunai',
-            total_amount: sellingPrice,
-            discount_amount: 0,
-            created_at: now,
-          });
-          items.push({
-            id: randomUUID(),
-            transaction_id: txId,
-            product_id: productId,
-            product_name: 'Load test product',
-            quantity: 1,
-            selling_price: sellingPrice,
-          });
-        }
+        const i = next++;
+        if (i >= total) break;
+        const body = {
+          id: randomUUID(),
+          paymentMethod: 'tunai',
+          cashReceived: sellingPrice,
+          expectedTotal: sellingPrice,
+          items: [{ productId, unitId: null, quantity: 1, sellingPrice }],
+        };
         const { ok, ms } = await timed(async () => {
-          const res = await fetch(`${baseUrl}/api/sync`, {
+          const res = await fetch(`${baseUrl}/api/transactions`, {
             method: 'POST',
             headers: authHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({
-              changes: {
-                transactions: { created: transactions },
-                transaction_items: { created: items },
-              },
-            }),
+            body: JSON.stringify(body),
           });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const json = await res.json();
-          if (json.failedCount > 0 || json.processedCount !== count) {
-            throw new Error(`processed=${json.processedCount} failed=${json.failedCount}`);
+          if (!res.ok) {
+            const json = await res.json().catch(() => ({}));
+            throw new Error(`HTTP ${res.status}: ${json.error ?? res.statusText}`);
           }
           return true;
         });
@@ -143,7 +114,7 @@ async function runPush() {
       }
     }),
   );
-  return { requests: total, batches, failures, latencies };
+  return { requests: total, failures, latencies };
 }
 
 const started = performance.now();

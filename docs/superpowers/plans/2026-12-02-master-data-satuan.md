@@ -1,5 +1,7 @@
 # Master Data Satuan (Unit of Measure) Implementation Plan
 
+> **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
+
 > **For agentic workers:** This plan was migrated from a Kiro spec as a historical record. Completed tasks are kept for traceability; to finish any open task, use superpowers:executing-plans (native) or superpowers:subagent-driven-development. Track progress with `- [ ]`.
 
 **Goal:** Implementasi fitur Master Data Satuan secara offline-first. Urutan mengikuti dependency layer: database schema → WatermelonDB model → backend API → sync integration → frontend UI → navigasi → property tests → seed integration.

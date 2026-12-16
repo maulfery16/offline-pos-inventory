@@ -647,7 +647,7 @@ export default function GrupPelangganPage() {
   };
 
   // -------------------------------------------------------------------------
-  // Save handlers (Req 3.10, 4.6, 4.7) — validate → API → WatermelonDB
+  // Save handlers (Req 3.10, 4.6, 4.7) — validate → API → refetch
   // -------------------------------------------------------------------------
 
   const handleSaveNew = async () => {

@@ -1,5 +1,7 @@
 # Login Page API 401 Bugfix — design
 
+> **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
+
 > Migrated from Kiro `.kiro/specs/login-page-api-401-fix` on 2026-12-12. Text below is verbatim; only headings were demoted one level. Implementation plan: [2026-11-30-login-page-api-401-fix.md](../plans/2026-11-30-login-page-api-401-fix.md).
 
 **Status:** 12 of 12 tasks complete.

@@ -11,13 +11,11 @@
  *   5. Next-code after create — generateNextCode(['PL0001']) → 'PL0002'
  *   6. Soft delete — softDeleteCustomer sets deletedAt timestamp
  *   7. 404 after delete — updateCustomer on soft-deleted record throws NOT_FOUND
- *   8. Sync pull shape — inline mapCustomer maps Prisma record to WDB snake_case
  *
  * Requirements: 2.8, 6.2, 8.2, 8.3, 10.1
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { Customer } from '@prisma/client';
 
 // ---------------------------------------------------------------------------
 // In-memory store (hoisted so the vi.mock factory can close over it)
@@ -235,28 +233,6 @@ const validInput = {
   kelurahanId: null,
 };
 
-/** Inline mapCustomer — mirrors design.md §3.4 */
-function mapCustomer(c: Customer) {
-  return {
-    id: c.id,
-    tenant_id: c.tenantId,
-    code: c.code,
-    name: c.name,
-    address: c.address,
-    phone: c.phone,
-    email: c.email,
-    provinsi_id: c.provinsiId,
-    kabupaten_id: c.kabupatenId,
-    kecamatan_id: c.kecamatanId,
-    kelurahan_id: c.kelurahanId,
-    customer_group_id: c.customerGroupId,
-    discount_type: c.discountType,
-    created_at: c.createdAt.getTime(),
-    updated_at: c.updatedAt.getTime(),
-    deleted_at: c.deletedAt?.getTime() ?? null,
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Setup
 // ---------------------------------------------------------------------------
@@ -424,66 +400,5 @@ describe('7. Update after soft delete: throws NOT_FOUND', () => {
     await expect(
       updateCustomer(TENANT, created.id, { name: 'Ghost' }),
     ).rejects.toThrow('NOT_FOUND');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 8. Sync pull data shape — Requirement 10.1
-// ---------------------------------------------------------------------------
-
-describe('8. Sync pull shape: mapCustomer produces correct WDB snake_case record', () => {
-  it('maps camelCase Prisma record to snake_case WDB record with ms timestamps', async () => {
-    const created = await createCustomer(TENANT, {
-      ...validInput,
-      provinsiId: '32',
-      kabupatenId: '3201',
-      kecamatanId: '320101',
-      kelurahanId: '3201010001',
-    });
-
-    const mapped = mapCustomer(created as Customer);
-
-    expect(mapped.id).toBe(created.id);
-    expect(mapped.tenant_id).toBe(TENANT);
-    expect(mapped.code).toBe(created.code);
-    expect(mapped.name).toBe(created.name);
-    expect(mapped.phone).toBe(created.phone);
-    expect(mapped.provinsi_id).toBe('32');
-    expect(mapped.kabupaten_id).toBe('3201');
-    expect(mapped.kecamatan_id).toBe('320101');
-    expect(mapped.kelurahan_id).toBe('3201010001');
-    expect(mapped.customer_group_id).toBe(GROUP_ID);
-    expect(mapped.discount_type).toBe('PER_ITEM');
-    expect(typeof mapped.created_at).toBe('number');
-    expect(typeof mapped.updated_at).toBe('number');
-    expect(mapped.deleted_at).toBeNull();
-  });
-
-  it('maps deletedAt to ms timestamp when record is soft-deleted', async () => {
-    const created = await createCustomer(TENANT, validInput);
-    const deleted = await softDeleteCustomer(TENANT, created.id);
-
-    const mapped = mapCustomer(deleted! as Customer);
-
-    expect(typeof mapped.deleted_at).toBe('number');
-    expect(mapped.deleted_at).toBeGreaterThan(0);
-  });
-
-  it('preserves all wilayah fields as null when not set', async () => {
-    const created = await createCustomer(TENANT, validInput); // all wilayah null
-    const mapped = mapCustomer(created as Customer);
-
-    expect(mapped.provinsi_id).toBeNull();
-    expect(mapped.kabupaten_id).toBeNull();
-    expect(mapped.kecamatan_id).toBeNull();
-    expect(mapped.kelurahan_id).toBeNull();
-  });
-
-  it('round-trips: mapCustomer output preserves id for idempotent upsert', async () => {
-    const created = await createCustomer(TENANT, validInput);
-    const mapped = mapCustomer(created as Customer);
-
-    // id is preserved exactly — WDB upsert key
-    expect(mapped.id).toBe(created.id);
   });
 });

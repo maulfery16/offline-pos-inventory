@@ -27,7 +27,7 @@ export async function proxy(request: NextRequest) {
   }
 
   // Verify the HttpOnly session cookie first; fall back to a Bearer token for
-  // device registration/sync and for clients from before the cookie rollout.
+  // device registration and for clients from before the cookie rollout.
   const cookieToken = request.cookies.get(SESSION_COOKIE)?.value;
   const authHeader = request.headers.get('authorization');
   const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;

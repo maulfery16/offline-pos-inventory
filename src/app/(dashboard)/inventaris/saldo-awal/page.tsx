@@ -637,7 +637,7 @@ export default function SaldoAwalPage() {
                 <DialogDescription className="sr-only">Dokumen saldo awal berhasil diposting.</DialogDescription>
                 <p className="m-0 text-[13px] text-[#5a6675]">
                   Dokumen <strong className="tabular-nums text-[#182230]">{result.documentNumber}</strong> mencatat{' '}
-                  {result.rows} baris · {result.totalQty} unit · {formatIDR(result.totalCost)}. Stok lokal diperbarui setelah sinkronisasi.
+                  {result.rows} baris · {result.totalQty} unit · {formatIDR(result.totalCost)}. Stok diperbarui dari server.
                 </p>
               </div>
               <DialogFooter className="flex-row justify-end border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">

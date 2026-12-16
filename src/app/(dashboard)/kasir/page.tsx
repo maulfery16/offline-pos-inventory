@@ -346,7 +346,6 @@ export default function KasirPage() {
     roundingEnabled && afterManualDiscount > 0
       ? Math.round(afterManualDiscount / 100) * 100 - afterManualDiscount
       : 0;
-  const totalDiscount = groupDiscount + manualDiscount;
   const total = Math.max(0, afterManualDiscount + roundingAmount);
   const change = Math.max(0, cashReceived - total);
 
@@ -678,7 +677,7 @@ export default function KasirPage() {
     setRoundingEnabled(false);
     void refetchCatalog();
     void refetchTransactions();
-  }, [cartItems, paymentMethod, cashReceived, subtotal, discountApproval, manualDiscount, roundingAmount, total, storeClearCart, selectedCustomer?.id, printReceipt, paymentReference, refetchCatalog, refetchTransactions]);
+  }, [cartItems, paymentMethod, cashReceived, subtotal, discountApproval, manualDiscount, roundingAmount, total, storeClearCart, selectedCustomer?.id, branchName, storeName, printReceipt, paymentReference, refetchCatalog, refetchTransactions]);
 
   const fetchCashSummary = useCallback(async () => {
     try {

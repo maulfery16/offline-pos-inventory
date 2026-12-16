@@ -1038,7 +1038,7 @@ export default function StokOpnamePage() {
                 </DialogDescription>
                 <p className="m-0 text-[13px] text-[#5a6675]">
                   Dokumen <strong className="tabular-nums text-[#182230]">{result.documentNumber}</strong> tercatat.
-                  Stok lokal diperbarui setelah sinkronisasi berikutnya selesai.
+                  Stok sudah diperbarui dari server.
                 </p>
                 <dl className="grid grid-cols-2 gap-3 rounded-[10px] border border-[#e2e6ec] bg-[#f7f8fa] p-3 text-[13px]">
                   <div>

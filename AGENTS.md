@@ -1,21 +1,10 @@
-<!-- CODEGRAPH_START -->
-## CodeGraph
-
-In repositories indexed by CodeGraph (a `.codegraph/` directory exists at the repo root), reach for it BEFORE grep/find or reading files when you need to understand or locate code:
-
-- **MCP tool** (when available): `codegraph_explore` answers most code questions in one call — the relevant symbols' verbatim source plus the call paths between them, including dynamic-dispatch hops grep can't follow. Name a file or symbol in the query to read its current line-numbered source. If it's listed but deferred, load it by name via tool search.
-- **Shell** (always works): `codegraph explore "<symbol names or question>"` prints the same output.
-
-If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is the user's decision.
-<!-- CODEGRAPH_END -->
-
----
+# AGENTS.md
 
 ## Project Overview
 
-**Offline-first POS & inventory system for Indonesian retailers.** Multi-tenant SaaS with WatermelonDB (IndexedDB) for offline writes, PostgreSQL + Prisma for server, FEFO batch accounting on sync. Indonesian UI (`/kasir`, `/masuk`, `/barang-masuk`, `/kedaluwarsa`, `/laporan`).
+**POS & inventory system for Indonesian retailers.** Multi-tenant SaaS with a Next.js 16 App Router frontend, PostgreSQL + Prisma server, REST APIs, and server-side FEFO batch accounting. Indonesian UI (`/kasir`, `/masuk`, `/barang-masuk`, `/kedaluwarsa`, `/laporan`).
 
-**Stack:** Next.js 14 (App Router), TypeScript, Tailwind CSS, Shadcn/Radix UI, Zustand, WatermelonDB, PostgreSQL + Prisma, `jose` JWT.
+**Stack:** Next.js 16 (App Router, `src/proxy.ts`), TypeScript, Tailwind CSS, Shadcn/Radix UI, Zustand, PostgreSQL + Prisma, `jose` JWT, Vitest, Playwright.
 
 ---
 
@@ -47,25 +36,27 @@ If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is 
 
 ### Multi-tenancy
 - JWT in `src/proxy.ts` (Next 16 proxy convention, formerly middleware) extracts `tenantId`, `branchId`, `deviceId` → injected as `x-tenant-id`, `x-branch-id`, `x-device-id` headers.
-- **Never trust client-supplied IDs.** All API routes must read from headers.
+- **Never trust client-supplied IDs.** All API routes must read from verified JWT/session context.
 - Prisma runs in route handlers (Node runtime); proxy stays Edge-compatible and only verifies JWT with `jose`.
+- Device revocation and auth checks happen in route handlers via `src/core/auth/requireRole.ts`; authenticated activity updates `Device.lastSeenAt` (throttled).
 
-### Offline Sync (WatermelonDB)
-- **Pull:** `GET /api/sync?lastPulledAt={timestamp}` — returns created/updated/deleted records.
-- **Push:** `POST /api/sync` — client sends locally-created transactions with UUIDs; backend processes with Prisma `$transaction` + row-level locking.
-- **FEFO deduction:** Backend only — frontend sends `quantity` + `sellingPrice`; Prisma handles batch deduction and `TransactionItemBatch` ledger.
-- **Negative stock:** Allowed during offline sync to prevent queue blockage; anomaly-flagged for admin review.
+### Data & REST API
+- All client data reads/writes use REST APIs via `apiFetch`; PostgreSQL is the single source of truth. No local/offline database.
+- POS catalog: `GET /api/pos/catalog`; checkout: `POST /api/transactions`; recent sales/receipt history: `GET /api/transactions/recent`.
+- Inventory reads: `GET /api/inventory/stock` and `GET /api/inventory/summary`; inventory document APIs: inbound, opname, stock-out, transfer, opening, batch block, movements, reports.
+- Checkout validates stock/expiry, prices, discounts, manual-discount approval, rounding, and total on the server; FEFO deduction and `StockMovement` happen atomically. Stale price/total returns 409; insufficient stock returns 409 without negative/anomaly batches.
+- `Device.lastSeenAt` updates from authenticated requests and token refresh; device registration stays required for auth/revocation.
 
 ### Auth
 - **Device registration:** Long-lived JWT (30d) stored in localStorage.
-- **Cashier PIN:** Short-lived session token (8h) per shift.
-- **Middleware** skips `/api/auth/*` and `/api/wilayah/*` (public reference data).
-- **Device revocation** enforced in API route handlers via `x-device-id` header (Prisma can't run in Edge).
+- **Cashier PIN:** Short-lived session token (8h) stored as HttpOnly cookie.
+- **Proxy** skips `/api/auth/*`, `/api/health`, and `/api/wilayah/*` (public reference data).
 
 ### Database (Prisma)
 - **Soft deletes:** `deletedAt` on Products, Branches, etc. — no hard `DELETE`.
 - **Wilayah:** Indonesian administrative regions (Provinsi → Kabupaten → Kecamatan → Kelurahan) seeded from CSV.
 - **Migrations** in `prisma/migrations/` — run `prisma:migrate:deploy` on deploy.
+- Legacy anomaly batch rows may still exist as normal negative/positive batches; historical `StockMovement` rows remain readable.
 
 ---
 
@@ -75,65 +66,49 @@ If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is 
 src/
 ├── app/
 │   ├── (dashboard)/          # Protected pages (RetailShell layout)
-│   │   ├── kasir/            # POS page (offline cart)
+│   │   ├── kasir/            # POS page (REST cart/checkout)
 │   │   ├── barang-masuk/     # Inbound goods receipt
+│   │   ├── inventaris/       # Stock overview, opname, stock-out, transfer, opening, card, report
 │   │   ├── kedaluwarsa/      # Expiry dashboard
 │   │   ├── laporan/          # Reports (profit, shift)
 │   │   ├── pelanggan/        # Customers CRUD
 │   │   ├── produk/           # Products CRUD
 │   │   ├── merek/            # Brands CRUD
-│   │   ├── kategori/         # Categories CRUD
+│   │   ├── jenis/            # Categories CRUD
 │   │   ├── satuan/           # Units CRUD
-│   │   ├── customer-groups/  # Customer groups CRUD
-│   │   └── pengaturan/       # Settings
+│   │   ├── grup-pelanggan/   # Customer groups CRUD
+│   │   ├── supplier/         # Suppliers CRUD
+│   │   └── pengaturan/       # Settings, audit, devices, branches, users
 │   ├── masuk/                # Login / PIN entry
-│   └── api/                  # API routes (Next.js route handlers)
-│       ├── auth/             # Login, register, PIN verify
-│       ├── sync/             # WatermelonDB sync endpoint
+│   └── api/                  # REST API route handlers
+│       ├── auth/             # Login, register, PIN verify, refresh, logout
+│       ├── transactions/     # Checkout, recent sales, history, void
 │       ├── products/         # Products CRUD + import
 │       ├── inbound/          # Goods receipt
-│       ├── reports/          # Profit, shift reports
-│       ├── inventory/        # Anomalies, stock
+│       ├── reports/          # Profit, inventory, shift reports
+│       ├── inventory/        # Stock snapshot, summary, opname, stock-out, transfer, opening, movements
+│       ├── pos/catalog/      # POS catalog snapshot
 │       ├── customers/        # Customers CRUD
 │       ├── customer-groups/  # Customer groups CRUD
-│       ├── units/            # Units CRUD
-│       ├── brands/           # Brands CRUD
-│       ├── categories/       # Categories CRUD
-│       ├── branches/         # Branches CRUD
-│       ├── users/            # Users CRUD
-│       ├── devices/          # Devices CRUD
-│       ├── tenants/          # Tenants CRUD
+│       ├── units/ brands/ categories/ suppliers/ branches/ users/ devices/ tenants/
 │       └── wilayah/          # Public Indonesian regions
 ├── core/
-│   ├── auth/                 # JWT sign/verify, client helpers
-│   └── sync/                 # WatermelonDB sync context/hooks
-├── features/                 # Feature-specific code (schemas, utils, tests)
-│   ├── customers/
-│   ├── customer-groups/
-│   ├── units/
-│   ├── inventory/
-│   ├── pos/
-│   └── tenants/
-├── shared/
-│   ├── components/           # UI components (Button, Table, Modal, etc.)
-│   │   ├── ui/               # Shadcn/Radix wrapped components
-│   │   └── forms/            # Form-specific components
-│   ├── hooks/                # Shared hooks (useToast)
-│   ├── layouts/              # RetailShell, PageHeader
-│   ├── styles/tokens.ts      # Design tokens
-│   └── utils/                # cn, currency, date, diff, env
-└── middleware.ts             # JWT verification, header injection
+│   ├── auth/                 # JWT sign/verify, client helpers, auth guards
+│   ├── db/                   # Prisma client singleton only
+│   ├── observability/        # Structured logging/error reporting
+│   ├── audit/                # Audit log writer
+│   └── storage/              # One-release legacy offline cleanup shim
+├── features/                 # Feature modules (schemas, handlers, hooks, pure logic, tests)
+└── shared/                   # UI components, layouts, hooks, styles, utils
 ```
 
 ---
 
 ## Testing
 
-- **Framework:** Vitest (config in `vitest.config.ts`).
-- **Environment:** Node (not jsdom) — tests use OXC for TSX transforms.
-- **Aliases:** `@/*` → `./src/*` (same as tsconfig).
+- **Framework:** Vitest (config in `vitest.config.ts`), Node environment.
+- **Aliases:** `@/*` → `./src/*`.
 - **Run single test:** `npx vitest run <path/to/test.ts>`
-- **Watch mode:** `npm run test:watch`
 - **DB integration tests:** `npm run test:db` (needs seeded `.env` database; opt-in `RUN_DB_TESTS=1`).
 - **Browser E2E:** Playwright in `e2e/`; run `npm run build && npm run start -- -p 3100` then `npm run test:e2e`.
 
@@ -147,7 +122,7 @@ Defined in `DESIGN.md`, `tailwind.config.ts`, `src/app/globals.css`, `components
 - **Teal (`#0f6d5f`)**: Active nav, primary CTA, focus rings — **"act" or "here" only**.
 - **Blue (`#12507f`)**: Informational only — never actions.
 - **Danger (`#a52b22`)**: Destructive, errored, expired — never decorative.
-- **Warning (`#8a5300`)**: Caution (low stock, offline, expiring soon).
+- **Warning (`#8a5300`)**: Caution (low stock, expiring soon).
 - **Success (`#136b3f`)**: Confirmed, OK.
 
 ### Typography
@@ -169,7 +144,6 @@ Defined in `DESIGN.md`, `tailwind.config.ts`, `src/app/globals.css`, `components
 ### Component Rules
 - **Primary + Secondary button pairs** in action rows (primary on right).
 - **Dialog widths:** 440px / 460px / 520px — no custom widths.
-- **Status banner pattern** (connectivity): gray online / amber offline — reuse on any page needing connectivity state.
 
 ---
 
@@ -184,16 +158,13 @@ Required (`.env`):
 ## Common Gotchas
 
 1. **Auth proxy (`src/proxy.ts`)** — Next 16 renamed middleware to proxy. Keep Prisma out of proxy; device revocation check happens in route handlers.
-2. **WatermelonDB schema** in `src/core/sync/` must match Prisma schema for synced models.
+2. **REST-only client** — never add a local/offline database or sync queue; use REST endpoints and `apiFetch`.
 3. **Soft deletes** — always filter `deletedAt: null` in queries unless explicitly including deleted.
 4. **Indonesian locale** — `date-fns` locale `id` used for formatting; routes use Indonesian paths.
-5. **PWA/Service Worker** — `next-pwa` generates `public/sw.js` at build; custom app-shell caching lives in `worker/index.js`. Build uses `--webpack` (next-pwa needs webpack, not Turbopack). Register SW via `PwaRegister.tsx`.
-6. **WebUSB** for thermal printers — types in `@types/w3c-web-usb`; fallback iframe print.
-7. **Product import** — `/api/products/import` reads `.xlsx` with `read-excel-file`; max 5 MB / 5000 rows.
-8. **Offline login** — PIN/password verifier is cached per device in localStorage after a successful online login; app shell is cached for `/`, `/masuk`, `/kasir`.
-9. **Reset local state** — call `resetLocalDeviceState()` when ejecting/re-registering a device so old tenant data is not left in IndexedDB.
-
----
+5. **WebUSB** for thermal printers — types in `@types/w3c-web-usb`; fallback iframe print.
+6. **Product import** — `/api/products/import` reads `.xlsx` with `read-excel-file`; max 5 MB / 5000 rows.
+7. **Legacy cleanup** — `LegacyServiceWorkerCleanup` runs once on app load to unregister old service workers/caches/IndexedDB; `clearLegacyOfflineState({ clearHeldCart: true })` runs on device eject/re-register.
+8. **Checkout is server-authoritative** — never trust client totals; server validates price/staleness/stock and writes FEFO ledger atomically.
 
 ## Referensi iPos 4 (Benchmark Fitur)
 
@@ -205,9 +176,8 @@ salin isinya ke AGENTS.md.
 
 - `PRODUCT.md` — Product strategy, users, capabilities, principles
 - `DESIGN.md` — Full design system specification
-- `docs/superpowers/specs/` — design specs (requirements + design), migrated from Kiro on 2026-12-12
+- `docs/superpowers/specs/` — design specs (requirements + design)
 - `docs/superpowers/plans/` — implementation plans; check `**Status:**` for open tasks
-- `src/core/sync/README.md` — Sync engine details
 - `docs/production-runbook.md` — CI/CD, backup/restore, observability, rate limit, token rotation, load test
 - `components.json` — Shadcn config (CSS variables, aliases)
 - `prisma/schema.prisma` — Complete data model

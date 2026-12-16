@@ -5,7 +5,7 @@ acuan perilaku fitur untuk pengembangan berikutnya. Pakai sebagai referensi
 fungsi, istilah, dan alur — bukan sumber kode atau aset.
 
 **Aturan scope:** lengkapi dan perbaiki fitur yang sudah ada di aplikasi ini
-dulu (POS offline, master produk/pelanggan/supplier, barang masuk, persediaan
+dulu (POS, master produk/pelanggan/supplier, barang masuk, persediaan
 FEFO, laporan). Modul baru seperti akuntansi, pesanan pembelian/penjualan,
 hutang-piutang, dan kas/bank belum masuk scope sampai diminta eksplisit.
 Setiap fitur baru sebaiknya menunjuk ke modul iPos 4 yang relevan di tabel ini
@@ -16,7 +16,7 @@ dan ditulis di `docs/superpowers/specs/` sebelum implementasi.
 | Fitur aplikasi sekarang | Acuan iPos 4 | Catatan paritas |
 |-------------------------|--------------|-----------------|
 | Auth: device JWT, PIN kasir, role admin/owner | User, Multi Akses User, Pembatasan Gudang/Dept | Hak akses per role/cabang, reset PIN, audit aksi sensitif |
-| Kasir offline (`/kasir`): cart, tunai/QRIS/kartu, multi satuan, harga tier, tahan | Kasir (POS): multi diskon, kas laci, pembulatan, e-money, komisi sales, 4 sales | Diskon, retur/void transaksi, shift kasir di POS, kas laci/float |
+| Kasir (`/kasir`): cart, tunai/QRIS/kartu, multi satuan, harga tier, tahan | Kasir (POS): multi diskon, kas laci, pembulatan, e-money, komisi sales, 4 sales | Diskon, retur/void transaksi, shift kasir di POS, kas laci/float |
 | Master produk: item type, satuan + konversi, harga tier, barcode, rak | Master Item: multi satuan konversi, multi harga jual (satuan/qty/level), diskon bertingkat, cetak barcode, item bergambar, stok minimum | Validasi referensi tenant, cetak barcode, gambar produk |
 | Pelanggan & grup pelanggan | Master Pelanggan, Grup Pelanggan, Point Pelanggan | Diskon grup di kasir, riwayat transaksi pelanggan |
 | Supplier & barang masuk (batch, expiry, HPP, ongkir/diskon) | Master Supplier, Pembelian, Retur Pembelian, History Harga Beli | Retur beli sudah via barang keluar + supplier credit; belum ada PO/DP/hutang |

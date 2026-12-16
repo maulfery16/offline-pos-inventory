@@ -1,5 +1,7 @@
 # Master Data Supplier — Design
 
+> **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
+
 **Status:** Approved 2026-12-12
 **Surfaces:** `/supplier` (master data), `/barang-masuk` (supplier picker)
 

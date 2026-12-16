@@ -2,7 +2,7 @@
  * Property-Based Tests — Master Data Grup Pelanggan (Customer Groups)
  *
  * Framework : vitest + fast-check
- * Scope     : Pure in-memory sort logic — no database, no Prisma, no WatermelonDB.
+ * Scope     : Pure in-memory sort logic — no database, no Prisma.
  * Minimum   : 100 iterations per property.
  */
 

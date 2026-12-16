@@ -1,5 +1,7 @@
 # Master Data Grup Pelanggan (Customer Group) — design
 
+> **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
+
 > Migrated from Kiro `.kiro/specs/master-data-grup-pelanggan` on 2026-12-12. Text below is verbatim; only headings were demoted one level. Implementation plan: [2026-12-03-master-data-grup-pelanggan.md](../plans/2026-12-03-master-data-grup-pelanggan.md).
 
 **Status:** 41 of 42 tasks complete (1 open).

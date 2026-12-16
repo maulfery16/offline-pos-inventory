@@ -40,7 +40,7 @@ interface CardData {
 export default function KartuStokPage() {
   const router = useRouter();
   const { stock } = useInventoryStock();
-  const products = stock?.products ?? [];
+  const products = useMemo(() => stock?.products ?? [], [stock]);
   const { categories } = useCategories();
 
   const [isAdmin, setIsAdmin] = useState(false);

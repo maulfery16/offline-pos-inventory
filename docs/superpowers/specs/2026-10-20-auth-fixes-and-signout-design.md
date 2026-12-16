@@ -1,5 +1,7 @@
 # Auth Fixes and Signout — design
 
+> **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
+
 > Migrated from Kiro `.kiro/specs/auth-fixes-and-signout` on 2026-12-12. Text below is verbatim; only headings were demoted one level. Implementation plan: [2026-10-20-auth-fixes-and-signout.md](../plans/2026-10-20-auth-fixes-and-signout.md).
 
 **Status:** 9 of 9 tasks complete.

@@ -1,5 +1,5 @@
 /**
- * JWT types for the Offline POS Inventory System.
+ * JWT types for the POS Inventory System.
  * CRITICAL: tenantId and branchId are ONLY set at JWT creation time.
  * NEVER read these from request body — always extract from verified JWT payload.
  */

@@ -18,7 +18,7 @@ const NON_STOCK_ITEM_TYPES: string[] = ['SRV', 'NON-INV'];
 /**
  * Pure FEFO decision: given a product, the sold quantity, and batches already
  * sorted by expiry (FEFO), return the per-batch deductions to persist.
- * Batches with non-positive stock (offline oversell artifacts) are skipped.
+ * Batches with non-positive stock (legacy oversell artifacts) are skipped.
  */
 export function applyFefoDeduction(
   product: { itemType: ItemType | string },

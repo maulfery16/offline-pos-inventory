@@ -19,12 +19,6 @@ const validBatch = fc.record({
   expiryDate: fc.constant(new Date(now.getTime() + 60 * 60 * 1000)),
   isBlocked: fc.constant(false),
 });
-const nullExpiryBatch = fc.record({
-  productId: fc.constant('p1'),
-  expiryDate: fc.constant(null as Date | null),
-  isBlocked: fc.constant(false),
-});
-
 describe('checkProductExpiry pure', () => {
   it('blocks when all batches are expired or blocked', () => {
     fc.assert(

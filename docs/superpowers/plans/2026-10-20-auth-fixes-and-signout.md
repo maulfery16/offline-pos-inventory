@@ -1,5 +1,7 @@
 # Auth Fixes and Signout Implementation Plan
 
+> **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
+
 > **For agentic workers:** This plan was migrated from a Kiro spec as a historical record. Completed tasks are kept for traceability; to finish any open task, use superpowers:executing-plans (native) or superpowers:subagent-driven-development. Track progress with `- [ ]`.
 
 **Goal:** Nine tasks across auth guard, signout UI, void PIN security, data wiring (laporan, branches, sync count). Tasks 1–3 are foundational and can be done sequentially. Tasks 4–9 are independent of each other after Task 1.

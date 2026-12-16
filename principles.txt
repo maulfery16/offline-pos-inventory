@@ -1,8 +1,8 @@
-**1. Offline-First Architecture**
-Every interaction must work without internet connectivity. Sync is a background concern, not a prerequisite.
+**1. Server-Authoritative and REST-First**
+PostgreSQL is the single source of truth. Clients read and write through authenticated REST APIs; the server validates prices, discounts, stock, and totals.
 
 **2. Speed and Efficiency**
-Cashiers need to process transactions in seconds. Every screen should load instantly, every action should provide immediate feedback.
+Cashiers need to process transactions in seconds. Every screen should load quickly, every action should provide immediate feedback.
 
 **3. Progressive Disclosure**
 Show only what's needed for the current task. Advanced features are available but not in the way.

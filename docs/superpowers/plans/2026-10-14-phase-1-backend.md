@@ -1,5 +1,7 @@
 # Phase 1 Backend — Backend Foundation Implementation Plan
 
+> **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
+
 > **For agentic workers:** This plan was migrated from a Kiro spec as a historical record. Completed tasks are kept for traceability; to finish any open task, use superpowers:executing-plans (native) or superpowers:subagent-driven-development. Track progress with `- [ ]`.
 
 **Goal:** Complete backend foundation for the Offline POS Inventory system: environment bootstrap, JWT auth utilities, API routes for auth/sync/products/inbound/reports, Next.js middleware, and Tailwind animation fix.

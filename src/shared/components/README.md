@@ -73,14 +73,14 @@ import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/shared/c
 ### Badge
 Status indicator with color variants.
 
-**Variants:** `success`, `warning`, `danger`, `info`, `offline`, `neutral`
+**Variants:** `success`, `warning`, `danger`, `info`, `neutral`
 
 ```tsx
 import { Badge } from '@/shared/components';
 
 <Badge variant="success" dot>Active</Badge>
 <Badge variant="warning">Low Stock</Badge>
-<Badge variant="offline">Offline Mode</Badge>
+<Badge variant="neutral">Draft</Badge>
 ```
 
 ### Table
