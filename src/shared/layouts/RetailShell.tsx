@@ -124,9 +124,10 @@ const settingsNavigationItem: NavigationItem = {
   group: '',
   roles: ['admin', 'owner'],
   children: [
-    { label: 'Cabang',     href: '/pengaturan/cabang' },
-    { label: 'Akun Kasir', href: '/pengaturan/kasir' },
-    { label: 'Perangkat',  href: '/pengaturan/perangkat' },
+    { label: 'Cabang',        href: '/pengaturan/cabang' },
+    { label: 'Akun Kasir',    href: '/pengaturan/kasir' },
+    { label: 'PIN Otorisasi', href: '/pengaturan/pin-otorisasi' },
+    { label: 'Perangkat',     href: '/pengaturan/perangkat' },
     { label: 'Audit Log', href: '/pengaturan/audit' },
     { label: 'Info Toko',  href: '/pengaturan/info-toko' },
   ],

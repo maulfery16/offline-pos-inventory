@@ -32,8 +32,6 @@ export default function KasirPengaturanPage() {
   const [resetTarget, setResetTarget] = useState<Cashier | null>(null);
   const [resetPin, setResetPin] = useState('');
   const [resetSubmitting, setResetSubmitting] = useState(false);
-  const [selfPin, setSelfPin] = useState('');
-  const [savingSelfPin, setSavingSelfPin] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
@@ -157,32 +155,6 @@ export default function KasirPengaturanPage() {
     }
   }
 
-  async function saveSelfPin() {
-    if (!auth?.userId) return;
-    if (!/^\d{4,6}$/.test(selfPin)) {
-      toast.error('PIN harus berupa angka 4–6 digit');
-      return;
-    }
-    setSavingSelfPin(true);
-    try {
-      const res = await apiFetch(`/api/users/${auth.userId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: selfPin }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error((err as { error?: string }).error ?? 'Gagal menyimpan PIN');
-      }
-      toast.success('PIN otorisasi admin berhasil disimpan');
-      setSelfPin('');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan PIN');
-    } finally {
-      setSavingSelfPin(false);
-    }
-  }
-
   function getInitials(name: string): string {
     const words = name.trim().split(/\s+/);
     if (words.length >= 2) return (words[0][0] + words[words.length - 1][0]).toUpperCase();
@@ -199,35 +171,6 @@ export default function KasirPengaturanPage() {
 
   return (
     <div className="grid gap-6">
-      {auth?.userId && (
-        <div className="rounded-[14px] border border-[#e2e6ec] bg-white px-5 py-4">
-          <h2 className="m-0 text-[15px] font-semibold text-[#182230]">PIN otorisasi admin</h2>
-          <p className="m-0 mt-0.5 text-[12px] text-[#5a6675]">
-            PIN 4–6 digit untuk menyetujui hapus item di kasir. Hanya admin/owner yang dapat memakai PIN ini.
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              value={selfPin}
-              onChange={(e) => setSelfPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="PIN baru"
-              aria-label="PIN otorisasi admin"
-              fullWidth={false}
-              className="max-w-[160px]"
-            />
-            <button
-              type="button"
-              disabled={savingSelfPin}
-              onClick={() => void saveSelfPin()}
-              className="rounded-[8px] bg-[#0f6d5f] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#0a5a4e] disabled:opacity-50"
-            >
-              {savingSelfPin ? 'Menyimpan…' : 'Simpan PIN'}
-            </button>
-          </div>
-        </div>
-      )}
       <div className="rounded-[14px] border border-[#e2e6ec] bg-white overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-4 border-b border-[#e2e6ec] px-5 py-4">
