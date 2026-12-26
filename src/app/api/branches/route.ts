@@ -22,10 +22,19 @@ export async function GET(request: NextRequest) {
       auth.payload.role !== 'device' &&
       Boolean(branchId);
     const { page, limit, skip } = parsePagination(request.nextUrl.searchParams, 10, 200);
+    const search = request.nextUrl.searchParams.get('search')?.trim() ?? '';
     const where = {
       tenantId,
       deletedAt: null,
       ...(ownBranchOnly ? { id: branchId! } : {}),
+      ...(search
+        ? {
+            OR: [
+              { code: { contains: search, mode: 'insensitive' as const } },
+              { name: { contains: search, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
     };
 
     const [total, branches] = await Promise.all([

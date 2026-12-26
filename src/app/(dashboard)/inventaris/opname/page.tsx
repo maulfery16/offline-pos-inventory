@@ -11,7 +11,6 @@ import { toast } from 'sonner';
 
 import { useInventoryBatches } from '@/features/inventory/hooks/useInventoryBatches';
 import { useInventoryProducts } from '@/features/inventory/hooks/useInventoryProducts';
-import { useCategories } from '@/features/categories/hooks/useCategories';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { cn, formatDate } from '@/shared/utils';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
@@ -22,6 +21,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import {
   OPNAME_REASONS, OPNAME_REASON_LABELS,
 } from '@/features/inventory/opname';
@@ -156,7 +156,6 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'da
 export default function StokOpnamePage() {
   const router = useRouter();
   const { products, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
-  const { categories } = useCategories();
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -285,10 +284,15 @@ export default function StokOpnamePage() {
 
   useKeyboardScanner(handleOpnameScan, { captureInputs: true, minLength: 4 });
 
-  const categoryNameById = useMemo(
-    () => new Map(categories.map((category) => [category.id, category.name])),
-    [categories],
-  );
+  const categoryNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const product of products) {
+      if (product.categoryId && product.categoryName) {
+        map.set(product.categoryId, product.categoryName);
+      }
+    }
+    return map;
+  }, [products]);
 
   const takeSnapshot = useCallback(() => {
     setCounts({});
@@ -710,17 +714,18 @@ export default function StokOpnamePage() {
             ))}
           </div>
           <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger aria-label="Filter kategori" className="min-h-[38px] w-[160px] text-[13px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Semua kategori</SelectItem>
-                {categories.map((category) => (
-                  <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <AsyncSearchableSelect<{ id: string; name: string }>
+              endpoint="/api/categories"
+              value={categoryFilter}
+              onValueChange={setCategoryFilter}
+              leadingOptions={[{ value: 'all', label: 'Semua kategori' }]}
+              mapOption={(category) => ({ value: category.id, label: category.name })}
+              placeholder="Semua kategori"
+              searchPlaceholder="Cari kategori…"
+              emptyMessage="Kategori tidak ditemukan."
+              ariaLabel="Filter kategori"
+              className="min-h-[38px] w-[160px] text-[13px]"
+            />
             <Select value={rackFilter} onValueChange={setRackFilter}>
               <SelectTrigger aria-label="Filter rak" className="min-h-[38px] w-[130px] text-[13px]">
                 <SelectValue />

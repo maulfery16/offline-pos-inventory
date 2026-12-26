@@ -6,14 +6,13 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, BookOpen, Download, Loader2 } from 'lucide-react';
 
 import { useInventoryProducts } from '@/features/inventory/hooks/useInventoryProducts';
-import { useCategories } from '@/features/categories/hooks/useCategories';
 import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
 import { resolveBarcode } from '@/features/pos/barcodeResolver';
 import { toast } from 'sonner';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { cn, formatDateTime } from '@/shared/utils';
 import { escapeCsvCell } from '@/shared/utils/csv';
-import { SearchableSelect } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
 import { MOVEMENT_TYPE_LABELS } from '@/features/inventory/movements';
@@ -45,8 +44,7 @@ interface CardData {
 
 export default function KartuStokPage() {
   const router = useRouter();
-  const { products, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
-  const { categories } = useCategories();
+  const { products: allProducts, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -68,30 +66,14 @@ export default function KartuStokPage() {
     setPage(1);
   }, [productId, from, to]);
 
-  const categoryNameById = useMemo(
-    () => new Map(categories.map((category) => [category.id, category.name])),
-    [categories],
+  const products = useMemo(
+    () => allProducts.filter((product) => product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV),
+    [allProducts],
   );
   const productById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
 
-  const options = useMemo(
-    () =>
-      products
-        .filter((product) => product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV)
-        .map((product) => ({
-          value: product.id,
-          label: `${product.name} · ${product.sku}`,
-          keywords: [product.baseBarcode, product.barcode].filter(Boolean).join(' '),
-        }))
-        .sort((a, b) => a.label.localeCompare(b.label, 'id')),
-    [products],
-  );
-
   useKeyboardScanner((rawCode) => {
-    const stockProducts = products.filter(
-      (product) => product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV,
-    );
-    const match = resolveBarcode(rawCode, stockProducts, unitConversions);
+    const match = resolveBarcode(rawCode, allProducts, unitConversions);
     if (!match) {
       toast.error('Barcode tidak ditemukan.');
       return;
@@ -183,8 +165,7 @@ export default function KartuStokPage() {
   if (!isAdmin) return null;
 
   const selected = productId ? productById.get(productId) : undefined;
-  const category = selected?.categoryId ? categoryNameById.get(selected.categoryId) : null;
-
+  const category = selected?.categoryName ?? null;
   return (
     <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       <section className="flex flex-wrap items-start justify-between gap-4">
@@ -207,10 +188,20 @@ export default function KartuStokPage() {
         <div className="flex flex-wrap items-end gap-3">
           <label className="grid flex-1 min-w-[240px] max-w-[460px] gap-1.5 text-xs font-medium text-[#5a6675]">
             Pilih produk
-            <SearchableSelect
+            <AsyncSearchableSelect<{ id: string; name: string; sku: string }>
+              endpoint="/api/products"
+              extraQuery="stockOnly=1"
               value={productId}
               onValueChange={setProductId}
-              options={options}
+              selectedOption={
+                selected
+                  ? { value: selected.id, label: `${selected.name} · ${selected.sku}` }
+                  : null
+              }
+              mapOption={(product) => ({
+                value: product.id,
+                label: `${product.name} · ${product.sku}`,
+              })}
               placeholder="Cari nama atau SKU…"
               searchPlaceholder="Ketik nama atau SKU…"
               emptyMessage="Produk tidak ditemukan."

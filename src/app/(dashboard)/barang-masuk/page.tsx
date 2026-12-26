@@ -12,9 +12,11 @@ import {
 } from 'lucide-react';
 import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SearchableSelect } from '@/shared/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
+import type { SearchableSelectOption } from '@/shared/components/ui/select';
 import { NumericFormat } from 'react-number-format';
-import { apiFetch, decodeSessionRole, getSessionInfo } from '@/core/auth/client';
+import { apiFetch, decodeSessionRole, getSessionInfo, getTenantInfo } from '@/core/auth/client';
 import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
 import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
@@ -117,7 +119,13 @@ export default function BarangMasukPage() {
 
   useEffect(() => {
     setIsOwner(decodeSessionRole() === 'owner');
-    if (currentBranchId) setValue('warehouse', currentBranchId);
+    if (currentBranchId) {
+      setValue('warehouse', currentBranchId);
+      setSelectedWarehouseOption({
+        value: currentBranchId,
+        label: getTenantInfo()?.branchName ?? 'Cabang ini',
+      });
+    }
   }, [currentBranchId, setValue]);
 
   const [linesMeta, setLinesMeta] = useState<LineMeta[]>([]);
@@ -126,37 +134,10 @@ export default function BarangMasukPage() {
   const [rowSeq, setRowSeq] = useState(1);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
 
-  const [warehouseOptions, setWarehouseOptions] = useState<{ value: string; label: string }[]>([]);
-  const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
-  const [suppliersLoading, setSuppliersLoading] = useState(true);
-
-  useEffect(() => {
-    apiFetch('/api/branches?limit=200')
-      .then(r => r.ok ? r.json() : Promise.reject(r.status))
-      .then((json: { data: Array<{ id: string; name: string }> }) => {
-        setWarehouseOptions((json.data ?? []).map(b => ({ value: b.id, label: b.name })));
-      })
-      .catch(() => {
-        setWarehouseOptions([]);
-      });
-  }, []);
-
-  const loadSuppliers = useCallback(async () => {
-    setSuppliersLoading(true);
-    try {
-      const res = await apiFetch('/api/suppliers?pageSize=200&sort=name');
-      if (res.ok) {
-        const json = (await res.json()) as { data?: SupplierOption[] };
-        setSuppliers(json.data ?? []);
-      }
-    } catch {
-      // keep the current list when the refresh fails
-    } finally {
-      setSuppliersLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { void loadSuppliers(); }, [loadSuppliers]);
+  const [extraSuppliers, setExtraSuppliers] = useState<SearchableSelectOption[]>([]);
+  const [selectedSupplierName, setSelectedSupplierName] = useState('');
+  const [selectedWarehouseOption, setSelectedWarehouseOption] =
+    useState<SearchableSelectOption | null>(null);
 
   // ─── Derived totals ─────────────────────────────────────────────────────────
   const watchedLines = watch('lines') ?? [];
@@ -523,12 +504,12 @@ export default function BarangMasukPage() {
             </div>
             <div className="hidden sm:block p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
               <span className="text-xs text-[#5a6675]">Supplier</span>
-              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{suppliers.find(s => s.id === watch('supplierId'))?.name || <span className="text-[#8a94a3] font-normal">—</span>}</p>
+              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{selectedSupplierName || <span className="text-[#8a94a3] font-normal">—</span>}</p>
               <span className="text-xs text-[#5a6675]">Dari form</span>
             </div>
             <div className="hidden sm:block p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
               <span className="text-xs text-[#5a6675]">Gudang tujuan</span>
-              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{warehouseOptions.find(o => o.value === watch('warehouse'))?.label || <span className="text-[#8a94a3] font-normal">—</span>}</p>
+              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{selectedWarehouseOption?.label || watch('warehouse') || <span className="text-[#8a94a3] font-normal">—</span>}</p>
               <span className="text-xs text-[#5a6675]">Dari form</span>
             </div>
           </section>
@@ -552,20 +533,23 @@ export default function BarangMasukPage() {
                     render={({ field }) => (
                       <div className="flex items-start gap-2">
                         <div className="min-w-0 flex-1">
-                          <SearchableSelect
+                          <AsyncSearchableSelect<SupplierOption>
                             id="supplier"
+                            endpoint="/api/suppliers"
+                            searchParam="q"
+                            pageSizeParam="pageSize"
+                            extraQuery="sort=name"
                             value={field.value || NONE}
-                            onValueChange={v => field.onChange(v === NONE ? '' : v)}
-                            options={[
-                              {
-                                value: NONE,
-                                label: suppliersLoading ? 'Memuat supplier…' : '-- Pilih Supplier --',
-                              },
-                              ...suppliers.map(s => ({ value: s.id, label: s.name })),
-                            ]}
+                            onValueChange={v => {
+                              field.onChange(v === NONE ? '' : v);
+                              if (v === NONE) setSelectedSupplierName('');
+                            }}
+                            onSelectRow={row => setSelectedSupplierName(row.name)}
+                            leadingOptions={[{ value: NONE, label: '-- Pilih Supplier --' }]}
+                            extraOptions={extraSuppliers}
+                            mapOption={s => ({ value: s.id, label: s.name })}
                             searchPlaceholder="Cari supplier…"
                             emptyMessage="Supplier tidak ditemukan."
-                            disabled={suppliersLoading}
                             ariaLabel="Supplier"
                             className={inputCls(!!errors.supplierId)}
                           />
@@ -573,17 +557,17 @@ export default function BarangMasukPage() {
                         <QuickAddOption
                           kind="supplier"
                           onCreated={option => {
-                            setSuppliers(prev =>
-                              prev.some(s => s.id === option.id)
+                            const created = {
+                              value: option.id,
+                              label: option.name ?? option.code ?? '',
+                            };
+                            setExtraSuppliers(prev =>
+                              prev.some(s => s.value === created.value)
                                 ? prev
-                                : [...prev, {
-                                    id: option.id,
-                                    code: option.code ?? '',
-                                    name: option.name ?? '',
-                                  }],
+                                : [...prev, created],
                             );
+                            setSelectedSupplierName(created.label);
                             field.onChange(option.id);
-                            void loadSuppliers();
                           }}
                         />
                       </div>
@@ -613,16 +597,26 @@ export default function BarangMasukPage() {
                     name="warehouse"
                     control={control}
                     render={({ field }) => (
-                      <Select value={field.value} onValueChange={field.onChange} disabled={!isOwner}>
-                        <SelectTrigger id="warehouse" className={inputCls(!!errors.warehouse)}>
-                          <SelectValue placeholder="Pilih gudang…" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {warehouseOptions.map(o => (
-                            <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <AsyncSearchableSelect<{ id: string; name: string; code: string }>
+                        id="warehouse"
+                        endpoint="/api/branches"
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        onSelectRow={row =>
+                          setSelectedWarehouseOption({
+                            value: row.id,
+                            label: `${row.name} · ${row.code}`,
+                          })
+                        }
+                        selectedOption={selectedWarehouseOption}
+                        mapOption={b => ({ value: b.id, label: `${b.name} · ${b.code}` })}
+                        placeholder="Pilih gudang…"
+                        searchPlaceholder="Cari cabang…"
+                        emptyMessage="Cabang tidak ditemukan."
+                        disabled={!isOwner}
+                        className={inputCls(!!errors.warehouse)}
+                        ariaLabel="Gudang tujuan"
+                      />
                     )}
                   />
                 </div>

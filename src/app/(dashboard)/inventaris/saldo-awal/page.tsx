@@ -17,7 +17,7 @@ import { cn, formatDate, formatIDR } from '@/shared/utils';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle,
 } from '@/shared/components/ui/dialog';
-import { SearchableSelect } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
 
@@ -105,16 +105,6 @@ export default function SaldoAwalPage() {
     const codeById = new Map(units.map((unit) => [unit.id, unit.code]));
     return new Map(stockProducts.map((product) => [product.id, product.baseUnitId ? codeById.get(product.baseUnitId) : undefined]));
   }, [units, stockProducts]);
-  const productOptions = useMemo(
-    () => stockProducts
-      .map((product) => ({
-        value: product.id,
-        label: `${product.name} · ${product.sku}`,
-        keywords: [product.baseBarcode, product.barcode].filter(Boolean).join(' '),
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'id')),
-    [stockProducts],
-  );
 
   useKeyboardScanner((rawCode) => {
     const match = resolveBarcode(rawCode, stockProducts, unitConversions);
@@ -374,10 +364,17 @@ export default function SaldoAwalPage() {
               )}>
                 <label className="grid min-w-0 gap-1 text-xs font-medium text-[#5a6675]">
                   Produk
-                  <SearchableSelect
+                  <AsyncSearchableSelect<{ id: string; name: string; sku: string }>
+                    endpoint="/api/products"
+                    extraQuery="stockOnly=1"
                     value={row.productId}
                     onValueChange={(value) => updateRow(row.key, { productId: value })}
-                    options={productOptions}
+                    selectedOption={
+                      product
+                        ? { value: product.id, label: `${product.name} · ${product.sku}` }
+                        : null
+                    }
+                    mapOption={(p) => ({ value: p.id, label: `${p.name} · ${p.sku}` })}
                     placeholder={`Baris ${index + 1}: pilih produk…`}
                     searchPlaceholder="Cari nama atau SKU…"
                     emptyMessage="Produk tidak ditemukan."

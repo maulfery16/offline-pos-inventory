@@ -49,6 +49,7 @@ export async function GET(request: NextRequest) {
     const itemType = (Object.values(ITEM_TYPE) as string[]).includes(itemTypeFilter ?? '')
       ? itemTypeFilter!
       : null;
+    const stockOnly = searchParams.get('stockOnly') === '1';
     const unitId = uuid(searchParams.get('unitId'));
     const categoryId = uuid(searchParams.get('categoryId'));
     const brandId = uuid(searchParams.get('brandId'));
@@ -56,6 +57,7 @@ export async function GET(request: NextRequest) {
       tenantId,
       ...deletedFilter,
       ...(itemType ? { itemType } : {}),
+      ...(stockOnly ? { itemType: { notIn: [ITEM_TYPE.SRV, ITEM_TYPE.NON_INV] } } : {}),
       ...(unitId ? { unitId } : {}),
       ...(categoryId ? { categoryId } : {}),
       ...(brandId ? { brandId } : {}),

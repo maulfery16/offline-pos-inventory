@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { PatternFormat } from 'react-number-format';
-import Link from 'next/link';
 import { toast } from 'sonner';
 import { ArrowLeft } from 'lucide-react';
 
@@ -14,7 +13,8 @@ import { customerSchema, type CustomerInput } from '@/features/customers/schemas
 import type { CustomerRow } from '@/features/customers/types';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { WilayahCascadeSearchable } from '@/features/wilayah/components/WilayahCascadeSearchable';
-import { useCustomerGroups } from '@/features/customer-groups/hooks/useCustomerGroups';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
+import type { SearchableSelectOption } from '@/shared/components/ui/select';
 import {
   Select,
   SelectContent,
@@ -37,7 +37,9 @@ function stripNonDigits(value: string): string {
 
 export default function TambahPelangganPage() {
   const router = useRouter();
-  const { groups, isLoading: groupsLoading, error: groupsError, refetch: refetchGroups } = useCustomerGroups();
+  const [selectedGroupOption, setSelectedGroupOption] =
+    useState<SearchableSelectOption | null>(null);
+  const [selectedGroupDiscount, setSelectedGroupDiscount] = useState(0);
 
   // --- Role guard -----------------------------------------------------------
   const [roleChecked, setRoleChecked] = useState(false);
@@ -98,9 +100,7 @@ export default function TambahPelangganPage() {
   const kelurahanId = watch('kelurahanId') ?? null;
 
   // --- Conditional discount type -------------------------------------------
-  const selectedGroupId = watch('customerGroupId');
-  const selectedGroup = groups.find(g => g.id === selectedGroupId);
-  const groupHasDiscount = (selectedGroup?.discount ?? 0) > 0;
+  const groupHasDiscount = selectedGroupDiscount > 0;
 
   // Reset discountType when group changes to one without discount
   useEffect(() => {
@@ -361,53 +361,48 @@ export default function TambahPelangganPage() {
                 <label htmlFor="tp-group" className="text-sm font-medium text-[#182230] mb-2">
                   Grup Pelanggan (opsional)
                 </label>
-                {groupsError ? (
-                  <div role="alert" className="flex items-center justify-between gap-3 rounded-[10px] border border-[#f5c3b8] bg-[#fff6f5] px-4 py-3 text-sm text-[#a52b22]">
-                    <span>{groupsError}</span>
-                    <button type="button" onClick={() => void refetchGroups()} className="text-xs font-semibold underline">Coba lagi</button>
-                  </div>
-                ) : !groupsLoading && groups.length === 0 ? (
-                  <div className="rounded-[10px] border border-[#e2e6ec] bg-[#f7f8fa] px-4 py-3 text-sm text-[#5a6675]">
-                    Belum ada grup pelanggan.{' '}
-                    <Link
-                      href="/grup-pelanggan"
-                      className="text-[#0f6d5f] underline hover:text-[#0a5248]"
-                    >
-                      Tambah grup pelanggan
-                    </Link>
-                  </div>
-                ) : (
-                  <Controller
-                    name="customerGroupId"
-                    control={control}
-                    render={({ field }) => (
-                      <Select
-                        value={field.value || undefined}
-                        onValueChange={field.onChange}
-                        disabled={isSubmitting || groupsLoading}
-                      >
-                        <SelectTrigger
-                          id="tp-group"
-                          aria-label="Grup Pelanggan"
-                          className={errors.customerGroupId ? 'border-[#f5c3b8]' : ''}
-                        >
-                          <SelectValue
-                            placeholder={
-                              groupsLoading ? 'Memuat grup…' : 'Pilih grup'
-                            }
-                          />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {groups.map(g => (
-                            <SelectItem key={g.id} value={g.id}>
-                              {g.code} — {g.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  />
-                )}
+                <Controller
+                  name="customerGroupId"
+                  control={control}
+                  render={({ field }) => (
+                    <AsyncSearchableSelect<{
+                      id: string;
+                      code: string;
+                      name: string;
+                      discount: number;
+                    }>
+                      id="tp-group"
+                      endpoint="/api/customer-groups"
+                      value={field.value || '__none__'}
+                      onValueChange={(value) => {
+                        const next = value === '__none__' ? '' : value;
+                        field.onChange(next);
+                        if (!next) {
+                          setSelectedGroupDiscount(0);
+                          setSelectedGroupOption(null);
+                        }
+                      }}
+                      onSelectRow={(group) => {
+                        setSelectedGroupDiscount(group.discount);
+                        setSelectedGroupOption({
+                          value: group.id,
+                          label: `${group.code} — ${group.name}`,
+                        });
+                      }}
+                      leadingOptions={[{ value: '__none__', label: '-- Pilih Grup Pelanggan --' }]}
+                      selectedOption={selectedGroupOption}
+                      mapOption={(group) => ({
+                        value: group.id,
+                        label: `${group.code} — ${group.name}`,
+                      })}
+                      disabled={isSubmitting}
+                      searchPlaceholder="Cari grup pelanggan…"
+                      emptyMessage="Grup pelanggan tidak ditemukan."
+                      ariaLabel="Grup Pelanggan"
+                      className={errors.customerGroupId ? 'border-[#f5c3b8]' : ''}
+                    />
+                  )}
+                />
               </div>
               <FieldError>{errors.customerGroupId?.message}</FieldError>
             </div>

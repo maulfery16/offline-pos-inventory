@@ -175,6 +175,12 @@ interface SearchableSelectProps {
   disabled?: boolean;
   className?: string;
   ariaLabel?: string;
+  onSearch?: (_query: string) => void;
+  loading?: boolean;
+  loadingMore?: boolean;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
+  onOpenChange?: (_open: boolean) => void;
 }
 
 function SelectSearchInput({
@@ -232,14 +238,25 @@ function SearchableSelect({
   disabled,
   className,
   ariaLabel,
+  onSearch,
+  loading = false,
+  loadingMore = false,
+  hasMore = false,
+  onLoadMore,
+  onOpenChange,
 }: SearchableSelectProps) {
   const [query, setQuery] = React.useState('');
   const [open, setOpen] = React.useState(false);
-  const filtered = filterSelectOptions(options, query);
+  const displayed = onSearch ? [...options] : filterSelectOptions(options, query);
 
+  const handleQueryChange = (next: string) => {
+    setQuery(next);
+    onSearch?.(next);
+  };
   const commitValue = (next: string) => {
     onValueChange(next);
     setQuery('');
+    onSearch?.('');
     setOpen(false);
   };
 
@@ -250,7 +267,11 @@ function SearchableSelect({
       onValueChange={commitValue}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) setQuery('');
+        onOpenChange?.(next);
+        if (!next) {
+          setQuery('');
+          onSearch?.('');
+        }
       }}
       disabled={disabled}
     >
@@ -260,20 +281,40 @@ function SearchableSelect({
       <SelectContent>
         <SelectSearchInput
           value={query}
-          onChange={setQuery}
+          onChange={handleQueryChange}
           onSubmit={() => {
-            if (filtered.length === 1) commitValue(filtered[0].value);
+            if (displayed.length === 1) commitValue(displayed[0].value);
           }}
           placeholder={searchPlaceholder}
         />
-        {filtered.length === 0 ? (
+        {loading && displayed.length === 0 ? (
+          <p className="px-2 py-3 text-center text-[13px] text-[#8a94a3]">Memuat…</p>
+        ) : displayed.length === 0 ? (
           <p className="px-2 py-3 text-center text-[13px] text-[#8a94a3]">{emptyMessage}</p>
         ) : (
-          filtered.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))
+          <>
+            {displayed.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+            {loading && (
+              <p className="px-2 py-2 text-center text-[12px] text-[#8a94a3]">Memuat…</p>
+            )}
+            {hasMore && onLoadMore && (
+              <div className="sticky bottom-0 border-t border-[#e2e6ec] bg-white p-1">
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={onLoadMore}
+                  disabled={loadingMore}
+                  className="w-full rounded-[6px] px-2 py-2 text-[12px] font-medium text-[#0f6d5f] hover:bg-[#f0f7f5] disabled:opacity-50"
+                >
+                  {loadingMore ? 'Memuat…' : 'Muat lebih banyak'}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </SelectContent>
     </Select>

@@ -131,6 +131,12 @@ test('admin login uses selected branch and reports/shift page loads', async ({ b
   await expect(page.getByRole('heading', { name: 'Audit log', exact: true })).toBeVisible();
   await expect(page.getByText('auth.login').first()).toBeVisible();
 
+  await page.goto('/produk');
+  await page.getByLabel('Filter jenis').click();
+  await page.getByPlaceholder('Cari jenis…').fill('MAKANAN');
+  await expect(page.getByRole('option', { name: 'MAKANAN INSTAN' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
   const health = await page.request.get('/api/health');
   expect(health.status()).toBe(200);
   expect((await health.json()).status).toBe('ok');

@@ -19,7 +19,19 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = request.nextUrl;
     const { page, limit, skip } = parsePagination(searchParams, 10, 200);
-    const where = { tenantId, deletedAt: null };
+    const search = searchParams.get('search')?.trim() ?? '';
+    const where = {
+      tenantId,
+      deletedAt: null,
+      ...(search
+        ? {
+            OR: [
+              { code: { contains: search, mode: 'insensitive' as const } },
+              { name: { contains: search, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
     const [total, groups] = await Promise.all([
       prisma.customerGroup.count({ where }),
       prisma.customerGroup.findMany({

@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Store, Eye, EyeOff, Check, AlertCircle, Tablet } from 'lucide-react';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
-import { getDeviceToken, setDeviceToken, clearDeviceToken, getDeviceAuthHeaders, clearSessionToken, setSessionInfo, setTenantInfo, getTenantInfo, decodeSessionToken } from '@/core/auth/client';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
+import { getDeviceToken, setDeviceToken, getDeviceAuthHeaders, clearSessionToken, setSessionInfo, setTenantInfo, getTenantInfo, decodeSessionToken } from '@/core/auth/client';
 import { clearLegacyOfflineState } from '@/core/storage/legacyCleanup';
 import { deviceRegistrationSchema, kasirLoginSchema, adminLoginSchema, type DeviceRegistrationForm, type AdminLoginForm } from '@/core/auth/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
@@ -26,15 +26,10 @@ export default function MasukPage() {
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [kasirList, setKasirList] = useState<{ value: string; label: string }[]>([]);
-  const [kasirLoadError, setKasirLoadError] = useState('');
   const [deviceToken, setDeviceTokenState] = useState<string | null>(null);
   const [storedTenantInfo, setStoredTenantInfo] = useState<ReturnType<typeof getTenantInfo>>(null);
   // Re-read tenant info after hydration (localStorage unavailable during SSR)
   useEffect(() => { setStoredTenantInfo(getTenantInfo()); }, []);
-  const [cabangOptions, setCabangOptions] = useState<{ value: string; label: string }[]>([]);
-  const [cabangLoadError, setCabangLoadError] = useState('');
-  const [cabangLoading, setCabangLoading] = useState(false);
 
   // Device registration state
   const [showRegister, setShowRegister] = useState(false);
@@ -73,78 +68,11 @@ export default function MasukPage() {
   const pinRef = useRef('');
   useEffect(() => { pinRef.current = pin; }, [pin]);
 
-  const loadKasirList = (token: string) => {
-    setKasirLoadError('');
-    const fetchUrl = '/api/users?role=kasir&limit=200';
-    fetch(fetchUrl, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => {
-        if (r.status === 401) {
-          clearDeviceToken();
-          setReRegisterReason('Sesi perangkat telah berakhir. Daftarkan ulang perangkat ini.');
-          setShowRegister(true);
-          return null;
-        }
-        if (!r.ok) {
-          setKasirLoadError('Gagal memuat daftar kasir. Coba muat ulang halaman.');
-          return null;
-        }
-        return r.json();
-      })
-      .then((data) => {
-        if (!data) return;
-        const list = data?.data ?? data?.users ?? [];
-        if (list.length > 0) {
-          setKasirList(list.map((u: { id: string; name: string; shift?: string }) => ({
-            value: u.id,
-            label: u.shift ? `${u.name} — ${u.shift}` : u.name,
-          })));
-        }
-      })
-      .catch(() => setKasirLoadError('Gagal memuat daftar kasir. Periksa koneksi lalu coba lagi.'));
-  };
-
   useEffect(() => {
     const token = getDeviceToken();
     setDeviceTokenState(token);
-    if (!token) {
-      setShowRegister(true);
-      return;
-    }
-    loadKasirList(token);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!token) setShowRegister(true);
   }, []);
-
-  useEffect(() => {
-    if (!deviceToken) return;
-    setCabangLoading(true);
-    setCabangLoadError('');
-    fetch('/api/branches?limit=200', { headers: getDeviceAuthHeaders() })
-      .then((r) => {
-        if (r.status === 401) {
-          clearDeviceToken();
-          setReRegisterReason('Sesi perangkat telah berakhir. Daftarkan ulang perangkat ini.');
-          setShowRegister(true);
-          return null;
-        }
-        if (!r.ok) {
-          setCabangLoadError('Gagal memuat daftar cabang. Coba muat ulang halaman.');
-          return null;
-        }
-        return r.json();
-      })
-      .then((data) => {
-        if (!data) return;
-        const branches = (data?.data ?? data?.branches ?? []) as Array<{ id: string; name: string }>;
-        if (branches.length > 0) {
-          setCabangOptions(branches.map((b) => ({ value: b.id, label: b.name })));
-        }
-      })
-      .catch(() => {
-        setCabangOptions([]);
-        setCabangLoadError('Gagal memuat daftar cabang. Periksa koneksi lalu coba lagi.');
-      })
-      .finally(() => setCabangLoading(false));
-  }, [deviceToken]);
 
   const handleRegisterDevice = handleSubmitReg(async (data: DeviceRegistrationForm) => {
     if (isRegistering) return;
@@ -175,7 +103,6 @@ export default function MasukPage() {
       }
       setShowRegister(false);
       setReRegisterReason(null);
-      loadKasirList(resData.token);
     } catch {
       setRegError('Koneksi gagal. Periksa jaringan internet.');
     } finally {
@@ -300,30 +227,24 @@ export default function MasukPage() {
 
   const handleRoleChange = (role: Role) => {
     setSelectedRole(role);
-    if (role === 'admin') {
+    if (role === 'admin' || role === 'owner') {
       setAdminValue('cabang', deviceBranchId || '');
-    } else if (role === 'owner') {
-      setAdminValue('cabang', cabangOptions[0]?.value ?? '');
     }
   };
 
-  // Filter cabang by role: admin never sees the konsolidasi option.
+  // Filter cabang by role: admin terkunci ke cabang perangkat.
   const adminCabang = watchAdmin('cabang');
   const deviceBranchId = (() => {
     if (!deviceToken) return '';
     const payload = decodeSessionToken<{ branchId?: string }>(deviceToken);
     return payload?.branchId ?? '';
   })();
-  const visibleCabangOptions =
-    selectedRole === 'admin'
-      ? cabangOptions.filter((o) => o.value === deviceBranchId)
-      : cabangOptions;
 
   useEffect(() => {
-    if (!adminCabang && visibleCabangOptions.length > 0) {
-      setAdminValue('cabang', visibleCabangOptions[0].value);
+    if (!adminCabang && deviceBranchId && selectedRole !== 'kasir') {
+      setAdminValue('cabang', deviceBranchId);
     }
-  }, [adminCabang, visibleCabangOptions, setAdminValue]);
+  }, [adminCabang, deviceBranchId, selectedRole, setAdminValue]);
 
   return (
     <div className="min-h-screen flex items-start sm:items-center justify-center bg-[#f2f4f7] text-[#182230] p-4 sm:p-6 lg:p-8">
@@ -478,34 +399,30 @@ export default function MasukPage() {
                       name="kasirId"
                       control={controlKasir}
                       render={({ field }) => (
-                        <Select
+                        <AsyncSearchableSelect<{ id: string; name: string }>
+                          id="kasir"
+                          endpoint="/api/users"
+                          extraQuery="role=kasir"
+                          searchParam="search"
+                          requestHeaders={
+                            deviceToken ? { Authorization: `Bearer ${deviceToken}` } : undefined
+                          }
                           value={field.value ?? selectedKasir}
                           onValueChange={(v) => {
                             setSelectedKasir(v);
                             field.onChange(v);
                           }}
-                        >
-                          <SelectTrigger
-                            id="kasir"
-                            className={`w-full min-h-[46px] text-base ${fieldBorder(!!kasirErrors.kasirId, 'border-[#cbd2dc]')}`}
-                          >
-                            <SelectValue placeholder="— Pilih kasir —" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {kasirList.length > 0
-                              ? kasirList.map((opt) => (
-                                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-                                ))
-                              : <SelectItem value="__none__" disabled>— {kasirLoadError || 'Tidak ada kasir terdaftar'} —</SelectItem>
-                            }
-                          </SelectContent>
-                        </Select>
+                          mapOption={(u) => ({ value: u.id, label: u.name })}
+                          placeholder="— Pilih kasir —"
+                          searchPlaceholder="Cari kasir…"
+                          emptyMessage="Tidak ada kasir terdaftar"
+                          disabled={!deviceToken}
+                          ariaLabel="Kasir aktif"
+                          className={`w-full min-h-[46px] text-base ${fieldBorder(!!kasirErrors.kasirId, 'border-[#cbd2dc]')}`}
+                        />
                       )}
                     />
                   </div>
-                  {kasirLoadError && (
-                    <p role="alert" className="m-0 text-xs text-[#a52b22]">{kasirLoadError}</p>
-                  )}
                   <FieldError>{kasirErrors.kasirId?.message as string | undefined}</FieldError>
                 </div>
 
@@ -614,33 +531,41 @@ export default function MasukPage() {
 
                 <div className="grid gap-2">
                   <label htmlFor="cabang" className="text-sm font-medium">
-                    Cabang{cabangLoading && <span className="ml-1 text-[#5a6675] font-normal">— memuat…</span>}
+                    Cabang
                   </label>
                   <div className="relative">
                     <Controller
                       name="cabang"
                       control={controlAdmin}
                       render={({ field }) => (
-                        <Select value={field.value} onValueChange={field.onChange}>
-                          <SelectTrigger
-                            id="cabang"
-                            className={`w-full min-h-[46px] text-base ${fieldBorder(!!adminErrors.cabang, 'border-[#cbd2dc]')}`}
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {visibleCabangOptions.map((opt) => (
-                              <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        <AsyncSearchableSelect<{ id: string; name: string }>
+                          id="cabang"
+                          endpoint="/api/branches"
+                          requestHeaders={
+                            deviceToken ? { Authorization: `Bearer ${deviceToken}` } : undefined
+                          }
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          selectedOption={
+                            field.value === deviceBranchId && deviceBranchId
+                              ? {
+                                  value: deviceBranchId,
+                                  label: storedTenantInfo?.branchName ?? 'Cabang ini',
+                                }
+                              : null
+                          }
+                          mapOption={(branch) => ({ value: branch.id, label: branch.name })}
+                          placeholder="Pilih cabang"
+                          searchPlaceholder="Cari cabang…"
+                          emptyMessage="Cabang tidak ditemukan."
+                          disabled={selectedRole === 'admin' || !deviceToken}
+                          ariaLabel="Cabang"
+                          className={`w-full min-h-[46px] text-base ${fieldBorder(!!adminErrors.cabang, 'border-[#cbd2dc]')}`}
+                        />
                       )}
                     />
                   </div>
                   <FieldError>{adminErrors.cabang?.message}</FieldError>
-                  {cabangLoadError && (
-                    <p role="alert" className="m-0 text-xs text-[#a52b22]">{cabangLoadError}</p>
-                  )}
                   <p className="text-xs text-[#5a6675]">Admin terkunci ke cabang perangkat ini; owner dapat memilih cabang tujuan laporan.</p>
                 </div>
 

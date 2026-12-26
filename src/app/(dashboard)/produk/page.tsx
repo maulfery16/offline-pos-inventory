@@ -38,6 +38,7 @@ import {
   SelectItem,
   SearchableSelect,
 } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -66,17 +67,6 @@ interface Product {
 }
 const ALL = '__all__';
 
-/** Filter dropdown options; empty list on failure so the page still renders. */
-async function loadOptions<T>(url: string): Promise<T[]> {
-  try {
-    const res = await apiFetch(url);
-    if (!res.ok) return [];
-    const json = (await res.json()) as { data?: T[] };
-    return json.data ?? [];
-  } catch {
-    return [];
-  }
-}
 export default function ProdukPage() {
   const auth = useAuthPayload();
   useRequireAuth(['admin']);
@@ -92,11 +82,6 @@ export default function ProdukPage() {
   const [unitId, setUnitId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [brandId, setBrandId] = useState('');
-  const [filterOptions, setFilterOptions] = useState<{
-    units: { id: string; code: string; name: string | null }[];
-    categories: { id: string; name: string }[];
-    brands: { id: string; name: string }[];
-  }>({ units: [], categories: [], brands: [] });
   const [sortField, setSortField] = useState<'name' | 'sku' | 'defaultPrice'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
@@ -121,14 +106,6 @@ export default function ProdukPage() {
   useEffect(() => {
     setPage(1);
   }, [sortField, sortDir, statusFilter, itemType, unitId, categoryId, brandId]);
-  // Filter dropdown choices — loaded once; failures leave the filters empty.
-  useEffect(() => {
-    void Promise.all([
-      loadOptions<{ id: string; code: string; name: string | null }>('/api/units?limit=200'),
-      loadOptions<{ id: string; name: string }>('/api/categories?limit=200'),
-      loadOptions<{ id: string; name: string }>('/api/brands?limit=200'),
-    ]).then(([units, categories, brands]) => setFilterOptions({ units, categories, brands }));
-  }, []);
   const fetchProducts = useCallback(async (pageToFetch: number = page) => {
     setLoading(true);
     try {
@@ -511,46 +488,43 @@ export default function ProdukPage() {
             </div>
             <div className="grid gap-1">
               <span className="text-[12px] font-medium text-[#5a6675]">Satuan</span>
-              <SearchableSelect
+              <AsyncSearchableSelect<{ id: string; code: string; name: string | null }>
+                endpoint="/api/units"
                 value={unitId || ALL}
                 onValueChange={(value) => setUnitId(value === ALL ? '' : value)}
                 ariaLabel="Filter satuan"
                 searchPlaceholder="Cari satuan…"
-                options={[
-                  { value: ALL, label: 'Semua satuan' },
-                  ...filterOptions.units.map((u) => ({
-                    value: u.id,
-                    label: u.name ? `${u.code} · ${u.name}` : u.code,
-                  })),
-                ]}
+                leadingOptions={[{ value: ALL, label: 'Semua satuan' }]}
+                mapOption={(u) => ({
+                  value: u.id,
+                  label: u.name ? `${u.code} · ${u.name}` : u.code,
+                })}
                 className="h-10 min-h-0 w-full text-[14px]"
               />
             </div>
             <div className="grid gap-1">
               <span className="text-[12px] font-medium text-[#5a6675]">Jenis</span>
-              <SearchableSelect
+              <AsyncSearchableSelect<{ id: string; name: string }>
+                endpoint="/api/categories"
                 value={categoryId || ALL}
                 onValueChange={(value) => setCategoryId(value === ALL ? '' : value)}
                 ariaLabel="Filter jenis"
                 searchPlaceholder="Cari jenis…"
-                options={[
-                  { value: ALL, label: 'Semua jenis' },
-                  ...filterOptions.categories.map((c) => ({ value: c.id, label: c.name })),
-                ]}
+                leadingOptions={[{ value: ALL, label: 'Semua jenis' }]}
+                mapOption={(c) => ({ value: c.id, label: c.name })}
                 className="h-10 min-h-0 w-full text-[14px]"
               />
             </div>
             <div className="grid gap-1">
               <span className="text-[12px] font-medium text-[#5a6675]">Merek</span>
-              <SearchableSelect
+              <AsyncSearchableSelect<{ id: string; name: string }>
+                endpoint="/api/brands"
                 value={brandId || ALL}
                 onValueChange={(value) => setBrandId(value === ALL ? '' : value)}
                 ariaLabel="Filter merek"
                 searchPlaceholder="Cari merek…"
-                options={[
-                  { value: ALL, label: 'Semua merek' },
-                  ...filterOptions.brands.map((b) => ({ value: b.id, label: b.name })),
-                ]}
+                leadingOptions={[{ value: ALL, label: 'Semua merek' }]}
+                mapOption={(b) => ({ value: b.id, label: b.name })}
                 className="h-10 min-h-0 w-full text-[14px]"
               />
             </div>

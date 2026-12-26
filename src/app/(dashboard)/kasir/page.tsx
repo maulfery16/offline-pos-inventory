@@ -22,7 +22,8 @@ import { scanFeedback } from '@/features/pos/hardware/feedback';
 import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
 import { resolveBarcode } from '@/features/pos/barcodeResolver';
 import { effectiveBasePrice, resolveSellingPrice } from '@/features/pos/priceResolver';
-import { SearchableSelect, Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/components/ui/select';
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 
 type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
 
@@ -1048,16 +1049,18 @@ export default function KasirPage() {
           </div>
           <div className="px-4 lg:px-5 py-3 border-b border-[#e2e6ec] grid gap-1">
             <label htmlFor="pos-customer" className="text-xs font-medium text-[#5a6675]">Pelanggan</label>
-            <SearchableSelect
+            <AsyncSearchableSelect<{ id: string; name: string }>
               id="pos-customer"
+              endpoint="/api/customers"
+              searchParam="q"
+              pageSizeParam="pageSize"
+              extraQuery="sort=name"
               value={customerId || WALK_IN_CUSTOMER}
               onValueChange={(value) => changeCustomer(value === WALK_IN_CUSTOMER ? '' : value)}
+              leadingOptions={[{ value: WALK_IN_CUSTOMER, label: 'Umum (tanpa pelanggan)' }]}
+              mapOption={(c) => ({ value: c.id, label: c.name })}
               searchPlaceholder="Cari nama pelanggan…"
               emptyMessage="Pelanggan tidak ditemukan."
-              options={[
-                { value: WALK_IN_CUSTOMER, label: 'Umum (tanpa pelanggan)' },
-                ...customers.map((c) => ({ value: c.id, label: c.name })),
-              ]}
             />
             {selectedGroup && (
               <p className="m-0 text-[11px] text-[#5a6675]">

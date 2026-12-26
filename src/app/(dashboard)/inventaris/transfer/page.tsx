@@ -17,9 +17,7 @@ import type { PageSize } from '@/shared/utils/pagination';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle,
 } from '@/shared/components/ui/dialog';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 
 interface BatchRow {
   batchId: string;
@@ -56,12 +54,6 @@ interface Conflict {
   batchNumber: string | null;
   requestedQty: number;
   availableQty: number;
-}
-
-interface BranchOption {
-  id: string;
-  name: string;
-  code: string;
 }
 
 const todayInput = (): string => {
@@ -112,7 +104,7 @@ export default function TransferGudangPage() {
     } else router.replace('/inventaris');
   }, [router]);
 
-  const [branches, setBranches] = useState<BranchOption[]>([]);
+  const [destination, setDestination] = useState<{ id: string; name: string; code: string } | null>(null);
   const [toBranchId, setToBranchId] = useState('');
   const [transferDate, setTransferDate] = useState(todayInput);
   const [notes, setNotes] = useState('');
@@ -140,15 +132,6 @@ export default function TransferGudangPage() {
 
   const currentBranchId =
     getSessionInfo()?.branchId ?? '';
-
-  useEffect(() => {
-    apiFetch('/api/branches?limit=200')
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('failed'))))
-      .then((json: { data?: BranchOption[] }) =>
-        setBranches((json.data ?? []).filter((branch) => branch.id !== currentBranchId)),
-      )
-      .catch(() => setBranches([]));
-  }, [currentBranchId]);
 
   const batchRowMap = useMemo(() => {
     const next: Record<string, BatchRow> = {};
@@ -327,8 +310,6 @@ export default function TransferGudangPage() {
 
   if (!isAdmin) return null;
 
-  const destination = branches.find((branch) => branch.id === toBranchId);
-
   return (
     <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       <section className="flex flex-wrap items-start justify-between gap-4">
@@ -375,18 +356,26 @@ export default function TransferGudangPage() {
         <div className="grid gap-4 md:grid-cols-[240px_180px_1fr]">
           <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">
             Cabang tujuan
-            <Select value={toBranchId} onValueChange={setToBranchId}>
-              <SelectTrigger aria-label="Cabang tujuan transfer">
-                <SelectValue placeholder={branches.length ? 'Pilih cabang…' : 'Tidak ada cabang lain'} />
-              </SelectTrigger>
-              <SelectContent>
-                {branches.map((branch) => (
-                  <SelectItem key={branch.id} value={branch.id}>
-                    {branch.name} · {branch.code}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <AsyncSearchableSelect<{ id: string; name: string; code: string }>
+              endpoint="/api/branches"
+              value={toBranchId}
+              onValueChange={setToBranchId}
+              onSelectRow={(row) => setDestination(row)}
+              excludeValues={currentBranchId ? [currentBranchId] : []}
+              selectedOption={
+                destination
+                  ? { value: destination.id, label: `${destination.name} · ${destination.code}` }
+                  : null
+              }
+              mapOption={(branch) => ({
+                value: branch.id,
+                label: `${branch.name} · ${branch.code}`,
+              })}
+              placeholder="Pilih cabang…"
+              searchPlaceholder="Cari cabang…"
+              emptyMessage="Tidak ada cabang lain."
+              ariaLabel="Cabang tujuan transfer"
+            />
           </label>
           <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">
             Tanggal transfer

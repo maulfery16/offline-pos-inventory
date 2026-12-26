@@ -27,7 +27,9 @@ export async function GET(
 
   const customer = await prisma.customer.findFirst({
     where: { id, tenantId, deletedAt: null },
-    include: { customerGroup: { select: { name: true } } },
+    include: {
+      customerGroup: { select: { code: true, name: true, discount: true, priceLevel: true } },
+    },
   });
 
   if (!customer) {

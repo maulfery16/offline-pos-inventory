@@ -9,9 +9,7 @@ import {
   apiFetch, decodeSessionRole, getSessionInfo,
 } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import { buildInventoryReportCsv } from '@/features/inventory/report';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
@@ -59,7 +57,6 @@ export default function LaporanPersediaanPage() {
   const [isOwner, setIsOwner] = useState(false);
   const currentBranchId =
     getSessionInfo()?.branchId ?? '';
-  const [branches, setBranches] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [scopeBranch, setScopeBranch] = useState(currentBranchId);
   useEffect(() => {
     const role = decodeSessionRole();
@@ -70,16 +67,6 @@ export default function LaporanPersediaanPage() {
       router.replace('/inventaris');
     }
   }, [router]);
-
-  useEffect(() => {
-    if (!isOwner) return;
-    apiFetch('/api/branches?limit=200')
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('failed'))))
-      .then((json: { data?: Array<{ id: string; name: string; code: string }> }) =>
-        setBranches(json.data ?? []),
-      )
-      .catch(() => setBranches([]));
-  }, [isOwner]);
 
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(todayInput);
@@ -175,19 +162,21 @@ export default function LaporanPersediaanPage() {
           {isOwner && (
             <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">
               Cabang
-              <Select value={scopeBranch} onValueChange={setScopeBranch}>
-                <SelectTrigger aria-label="Pilih cabang laporan" className="min-h-[40px] w-[220px] text-[13px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Semua cabang</SelectItem>
-                  {branches.map((branch) => (
-                    <SelectItem key={branch.id} value={branch.id}>
-                      {branch.name} · {branch.code}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <AsyncSearchableSelect<{ id: string; name: string; code: string }>
+                endpoint="/api/branches"
+                value={scopeBranch || 'all'}
+                onValueChange={(value) => setScopeBranch(value)}
+                leadingOptions={[{ value: 'all', label: 'Semua cabang' }]}
+                mapOption={(branch) => ({
+                  value: branch.id,
+                  label: `${branch.name} · ${branch.code}`,
+                })}
+                placeholder="Semua cabang"
+                searchPlaceholder="Cari cabang…"
+                emptyMessage="Cabang tidak ditemukan."
+                ariaLabel="Pilih cabang laporan"
+                className="min-h-[40px] w-[220px] text-[13px]"
+              />
             </label>
           )}
           <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">

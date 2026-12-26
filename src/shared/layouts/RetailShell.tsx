@@ -45,13 +45,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 
 interface NavigationChild {
   label: string;
@@ -369,23 +363,11 @@ export const RetailShell: React.FC<RetailShellProps> = ({
 
   const [userRole, setUserRole] = useState<string | null>(null);
   useEffect(() => { setUserRole(decodeSessionRole()); }, []);
-  const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
   const [activeBranchId, setActiveBranchId] = useState<string>('');
   const [switchingBranch, setSwitchingBranch] = useState(false);
   useEffect(() => {
     setActiveBranchId(getSessionInfo()?.branchId ?? '');
   }, []);
-  useEffect(() => {
-    if (userRole !== 'owner') return;
-    let cancelled = false;
-    fetch('/api/branches?limit=200')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (!cancelled && json?.data) setBranches(json.data);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [userRole]);
   const handleSwitchBranch = async (branchId: string) => {
     if (!branchId || branchId === activeBranchId || switchingBranch) return;
     setSwitchingBranch(true);
@@ -794,26 +776,24 @@ export const RetailShell: React.FC<RetailShellProps> = ({
             </h1>
             {/* Right actions */}
             <div className="flex items-center gap-2 shrink-0">
-              {userRole === 'owner' && branches.length > 0 && (
-                <Select
-                  value={activeBranchId || undefined}
-                  disabled={switchingBranch}
+              {userRole === 'owner' && (
+                <AsyncSearchableSelect<{ id: string; name: string }>
+                  endpoint="/api/branches"
+                  value={activeBranchId}
                   onValueChange={(value) => void handleSwitchBranch(value)}
-                >
-                  <SelectTrigger
-                    aria-label="Pindah cabang aktif"
-                    className="h-9 min-h-0 w-auto min-w-[120px] rounded-[8px] px-2.5 text-[12px]"
-                  >
-                    <SelectValue placeholder="Pilih cabang" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {branches.map((branch) => (
-                      <SelectItem key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  selectedOption={
+                    activeBranchId && branchName
+                      ? { value: activeBranchId, label: branchName }
+                      : null
+                  }
+                  mapOption={(branch) => ({ value: branch.id, label: branch.name })}
+                  placeholder="Pilih cabang"
+                  searchPlaceholder="Cari cabang…"
+                  emptyMessage="Cabang tidak ditemukan."
+                  ariaLabel="Pindah cabang aktif"
+                  disabled={switchingBranch}
+                  className="h-9 min-h-0 w-auto min-w-[120px] rounded-[8px] px-2.5 text-[12px]"
+                />
               )}
               {headerActions}
             </div>

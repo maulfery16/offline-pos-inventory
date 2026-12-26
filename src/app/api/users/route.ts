@@ -25,6 +25,7 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = request.nextUrl;
     const role = searchParams.get('role') ?? undefined;
+    const search = searchParams.get('search')?.trim() ?? '';
     const isOwner = auth.payload.role === 'owner';
     const { page, limit, skip } = parsePagination(searchParams, 10, 200);
     const where = {
@@ -32,6 +33,7 @@ export async function GET(request: NextRequest) {
       deletedAt: null,
       ...(role ? { role } : {}),
       ...(!isOwner && branchId ? { branchId } : {}),
+      ...(search ? { name: { contains: search, mode: 'insensitive' as const } } : {}),
     };
 
     const [total, users] = await Promise.all([

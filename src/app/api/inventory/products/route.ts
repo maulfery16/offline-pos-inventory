@@ -29,6 +29,7 @@ export async function GET(request: NextRequest) {
           itemType: true,
           trackExpiry: true,
           categoryId: true,
+          categoryRef: { select: { name: true } },
           rack: true,
           reorderPoint: true,
           baseUnitId: true,
@@ -72,9 +73,10 @@ export async function GET(request: NextRequest) {
     ]);
 
     return NextResponse.json({
-      products: products.map(({ branchProducts, ...product }) => ({
+      products: products.map(({ branchProducts, categoryRef, ...product }) => ({
         ...product,
         ...resolveBranchPricing(product, branchProducts?.[0]),
+        categoryName: categoryRef?.name ?? null,
       })),
       units,
       unitConversions,

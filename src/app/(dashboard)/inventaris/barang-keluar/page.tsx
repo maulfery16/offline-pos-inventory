@@ -18,8 +18,9 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle,
 } from '@/shared/components/ui/dialog';
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SearchableSelect,
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import {
   STOCK_OUT_REASONS, STOCK_OUT_REASON_LABELS,
 } from '@/features/inventory/stockOut';
@@ -166,7 +167,7 @@ export default function BarangKeluarPage() {
   const [outDate, setOutDate] = useState(todayInput);
   const [reason, setReason] = useState('damaged');
   const [supplierId, setSupplierId] = useState('');
-  const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
+  const [selectedSupplierName, setSelectedSupplierName] = useState('');
   const [notes, setNotes] = useState('');
   const [qty, setQty] = useState<Record<string, string>>({});
   const [knownRows, setKnownRows] = useState<Record<string, BatchRow>>({});
@@ -339,13 +340,6 @@ export default function BarangKeluarPage() {
   useEffect(() => {
     if (isAdmin) void loadCredits();
   }, [isAdmin, loadCredits]);
-
-  useEffect(() => {
-    apiFetch('/api/suppliers?pageSize=200&sort=name')
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('failed'))))
-      .then((json: { data?: SupplierOption[] }) => setSuppliers(json.data ?? []))
-      .catch(() => setSuppliers([]));
-  }, []);
 
   const readQty = (value?: string): number | null => {
     if (!value || !/^\d+$/.test(value.trim())) return null;
@@ -609,10 +603,18 @@ export default function BarangKeluarPage() {
         {reason === 'return_supplier' && (
           <label className="mt-4 grid max-w-[420px] gap-1.5 text-xs font-medium text-[#5a6675]">
             Supplier tujuan retur
-            <SearchableSelect
+            <AsyncSearchableSelect<SupplierOption>
+              endpoint="/api/suppliers"
+              searchParam="q"
+              pageSizeParam="pageSize"
+              extraQuery="sort=name"
               value={supplierId}
-              onValueChange={setSupplierId}
-              options={suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name }))}
+              onValueChange={(value) => {
+                setSupplierId(value);
+                if (!value) setSelectedSupplierName('');
+              }}
+              onSelectRow={(supplier) => setSelectedSupplierName(supplier.name)}
+              mapOption={(supplier) => ({ value: supplier.id, label: supplier.name })}
               placeholder="Pilih supplier…"
               searchPlaceholder="Cari supplier…"
               emptyMessage="Supplier tidak ditemukan."
@@ -983,7 +985,7 @@ export default function BarangKeluarPage() {
             </dl>
             {reason === 'return_supplier' && (
               <p className="m-0 text-[13px] text-[#5a6675]">
-                Supplier: <strong className="text-[#182230]">{suppliers.find((s) => s.id === supplierId)?.name ?? '—'}</strong>
+                Supplier: <strong className="text-[#182230]">{selectedSupplierName || '—'}</strong>
               </p>
             )}
           </div>

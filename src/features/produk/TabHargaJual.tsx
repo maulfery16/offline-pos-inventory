@@ -4,6 +4,7 @@ import { NumericFormat } from 'react-number-format';
 import { PriceTierTable } from './PriceTierTable';
 import { cn, formatIDR, marginFromSellingPrice, sellingPriceFromMargin } from '@/shared/utils';
 import { PRICE_SCHEME_OPTIONS } from '@/shared/constants/priceScheme';
+import type { SearchableSelectOption } from '@/shared/components/ui/select';
 import type { ProductFormValues } from './schemas';
 
 const PRICE_SCHEMES = PRICE_SCHEME_OPTIONS;
@@ -16,22 +17,17 @@ interface UnitOption {
   factor: number;
 }
 
-interface CustomerGroupOption {
-  id: string;
-  name: string;
-  priceLevel: number;
-}
-
 interface TabHargaJualProps {
   control: Control<ProductFormValues>;
   errors: FieldErrors<ProductFormValues>;
   watch: UseFormWatch<ProductFormValues>;
   setValue: UseFormSetValue<ProductFormValues>;
   units: UnitOption[];
-  customerGroups: CustomerGroupOption[];
+  selectedGroupOptions?: Record<string, SearchableSelectOption>;
+  onUnitSelected?: (_unit: UnitOption) => void;
 }
 
-export function TabHargaJual({ control, errors, watch, setValue, units, customerGroups }: TabHargaJualProps) {
+export function TabHargaJual({ control, errors, watch, setValue, units, selectedGroupOptions = {}, onUnitSelected }: TabHargaJualProps) {
   const { fields, append, remove, replace } = useFieldArray({ control, name: 'priceTiers' });
   const priceScheme = watch('priceScheme');
   const basePrice = watch('basePrice');
@@ -217,7 +213,8 @@ export function TabHargaJual({ control, errors, watch, setValue, units, customer
             priceScheme={priceScheme}
             units={units}
             basePrice={Number(basePrice) || 0}
-            customerGroups={customerGroups}
+            selectedGroupOptions={selectedGroupOptions}
+            onUnitSelected={onUnitSelected}
           />
         ))}
     </div>
