@@ -299,7 +299,7 @@ export default function ProdukPage() {
     setCategoryId('');
     setBrandId('');
   };
-  if (!auth || auth.role !== 'admin') return null;
+  if (!auth || (auth.role !== 'admin' && auth.role !== 'owner')) return null;
   return (
     <div className="grid gap-6">
       <div className="min-w-0 rounded-[14px] border border-[#e2e6ec] bg-white p-5" aria-busy={loading}>

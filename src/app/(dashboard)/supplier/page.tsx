@@ -50,7 +50,7 @@ export default function SupplierPage() {
 
   useEffect(() => {
     const role = decodeSessionRole();
-    if (role !== 'admin') {
+    if (role !== 'admin' && role !== 'owner') {
       router.replace('/');
     } else {
       setIsAdmin(true);
