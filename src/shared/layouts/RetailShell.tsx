@@ -45,6 +45,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/shared/components/ui/select';
 
 interface NavigationChild {
   label: string;
@@ -788,17 +795,25 @@ export const RetailShell: React.FC<RetailShellProps> = ({
             {/* Right actions */}
             <div className="flex items-center gap-2 shrink-0">
               {userRole === 'owner' && branches.length > 0 && (
-                <select
-                  value={activeBranchId}
+                <Select
+                  value={activeBranchId || undefined}
                   disabled={switchingBranch}
-                  onChange={(e) => void handleSwitchBranch(e.target.value)}
-                  aria-label="Pindah cabang aktif"
-                  className="h-9 rounded-[8px] border border-[#cbd2dc] bg-white px-2 text-[12px] text-[#182230] focus:outline-none focus:border-[#0f6d5f]"
+                  onValueChange={(value) => void handleSwitchBranch(value)}
                 >
-                  {branches.map((branch) => (
-                    <option key={branch.id} value={branch.id}>{branch.name}</option>
-                  ))}
-                </select>
+                  <SelectTrigger
+                    aria-label="Pindah cabang aktif"
+                    className="h-9 min-h-0 w-auto min-w-[120px] rounded-[8px] px-2.5 text-[12px]"
+                  >
+                    <SelectValue placeholder="Pilih cabang" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {branches.map((branch) => (
+                      <SelectItem key={branch.id} value={branch.id}>
+                        {branch.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
               {headerActions}
             </div>
