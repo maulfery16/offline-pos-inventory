@@ -6,10 +6,11 @@ import { prisma } from '@/core/db/prisma';
 
 import { authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// GET /api/reports/shift?limit=20&branchId=all
+// GET /api/reports/shift?page=1&limit=10&branchId=all
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRole(request, ['admin', 'owner']);
@@ -43,33 +44,34 @@ export async function GET(request: NextRequest) {
       scopeBranch = requestedBranch;
     }
 
-    const limit = Math.min(
-      parseInt(request.nextUrl.searchParams.get('limit') ?? '20', 10),
-      100
-    );
-
-    const shifts = await prisma.shiftReport.findMany({
-      where: { tenantId, ...(scopeBranch ? { branchId: scopeBranch } : {}) },
-      orderBy: { closedAt: 'desc' },
-      take: limit,
-      select: {
-        id: true,
-        closedAt: true,
-        expectedCash: true,
-        physicalCash: true,
-        variance: true,
-        status: true,
-        note: true,
-        openingCash: true,
-        cashIn: true,
-        cashOut: true,
-        resolvedAt: true,
-        resolvedBy: true,
-        resolutionNote: true,
-        transactionCount: true,
-        totalRevenue: true,
-      },
-    });
+    const { page, limit, skip } = parsePagination(request.nextUrl.searchParams, 10, 100);
+    const where = { tenantId, ...(scopeBranch ? { branchId: scopeBranch } : {}) };
+    const [total, shifts] = await Promise.all([
+      prisma.shiftReport.count({ where }),
+      prisma.shiftReport.findMany({
+        where,
+        orderBy: { closedAt: 'desc' },
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          closedAt: true,
+          expectedCash: true,
+          physicalCash: true,
+          variance: true,
+          status: true,
+          note: true,
+          openingCash: true,
+          cashIn: true,
+          cashOut: true,
+          resolvedAt: true,
+          resolvedBy: true,
+          resolutionNote: true,
+          transactionCount: true,
+          totalRevenue: true,
+        },
+      }),
+    ]);
 
     return NextResponse.json({
       data: shifts.map((s) => ({
@@ -89,6 +91,7 @@ export async function GET(request: NextRequest) {
         transactionCount: s.transactionCount,
         totalRevenue: Number(s.totalRevenue),
       })),
+      pagination: buildPagination(page, limit, total),
     });
   } catch (error) {
     logError('[GET /api/reports/shift]', error);

@@ -142,7 +142,7 @@ export default function TransferGudangPage() {
     getSessionInfo()?.branchId ?? '';
 
   useEffect(() => {
-    apiFetch('/api/branches')
+    apiFetch('/api/branches?limit=200')
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('failed'))))
       .then((json: { data?: BranchOption[] }) =>
         setBranches((json.data ?? []).filter((branch) => branch.id !== currentBranchId)),

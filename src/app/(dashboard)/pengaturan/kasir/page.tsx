@@ -10,6 +10,8 @@ import { cashierAddSchema, type CashierAddForm } from '@/core/auth/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
 import { cn } from '@/shared/utils/cn';
 import { Input } from '@/shared/components/ui/input';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 interface Cashier {
   id: string;
@@ -32,6 +34,9 @@ export default function KasirPengaturanPage() {
   const [resetSubmitting, setResetSubmitting] = useState(false);
   const [selfPin, setSelfPin] = useState('');
   const [savingSelfPin, setSavingSelfPin] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
 
   const {
     register,
@@ -44,19 +49,26 @@ export default function KasirPengaturanPage() {
     defaultValues: { name: '', pin: '' },
   });
 
-  const fetchCashiers = useCallback(async () => {
+  const fetchCashiers = useCallback(async (pageToFetch = page) => {
     setLoading(true);
     try {
-      const res = await apiFetch('/api/users?role=kasir');
+      const res = await apiFetch(`/api/users?role=kasir&page=${pageToFetch}&limit=${pageSize}`);
       if (!res.ok) throw new Error('Gagal memuat daftar kasir');
-      const json = await res.json();
-      setCashiers((json.data ?? []) as Cashier[]);
+      const json = (await res.json()) as {
+        data?: Cashier[];
+        pagination?: { total: number; totalPages: number };
+      };
+      setCashiers(json.data ?? []);
+      setPagination({
+        total: json.pagination?.total ?? json.data?.length ?? 0,
+        totalPages: json.pagination?.totalPages ?? 1,
+      });
     } catch {
       toast.error('Gagal memuat daftar kasir');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, pageSize]);
 
   useEffect(() => {
     void fetchCashiers();
@@ -81,7 +93,8 @@ export default function KasirPengaturanPage() {
       toast.success(`Kasir "${data.name.trim()}" berhasil ditambahkan`);
       reset();
       setShowForm(false);
-      void fetchCashiers();
+      if (page === 1) void fetchCashiers(1);
+      else setPage(1);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menambah kasir');
     } finally {
@@ -443,9 +456,9 @@ export default function KasirPengaturanPage() {
               </table>
               <div className="border-t border-[#e2e6ec] px-5 py-3 bg-[#f7f9fb]">
                 <p className="text-[12px] text-[#8a94a3]">
-                  {cashiers.filter((c) => c.isActive).length} aktif
+                  {cashiers.filter((c) => c.isActive).length} aktif di halaman ini
                   {cashiers.some((c) => !c.isActive) && <> · {cashiers.filter((c) => !c.isActive).length} nonaktif</>}
-                  {' '}· {cashiers.length} total
+                  {' '}· {pagination.total} total
                 </p>
               </div>
             </div>
@@ -514,9 +527,22 @@ export default function KasirPengaturanPage() {
               ))}
             </ul>
             <div className="sm:hidden border-t border-[#e2e6ec] px-4 py-3 bg-[#f7f9fb]">
-              <p className="text-[12px] text-[#8a94a3]">{cashiers.filter((c) => c.isActive).length} aktif · {cashiers.length} total</p>
+              <p className="text-[12px] text-[#8a94a3]">{cashiers.filter((c) => c.isActive).length} aktif · {pagination.total} total</p>
             </div>
           </>
+        )}
+        {!loading && pagination.total > 0 && (
+          <TablePagination
+            page={page}
+            pageSize={pageSize}
+            total={pagination.total}
+            totalPages={pagination.totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         )}
       </div>
 

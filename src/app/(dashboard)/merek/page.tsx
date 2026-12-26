@@ -24,6 +24,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/shared/components/ui/table';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -218,8 +220,14 @@ function InlineNewRow({
 // MerekPage
 // ---------------------------------------------------------------------------
 export default function MerekPage() {
-  const { brands, isLoading, error, refetch } = useBrands();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
   const [search, setSearch] = useState('');
+  const { brands, pagination, isLoading, error, refetch } = useBrands({
+    page,
+    limit: pageSize,
+    search,
+  });
   const filteredBrands = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return brands;
@@ -390,12 +398,12 @@ export default function MerekPage() {
           <TambahButton />
         </div>
         {/* Search */}
-        {!isLoading && brands.length > 0 && (
+        {!isLoading && (brands.length > 0 || Boolean(search.trim())) && (
           <div className="mb-3">
             <input
               type="search"
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={e => { setSearch(e.target.value); setPage(1); }}
               placeholder="Cari nama atau keterangan…"
               aria-label="Cari merek"
               className={cn(
@@ -423,7 +431,7 @@ export default function MerekPage() {
               Coba lagi
             </button>
           </div>
-        ) : brands.length === 0 && !state.isAddingNew ? (
+        ) : brands.length === 0 && !search.trim() && !state.isAddingNew ? (
           /* Empty state */
           <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
             <p className="text-[13px] text-[#8a94a3]">
@@ -438,7 +446,7 @@ export default function MerekPage() {
               Tidak ada merek yang cocok dengan &ldquo;{search}&rdquo;.
             </p>
             <button
-              onClick={() => setSearch('')}
+              onClick={() => { setSearch(''); setPage(1); }}
               className="rounded-[8px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] transition-colors"
             >
               Reset Pencarian
@@ -625,6 +633,19 @@ export default function MerekPage() {
               )}
             </ul>
           </>
+        )}
+        {!isLoading && pagination.total > 0 && (
+          <TablePagination
+            page={pagination.page}
+            pageSize={pageSize}
+            total={pagination.total}
+            totalPages={pagination.totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         )}
       </div>
       {/* Delete confirmation dialog */}

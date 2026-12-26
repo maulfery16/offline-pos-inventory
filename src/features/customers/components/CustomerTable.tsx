@@ -82,7 +82,7 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
 
   // Filter choices — loaded once; a failure leaves the group filter empty.
   useEffect(() => {
-    void apiFetch('/api/customer-groups')
+    void apiFetch('/api/customer-groups?limit=200')
       .then(res => (res.ok ? res.json() : { data: [] }))
       .then((json: { data?: { id: string; code: string; name: string }[] }) =>
         setGroups(json.data ?? []),

@@ -7,10 +7,11 @@ import { prisma } from '@/core/db/prisma';
 import { authenticateRequest, authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
 import { writeAudit } from '@/core/audit/logAudit';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// GET /api/users?role=kasir
+// GET /api/users?role=kasir&page=&limit=
 // tenantId is injected by middleware from the verified JWT — never read from body.
 export async function GET(request: NextRequest) {
   try {
@@ -22,28 +23,39 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const role = request.nextUrl.searchParams.get('role') ?? undefined;
+    const { searchParams } = request.nextUrl;
+    const role = searchParams.get('role') ?? undefined;
     const isOwner = auth.payload.role === 'owner';
+    const { page, limit, skip } = parsePagination(searchParams, 10, 200);
+    const where = {
+      tenantId,
+      deletedAt: null,
+      ...(role ? { role } : {}),
+      ...(!isOwner && branchId ? { branchId } : {}),
+    };
 
-    const users = await prisma.user.findMany({
-      where: {
-        tenantId,
-        deletedAt: null,
-        ...(role ? { role } : {}),
-        ...(!isOwner && branchId ? { branchId } : {}),
-      },
-      select: {
-        id: true,
-        name: true,
-        role: true,
-        branchId: true,
-        isActive: true,
-        createdAt: true,
-      },
-      orderBy: { createdAt: 'desc' },
+    const [total, users] = await Promise.all([
+      prisma.user.count({ where }),
+      prisma.user.findMany({
+        where,
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          name: true,
+          role: true,
+          branchId: true,
+          isActive: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    return NextResponse.json({
+      data: users,
+      pagination: buildPagination(page, limit, total),
     });
-
-    return NextResponse.json({ data: users });
   } catch (error) {
     logError('[GET /api/users]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

@@ -131,7 +131,7 @@ export default function BarangMasukPage() {
   const [suppliersLoading, setSuppliersLoading] = useState(true);
 
   useEffect(() => {
-    apiFetch('/api/branches')
+    apiFetch('/api/branches?limit=200')
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then((json: { data: Array<{ id: string; name: string }> }) => {
         setWarehouseOptions((json.data ?? []).map(b => ({ value: b.id, label: b.name })));

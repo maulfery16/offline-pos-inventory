@@ -6,7 +6,8 @@ import { prisma } from '@/core/db/prisma';
 
 import { authenticateRequest, requireRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
-// GET /api/branches — list all active branches for the authenticated tenant
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
+// GET /api/branches?page=&limit= — list active branches for the authenticated tenant
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
@@ -20,18 +21,28 @@ export async function GET(request: NextRequest) {
       auth.payload.role !== 'owner' &&
       auth.payload.role !== 'device' &&
       Boolean(branchId);
+    const { page, limit, skip } = parsePagination(request.nextUrl.searchParams, 10, 200);
+    const where = {
+      tenantId,
+      deletedAt: null,
+      ...(ownBranchOnly ? { id: branchId! } : {}),
+    };
 
-    const branches = await prisma.branch.findMany({
-      where: {
-        tenantId,
-        deletedAt: null,
-        ...(ownBranchOnly ? { id: branchId! } : {}),
-      },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, name: true, code: true, address: true, createdAt: true },
+    const [total, branches] = await Promise.all([
+      prisma.branch.count({ where }),
+      prisma.branch.findMany({
+        where,
+        orderBy: { createdAt: 'asc' },
+        skip,
+        take: limit,
+        select: { id: true, name: true, code: true, address: true, createdAt: true },
+      }),
+    ]);
+
+    return NextResponse.json({
+      data: branches,
+      pagination: buildPagination(page, limit, total),
     });
-
-    return NextResponse.json({ data: branches });
   } catch (error) {
     logError('[GET /api/branches]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

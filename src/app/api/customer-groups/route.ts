@@ -6,7 +6,8 @@ import { Prisma } from '@prisma/client';
 
 import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
-// GET /api/customer-groups
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
+// GET /api/customer-groups?page=&limit=
 export async function GET(request: NextRequest) {
   try {
     const denied = await requireActiveDevice(request);
@@ -16,21 +17,32 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
-    const groups = await prisma.customerGroup.findMany({
-      where: { tenantId, deletedAt: null },
-      orderBy: [{ priceLevel: 'asc' }, { code: 'asc' }],
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        discount: true,
-        priceLevel: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    });
+    const { searchParams } = request.nextUrl;
+    const { page, limit, skip } = parsePagination(searchParams, 10, 200);
+    const where = { tenantId, deletedAt: null };
+    const [total, groups] = await Promise.all([
+      prisma.customerGroup.count({ where }),
+      prisma.customerGroup.findMany({
+        where,
+        orderBy: [{ priceLevel: 'asc' }, { code: 'asc' }],
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          discount: true,
+          priceLevel: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+    ]);
 
-    return NextResponse.json({ data: groups });
+    return NextResponse.json({
+      data: groups,
+      pagination: buildPagination(page, limit, total),
+    });
   } catch (error) {
     logError('[GET /api/customer-groups]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

@@ -31,6 +31,8 @@ import {
   validateCustomerGroupDraft,
   type DraftFieldErrors,
 } from '@/features/customer-groups/validateDraft';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 // ---------------------------------------------------------------------------
 // Types — inline row state machine (validation completed by task 7.3, CRUD by 7.4/7.5)
@@ -487,7 +489,12 @@ function MobileGroupForm({
 // ---------------------------------------------------------------------------
 
 export default function GrupPelangganPage() {
-  const { groups, isLoading, error, refetch } = useCustomerGroups();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const { groups, pagination, isLoading, error, refetch } = useCustomerGroups({
+    page,
+    limit: pageSize,
+  });
 
   const [state, setState] = useState<InlineRowState>(IDLE);
   const [saving, setSaving] = useState(false);
@@ -980,6 +987,19 @@ export default function GrupPelangganPage() {
               )}
             </ul>
           </>
+        )}
+        {!isLoading && pagination.total > 0 && (
+          <TablePagination
+            page={pagination.page}
+            pageSize={pageSize}
+            total={pagination.total}
+            totalPages={pagination.totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         )}
       </div>
 

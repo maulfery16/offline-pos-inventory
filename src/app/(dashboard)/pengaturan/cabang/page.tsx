@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
@@ -11,6 +11,8 @@ import { FieldError } from '@/shared/components/forms/FieldError';
 import { fieldBorder } from '@/shared/components/forms/fieldBorder';
 import { ChevronUp, Pencil, PlusCircle } from 'lucide-react';
 import { Input } from '@/shared/components/ui/input';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 interface Branch {
   id: string;
@@ -28,6 +30,9 @@ export default function CabangPage() {
   const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
 
   const {
     register,
@@ -43,23 +48,30 @@ export default function CabangPage() {
     defaultValues: { name: '', address: '' },
   });
 
-  useEffect(() => {
-    fetchBranches();
-  }, []);
-
-  async function fetchBranches() {
+  const fetchBranches = useCallback(async (pageToFetch = page) => {
     setLoading(true);
     try {
-      const res = await apiFetch('/api/branches');
+      const res = await apiFetch(`/api/branches?page=${pageToFetch}&limit=${pageSize}`);
       if (!res.ok) throw new Error('Gagal memuat data cabang');
-      const json = await res.json();
+      const json = (await res.json()) as {
+        data?: Branch[];
+        pagination?: { total: number; totalPages: number };
+      };
       setBranches(json.data ?? []);
+      setPagination({
+        total: json.pagination?.total ?? json.data?.length ?? 0,
+        totalPages: json.pagination?.totalPages ?? 1,
+      });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal memuat data cabang');
     } finally {
       setLoading(false);
     }
-  }
+  }, [page, pageSize]);
+
+  useEffect(() => {
+    void fetchBranches();
+  }, [fetchBranches]);
 
   const onSubmit = handleSubmit(async (data) => {
     setSubmitting(true);
@@ -77,11 +89,11 @@ export default function CabangPage() {
         const json = await res.json().catch(() => ({}));
         throw new Error(json.error ?? 'Gagal menambahkan cabang');
       }
-      const newBranch: Branch = await res.json();
-      setBranches((prev) => [newBranch, ...prev]);
       toast.success('Cabang berhasil ditambahkan');
       reset();
       setShowForm(false);
+      if (page === 1) await fetchBranches(1);
+      else setPage(1);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menambahkan cabang');
     } finally {
@@ -466,6 +478,19 @@ export default function CabangPage() {
                 ))}
               </ul>
             </>
+          )}
+          {!loading && pagination.total > 0 && (
+            <TablePagination
+              page={page}
+              pageSize={pageSize}
+              total={pagination.total}
+              totalPages={pagination.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           )}
         </div>
       </div>

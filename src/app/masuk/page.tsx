@@ -75,7 +75,8 @@ export default function MasukPage() {
 
   const loadKasirList = (token: string) => {
     setKasirLoadError('');
-    fetch('/api/users?role=kasir', { headers: { Authorization: `Bearer ${token}` } })
+    const fetchUrl = '/api/users?role=kasir&limit=200';
+    fetch(fetchUrl, { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => {
         if (r.status === 401) {
           clearDeviceToken();
@@ -117,7 +118,7 @@ export default function MasukPage() {
     if (!deviceToken) return;
     setCabangLoading(true);
     setCabangLoadError('');
-    fetch('/api/branches', { headers: getDeviceAuthHeaders() })
+    fetch('/api/branches?limit=200', { headers: getDeviceAuthHeaders() })
       .then((r) => {
         if (r.status === 401) {
           clearDeviceToken();

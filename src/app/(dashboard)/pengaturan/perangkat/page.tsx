@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { apiFetch } from '@/core/auth/client';
 import { useAuthPayload } from '@/core/auth/useAuthPayload';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 interface DeviceRow {
   id: string;
@@ -28,24 +30,34 @@ export default function PerangkatPage() {
   const [loading, setLoading] = useState(true);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
 
   const fetchDevices = useCallback(async () => {
     setLoading(true);
     try {
       // tenantId is extracted from the JWT server-side — no custom header needed
-      const res = await apiFetch('/api/devices');
+      const res = await apiFetch(`/api/devices?page=${page}&limit=${pageSize}`);
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         throw new Error((json as { error?: string }).error ?? 'Gagal memuat perangkat');
       }
-      const json = (await res.json()) as { devices: DeviceRow[] };
+      const json = (await res.json()) as {
+        devices: DeviceRow[];
+        pagination?: { total: number; totalPages: number };
+      };
       setDevices(json.devices);
+      setPagination({
+        total: json.pagination?.total ?? json.devices.length,
+        totalPages: json.pagination?.totalPages ?? 1,
+      });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal memuat perangkat');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, pageSize]);
 
   useEffect(() => {
     void fetchDevices();
@@ -204,10 +216,23 @@ export default function PerangkatPage() {
             </ul>
           </>
         )}
-        {!loading && devices.length > 0 && (
-          <div className="border-t border-[#e2e6ec] px-5 py-3 text-[12px] text-[#8a94a3]">
-            {devices.length} perangkat · {devices.filter((d) => !d.isRevoked).length} aktif · {devices.filter((d) => d.isRevoked).length} dicabut
-          </div>
+        {!loading && pagination.total > 0 && (
+          <>
+            <div className="border-t border-[#e2e6ec] px-5 py-3 text-[12px] text-[#8a94a3]">
+              {devices.filter((d) => !d.isRevoked).length} aktif · {devices.filter((d) => d.isRevoked).length} dicabut di halaman ini
+            </div>
+            <TablePagination
+              page={page}
+              pageSize={pageSize}
+              total={pagination.total}
+              totalPages={pagination.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
+          </>
         )}
       </div>
     </div>

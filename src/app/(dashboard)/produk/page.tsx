@@ -124,9 +124,9 @@ export default function ProdukPage() {
   // Filter dropdown choices — loaded once; failures leave the filters empty.
   useEffect(() => {
     void Promise.all([
-      loadOptions<{ id: string; code: string; name: string | null }>('/api/units'),
-      loadOptions<{ id: string; name: string }>('/api/categories'),
-      loadOptions<{ id: string; name: string }>('/api/brands'),
+      loadOptions<{ id: string; code: string; name: string | null }>('/api/units?limit=200'),
+      loadOptions<{ id: string; name: string }>('/api/categories?limit=200'),
+      loadOptions<{ id: string; name: string }>('/api/brands?limit=200'),
     ]).then(([units, categories, brands]) => setFilterOptions({ units, categories, brands }));
   }, []);
   const fetchProducts = useCallback(async (pageToFetch: number = page) => {

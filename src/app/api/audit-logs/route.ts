@@ -5,8 +5,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
-// GET /api/audit-logs?limit=100&action=user.reset_pin
+// GET /api/audit-logs?page=&limit=&action=user.reset_pin&branchId=
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRole(request, ['admin', 'owner']);
@@ -17,8 +18,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
     const { searchParams } = request.nextUrl;
-    const rawLimit = parseInt(searchParams.get('limit') ?? '100', 10);
-    const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, rawLimit)) : 100;
+    const { page, limit, skip } = parsePagination(searchParams, 10, 200);
     const action = searchParams.get('action')?.trim();
     const scopeBranch =
       auth.payload.role === 'owner' ? searchParams.get('branchId') : branchId;
@@ -30,31 +30,39 @@ export async function GET(request: NextRequest) {
     ) {
       return NextResponse.json({ error: 'Cabang tidak valid' }, { status: 400 });
     }
+    const where = {
+      tenantId,
+      ...(scopeBranch && scopeBranch !== 'all' ? { branchId: scopeBranch } : {}),
+      ...(action ? { action: { contains: action, mode: 'insensitive' as const } } : {}),
+    };
 
-    const logs = await prisma.auditLog.findMany({
-      where: {
-        tenantId,
-        ...(scopeBranch && scopeBranch !== 'all' ? { branchId: scopeBranch } : {}),
-        ...(action ? { action: { contains: action, mode: 'insensitive' } } : {}),
-      },
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-      select: {
-        id: true,
-        branchId: true,
-        userId: true,
-        userName: true,
-        role: true,
-        action: true,
-        entityType: true,
-        entityId: true,
-        metadata: true,
-        ip: true,
-        createdAt: true,
-      },
+    const [total, logs] = await Promise.all([
+      prisma.auditLog.count({ where }),
+      prisma.auditLog.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          branchId: true,
+          userId: true,
+          userName: true,
+          role: true,
+          action: true,
+          entityType: true,
+          entityId: true,
+          metadata: true,
+          ip: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+
+    return NextResponse.json({
+      data: logs,
+      pagination: buildPagination(page, limit, total),
     });
-
-    return NextResponse.json({ data: logs });
   } catch (error) {
     logError('[GET /api/audit-logs]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

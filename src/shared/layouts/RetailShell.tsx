@@ -378,7 +378,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
   useEffect(() => {
     if (userRole !== 'owner') return;
     let cancelled = false;
-    fetch('/api/branches')
+    fetch('/api/branches?limit=200')
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (!cancelled && json?.data) setBranches(json.data);

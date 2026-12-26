@@ -52,7 +52,7 @@ export default function RiwayatBarangMasukPage() {
 
   useEffect(() => {
     if (!isOwner) return;
-    apiFetch('/api/branches')
+    apiFetch('/api/branches?limit=200')
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('failed'))))
       .then((json: { data?: Array<{ id: string; name: string; code: string }> }) =>
         setBranches(json.data ?? []),

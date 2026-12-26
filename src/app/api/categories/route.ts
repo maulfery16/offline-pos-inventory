@@ -5,7 +5,8 @@ import { prisma } from '@/core/db/prisma';
 
 import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
-// GET /api/categories
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
+// GET /api/categories?page=&limit=&search=
 export async function GET(request: NextRequest) {
   try {
     const denied = await requireActiveDevice(request);
@@ -15,13 +16,37 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
-    const categories = await prisma.category.findMany({
-      where: { tenantId, deletedAt: null },
-      orderBy: { name: 'asc' },
-      select: { id: true, name: true, note: true, createdAt: true, updatedAt: true },
-    });
+    const { searchParams } = request.nextUrl;
+    const { page, limit, skip } = parsePagination(searchParams, 10, 200);
+    const search = searchParams.get('search')?.trim() ?? '';
+    const where = {
+      tenantId,
+      deletedAt: null,
+      ...(search
+        ? {
+            OR: [
+              { name: { contains: search, mode: 'insensitive' as const } },
+              { note: { contains: search, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
 
-    return NextResponse.json({ data: categories });
+    const [total, categories] = await Promise.all([
+      prisma.category.count({ where }),
+      prisma.category.findMany({
+        where,
+        orderBy: { name: 'asc' },
+        skip,
+        take: limit,
+        select: { id: true, name: true, note: true, createdAt: true, updatedAt: true },
+      }),
+    ]);
+
+    return NextResponse.json({
+      data: categories,
+      pagination: buildPagination(page, limit, total),
+    });
   } catch (error) {
     logError('[GET /api/categories]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

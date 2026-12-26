@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 type Period = 'today' | 'week' | 'month';
 
@@ -110,14 +112,30 @@ export default function LaporanPage() {
   const [shiftHistory, setShiftHistory] = useState<ShiftReport[]>([]);
   const [isLoadingShifts, setIsLoadingShifts] = useState(false);
   const [expandedShiftId, setExpandedShiftId] = useState<string | null>(null);
+  const [shiftPage, setShiftPage] = useState(1);
+  const [shiftPageSize, setShiftPageSize] = useState<PageSize>(10);
+  const [shiftPagination, setShiftPagination] = useState({ total: 0, totalPages: 1 });
+  const [productPage, setProductPage] = useState(1);
+  const [productPageSize, setProductPageSize] = useState<PageSize>(10);
 
   const fetchShiftHistory = () => {
     setIsLoadingShifts(true);
-    const scopeQuery =
-      sessionInfo?.role === 'owner' && branchScope === 'all' ? '&branchId=all' : '';
-    apiFetch(`/api/reports/shift?limit=20${scopeQuery}`)
+    const qs = new URLSearchParams({
+      page: String(shiftPage),
+      limit: String(shiftPageSize),
+    });
+    if (sessionInfo?.role === 'owner' && branchScope === 'all') qs.set('branchId', 'all');
+    apiFetch(`/api/reports/shift?${qs.toString()}`)
       .then((r) => r.ok ? r.json() : null)
-      .then((data) => { if (data?.data) setShiftHistory(data.data); })
+      .then((data) => {
+        if (data?.data) {
+          setShiftHistory(data.data);
+          setShiftPagination({
+            total: data.pagination?.total ?? data.data.length,
+            totalPages: data.pagination?.totalPages ?? 1,
+          });
+        }
+      })
       .catch(() => {})
       .finally(() => setIsLoadingShifts(false));
   };
@@ -145,7 +163,7 @@ export default function LaporanPage() {
   useEffect(() => {
     fetchShiftHistory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchScope]);
+  }, [branchScope, shiftPage, shiftPageSize]);
 
   // Derived values from API response
   const totalRevenue = reportData?.totalRevenue ?? 0;
@@ -154,6 +172,11 @@ export default function LaporanPage() {
   const marginPct = reportData ? parseFloat(reportData.grossMarginPct) : 0;
   const trxCount = reportData?.transactionCount ?? 0;
   const products = reportData?.items ?? [];
+  const productTotalPages = Math.max(1, Math.ceil(products.length / productPageSize));
+  const pagedProducts = products.slice(
+    (productPage - 1) * productPageSize,
+    productPage * productPageSize,
+  );
   const basket = trxCount > 0 ? totalRevenue / trxCount : 0;
 
   const exportCsv = () => {
@@ -209,7 +232,7 @@ export default function LaporanPage() {
             <div className="flex gap-1 p-1 bg-[#f7f8fa] rounded-[10px]">
               <button
                 type="button"
-                onClick={() => setBranchScope('current')}
+                onClick={() => { setBranchScope('current'); setShiftPage(1); setProductPage(1); }}
                 aria-pressed={branchScope === 'current'}
                 className={cn('min-h-[34px] px-3 text-xs font-medium rounded-[6px] cursor-pointer', branchScope === 'current' ? 'bg-white text-[#182230] font-semibold shadow-sm' : 'text-[#5a6675]')}
               >
@@ -217,7 +240,7 @@ export default function LaporanPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setBranchScope('all')}
+                onClick={() => { setBranchScope('all'); setShiftPage(1); setProductPage(1); }}
                 aria-pressed={branchScope === 'all'}
                 className={cn('min-h-[34px] px-3 text-xs font-medium rounded-[6px] cursor-pointer', branchScope === 'all' ? 'bg-white text-[#182230] font-semibold shadow-sm' : 'text-[#5a6675]')}
               >
@@ -320,7 +343,7 @@ export default function LaporanPage() {
                 <button
                   key={p.key}
                   type="button"
-                  onClick={() => setPeriod(p.key)}
+                  onClick={() => { setPeriod(p.key); setProductPage(1); }}
                   aria-pressed={period === p.key}
                   className={cn(
                     'min-h-[38px] px-3 text-[13px] font-medium rounded-[6px] cursor-pointer transition-colors',
@@ -483,7 +506,7 @@ export default function LaporanPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {products.map((p) => {
+                  {pagedProducts.map((p) => {
                     const pMargin = p.revenue > 0 ? (p.grossProfit / p.revenue) * 100 : 0;
                     return (
                       <tr key={p.productId} className="border-b border-[#e2e6ec]">
@@ -503,6 +526,19 @@ export default function LaporanPage() {
               </table>
             </div>
           )}
+          {!isLoadingReport && products.length > 0 && (
+            <TablePagination
+              page={productPage}
+              pageSize={productPageSize}
+              total={products.length}
+              totalPages={productTotalPages}
+              onPageChange={setProductPage}
+              onPageSizeChange={(size) => {
+                setProductPageSize(size);
+                setProductPage(1);
+              }}
+            />
+          )}
         </section>
 
       {/* Shift History Section */}
@@ -512,7 +548,7 @@ export default function LaporanPage() {
             <Clock className="w-4 h-4 text-[#5a6675]" />
             <h2 className="m-0 text-[15px] font-semibold">Riwayat tutup kasir</h2>
           </div>
-          <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#f7f8fa] text-[#5a6675]">{shiftHistory.length} shift</span>
+          <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#f7f8fa] text-[#5a6675]">{shiftPagination.total} shift</span>
         </div>
 
         {isLoadingShifts && (
@@ -649,6 +685,19 @@ export default function LaporanPage() {
               );
             })}
           </ul>
+        )}
+        {!isLoadingShifts && shiftPagination.total > 0 && (
+          <TablePagination
+            page={shiftPage}
+            pageSize={shiftPageSize}
+            total={shiftPagination.total}
+            totalPages={shiftPagination.totalPages}
+            onPageChange={setShiftPage}
+            onPageSizeChange={(size) => {
+              setShiftPageSize(size);
+              setShiftPage(1);
+            }}
+          />
         )}
       </section>
 
