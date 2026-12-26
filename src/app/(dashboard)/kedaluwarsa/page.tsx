@@ -214,7 +214,7 @@ export default function KedaluwarsaPage() {
     qty: b.currentQty,
   }));
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       {error && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
           <span>{error}</span>
@@ -267,7 +267,7 @@ export default function KedaluwarsaPage() {
         </div>
       </section>
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_minmax(280px,330px)] gap-6 items-start">
-        <div className="grid gap-6">
+        <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
           {/* Chart */}
           <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
             <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
@@ -356,7 +356,7 @@ export default function KedaluwarsaPage() {
                   </thead>
                   <tbody>
                     {isLoading && sortedBatches.length === 0 && (
-                      <tr><td colSpan={9} className="p-8 text-center text-sm text-[#5a6675]">Memuat data batch…</td></tr>
+                      <tr><td colSpan={9} className="p-8 text-left text-sm text-[#5a6675] sm:text-center">Memuat data batch…</td></tr>
                     )}
                     {sortedBatches.map((batch) => {
                       const days = daysLeft(batch.expiry);

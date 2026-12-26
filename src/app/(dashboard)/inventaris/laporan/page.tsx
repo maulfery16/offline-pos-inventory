@@ -133,7 +133,7 @@ export default function LaporanPersediaanPage() {
   if (!isAdmin) return null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link
@@ -275,7 +275,7 @@ export default function LaporanPersediaanPage() {
                 <tbody>
                   {data.rows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-sm text-[#5a6675]">
+                      <td colSpan={7} className="p-8 text-left text-sm text-[#5a6675] sm:text-center">
                         Tidak ada mutasi pada rentang ini.
                       </td>
                     </tr>

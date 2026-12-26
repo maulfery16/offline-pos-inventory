@@ -254,7 +254,7 @@ export default function SaldoAwalPage() {
   if (!isAdmin) return null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link

@@ -169,7 +169,7 @@ export default function KartuStokPage() {
   const category = selected?.categoryId ? categoryNameById.get(selected.categoryId) : null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link

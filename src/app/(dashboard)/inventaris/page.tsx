@@ -129,7 +129,7 @@ export default function InventarisPage() {
   const reload = () => setTick((value) => value + 1);
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       {error && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
           <span>{error}</span>
@@ -246,11 +246,11 @@ export default function InventarisPage() {
               <tbody>
                 {isLoading && !data ? (
                   <tr>
-                    <td colSpan={5} className="p-8 text-center text-sm text-[#5a6675]">Memuat data stok…</td>
+                    <td colSpan={5} className="p-8 text-left text-sm text-[#5a6675] sm:text-center">Memuat data stok…</td>
                   </tr>
                 ) : items.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-8 text-center text-sm text-[#5a6675]">
+                    <td colSpan={5} className="p-8 text-left text-sm text-[#5a6675] sm:text-center">
                       {search.trim() || filter !== 'all' ? 'Tidak ada SKU yang cocok.' : 'Belum ada produk berstok.'}
                     </td>
                   </tr>

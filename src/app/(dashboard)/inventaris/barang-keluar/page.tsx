@@ -521,7 +521,7 @@ export default function BarangKeluarPage() {
   if (!isAdmin) return null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link
@@ -669,11 +669,11 @@ export default function BarangKeluarPage() {
             <tbody>
               {stockLoading && rows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-8 text-center text-sm text-[#5a6675]">Memuat stok…</td>
+                  <td colSpan={5} className="p-8 text-left text-sm text-[#5a6675] sm:text-center">Memuat stok…</td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-8 text-center text-sm text-[#5a6675]">
+                  <td colSpan={5} className="p-8 text-left text-sm text-[#5a6675] sm:text-center">
                     {debouncedSearch.trim() ? 'Tidak ada batch yang cocok.' : 'Tidak ada batch dengan stok.'}
                   </td>
                 </tr>

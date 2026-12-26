@@ -577,7 +577,7 @@ export default function StokOpnamePage() {
   if (!isAdmin) return null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link
@@ -786,12 +786,12 @@ export default function StokOpnamePage() {
             <tbody>
               {batchesLoading && rows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-8 text-center text-sm text-[#5a6675]">Memuat stok…</td>
+                  <td colSpan={6} className="p-8 text-left text-sm text-[#5a6675] sm:text-center">Memuat stok…</td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="p-8">
-                    <div className="mx-auto flex max-w-sm flex-col items-center gap-2 text-center">
+                    <div className="flex max-w-sm flex-col items-start gap-2 text-left sm:mx-auto sm:items-center sm:text-center">
                       <PackageSearch className="h-6 w-6 text-[#8a94a3]" aria-hidden="true" />
                       <p className="m-0 text-sm font-medium text-[#182230]">
                         {rows.length === 0 ? 'Belum ada barang berstok' : 'Tidak ada baris yang cocok'}
