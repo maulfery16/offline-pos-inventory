@@ -1,7 +1,7 @@
 'use client';
 import React, { useEffect, useState, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/shared/utils/zodResolver';
 import { toast } from 'sonner';
 import { PlusCircle, UserX, Loader2, ChevronUp, KeyRound, Users } from 'lucide-react';
 import { apiFetch } from '@/core/auth/client';

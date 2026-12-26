@@ -50,7 +50,9 @@ export async function GET(request: NextRequest) {
     const filter = rawFilter === 'low' || rawFilter === 'expiry' ? rawFilter : 'all';
 
     const now = new Date();
+    const nowUtc = now.toISOString();
     const deadline = new Date(now.getTime() + EXPIRY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+    const deadlineUtc = deadline.toISOString();
     const pattern = `%${search}%`;
 
     const batchAgg = Prisma.sql`
@@ -75,7 +77,7 @@ export async function GET(request: NextRequest) {
           a.nearest_expiry,
           CASE
             WHEN a.nearest_expiry IS NULL THEN NULL
-            ELSE CEIL(EXTRACT(EPOCH FROM (a.nearest_expiry - ${now}::timestamptz)) / 86400)::int
+            ELSE CEIL(EXTRACT(EPOCH FROM (a.nearest_expiry - (${nowUtc}::timestamptz AT TIME ZONE 'UTC'))) / 86400)::int
           END AS expiring_days
         FROM products p
         LEFT JOIN batch_agg a ON a."productId" = p.id
@@ -91,7 +93,7 @@ export async function GET(request: NextRequest) {
       filter === 'low'
         ? Prisma.sql`WHERE available <= "reorderPoint"`
         : filter === 'expiry'
-          ? Prisma.sql`WHERE nearest_expiry IS NOT NULL AND nearest_expiry <= ${deadline}::timestamptz`
+          ? Prisma.sql`WHERE nearest_expiry IS NOT NULL AND nearest_expiry <= (${deadlineUtc}::timestamptz AT TIME ZONE 'UTC')`
           : Prisma.empty;
 
     const [rows, countRows, summaryRows, valueRows, lowItemRows] = await Promise.all([
@@ -113,7 +115,7 @@ export async function GET(request: NextRequest) {
         SELECT
           COUNT(*) FILTER (WHERE p."itemType" NOT IN ('SRV', 'NON_INV'))::int AS "totalProducts",
           COUNT(*) FILTER (WHERE p."itemType" NOT IN ('SRV', 'NON_INV') AND COALESCE(a.available, 0) <= p."reorderPoint")::int AS "lowCount",
-          COUNT(*) FILTER (WHERE p."itemType" NOT IN ('SRV', 'NON_INV') AND a.nearest_expiry IS NOT NULL AND a.nearest_expiry <= ${deadline}::timestamptz)::int AS "expiryCount"
+          COUNT(*) FILTER (WHERE p."itemType" NOT IN ('SRV', 'NON_INV') AND a.nearest_expiry IS NOT NULL AND a.nearest_expiry <= (${deadlineUtc}::timestamptz AT TIME ZONE 'UTC'))::int AS "expiryCount"
         FROM products p
         LEFT JOIN batch_agg a ON a."productId" = p.id
         WHERE p."tenantId" = ${tenantId}::uuid AND p."deletedAt" IS NULL

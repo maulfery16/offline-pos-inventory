@@ -354,9 +354,7 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
   });
 
   it('paginated inventory report aggregates summary separately from rows', async () => {
-    const today = new Date();
-    const pad = (value: number) => String(value).padStart(2, '0');
-    const date = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+    const date = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const res = await reportGet(
       new NextRequest(`http://localhost/api/reports/inventory?from=${date}&to=${date}&page=1&limit=1`, {
         headers: headersFor({ tenantId, branchId, deviceId }, adminToken),

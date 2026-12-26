@@ -3,7 +3,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm, Controller } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/shared/utils/zodResolver';
 import { Store, Eye, EyeOff, Check, AlertCircle, Tablet } from 'lucide-react';
 import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import { getDeviceToken, setDeviceToken, getDeviceAuthHeaders, clearSessionToken, setSessionInfo, setTenantInfo, getTenantInfo, decodeSessionToken } from '@/core/auth/client';

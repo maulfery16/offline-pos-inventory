@@ -96,13 +96,15 @@ export async function GET(request: NextRequest) {
       ? Prisma.sql`AND "branchId" = ${scopeBranch}::uuid`
       : Prisma.empty;
 
+    const fromUtc = from.toISOString();
+    const toUtc = toExclusive.toISOString();
     const cte = Prisma.sql`
       WITH opening AS (
         SELECT "productId", COALESCE(SUM("qtyDelta"), 0)::int AS opening_qty
         FROM stock_movements
         WHERE "tenantId" = ${tenantId}::uuid
           ${branchFilter}
-          AND "createdAt" < ${from}::timestamptz
+          AND "createdAt" < (${fromUtc}::timestamptz AT TIME ZONE 'UTC')
         GROUP BY "productId"
       ),
       period AS (
@@ -114,8 +116,8 @@ export async function GET(request: NextRequest) {
         FROM stock_movements
         WHERE "tenantId" = ${tenantId}::uuid
           ${branchFilter}
-          AND "createdAt" >= ${from}::timestamptz
-          AND "createdAt" < ${toExclusive}::timestamptz
+          AND "createdAt" >= (${fromUtc}::timestamptz AT TIME ZONE 'UTC')
+          AND "createdAt" < (${toUtc}::timestamptz AT TIME ZONE 'UTC')
         GROUP BY "productId"
       ),
       combined AS (
