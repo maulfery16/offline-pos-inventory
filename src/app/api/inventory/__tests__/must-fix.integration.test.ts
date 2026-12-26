@@ -21,6 +21,7 @@ import { POST as loginPost } from '../../auth/login/route';
 import { POST as usersPost } from '../../users/route';
 import { PATCH as userPatch } from '../../users/[id]/route';
 import { POST as refreshDevicePost } from '../../auth/refresh-device/route';
+import { POST as refreshSessionPost } from '../../auth/refresh-session/route';
 import { POST as transactionVoidPost } from '../../transactions/[id]/void/route';
 import { POST as shiftCashPost } from '../../reports/shift/cash/route';
 import { PATCH as shiftResolvePatch } from '../../reports/shift/[id]/resolve/route';
@@ -659,6 +660,51 @@ describe.skipIf(!run)('production must-fix integration', () => {
       await prisma.inventoryBatch.delete({ where: { id: batch.id } });
       await prisma.product.delete({ where: { id: product.id } });
     });
+  });
+
+  it('refreshes an active session cookie and accepts only a short expiry grace', async () => {
+    const refresh = (token: string) =>
+      refreshSessionPost(
+        new NextRequest('http://localhost/api/auth/refresh-session', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      );
+    const activeRes = await refresh(fx.adminToken);
+    const activeJson = await activeRes.json();
+    expect(activeRes.status).toBe(200);
+    expect(activeJson.expiresAt).toBeGreaterThan(Date.now() + 7 * 60 * 60 * 1000);
+    expect(activeRes.headers.get('set-cookie') ?? '').toContain('pos_session=');
+
+    const makeExpiredToken = (secondsAgo: number) =>
+      new SignJWT({
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        deviceId: fx.deviceId,
+        role: 'admin',
+        userId: fx.adminId,
+        userName: 'Admin',
+      })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setExpirationTime(Math.floor(Date.now() / 1000) - secondsAgo)
+        .sign(secret);
+
+    expect((await refresh(await makeExpiredToken(60))).status).toBe(200);
+    expect((await refresh(await makeExpiredToken(400))).status).toBe(401);
+
+    const cappedToken = await new SignJWT({
+      tenantId: fx.tenantId,
+      branchId: fx.branchId,
+      deviceId: fx.deviceId,
+      role: 'admin',
+      userId: fx.adminId,
+      userName: 'Admin',
+      sessionStartedAt: Date.now() - 25 * 60 * 60 * 1000,
+    })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setExpirationTime('1h')
+      .sign(secret);
+    expect((await refresh(cappedToken)).status).toBe(401);
   });
 
   it('tracks cash drawer opening/in/out and resolves shift variance', async () => {

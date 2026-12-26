@@ -143,6 +143,7 @@ export async function POST(request: NextRequest) {
         role: user.role as UserRole,
         userId: user.id,
         userName: user.name,
+        sessionStartedAt: Date.now(),
       },
       '8h',
     );
