@@ -105,7 +105,8 @@ test('admin login uses selected branch and reports/shift page loads', async ({ b
   await expect(page).toHaveURL(/\/inventaris$/);
 
   await page.goto('/laporan');
-  await expect(page.getByText('Rekonsiliasi tutup kasir')).toBeVisible();
+  await expect(page.getByText('Riwayat tutup kasir')).toBeVisible();
+  await expect(page.getByText('Rekonsiliasi tutup kasir')).toHaveCount(0);
   await expect(page.getByText('Kontribusi laba per produk')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Tren penjualan vs laba kotor' })).toBeVisible();
   await expect(page.getByText('Penjualan per cabang')).toBeVisible();

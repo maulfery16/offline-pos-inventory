@@ -128,6 +128,7 @@ export default function KasirPage() {
   const [cashSummary, setCashSummary] = useState<{
     cashSales: number; openingCash: number; cashIn: number; cashOut: number; expectedCash: number;
     transactionCount: number;
+    paymentBreakdown?: { tunai: number; qris: number; kartu: number; other: number };
   } | null>(null);
   const [openingCashInput, setOpeningCashInput] = useState('');
   const [cashMoveType, setCashMoveType] = useState<'in' | 'out'>('in');
@@ -732,6 +733,10 @@ export default function KasirPage() {
       change: Math.max(0, row.cashReceived - row.totalAmount),
     }).then(() => toast.success('Struk dicetak ulang.')).catch(() => toast.error('Gagal mencetak struk.'));
   };
+
+  const shiftVariance = cashSummary
+    ? (Number(shiftCash) || 0) - cashSummary.expectedCash
+    : 0;
 
   const handleCloseShift = async () => {
     const cash = Number(shiftCash);
@@ -1569,6 +1574,12 @@ export default function KasirPage() {
                 <div className="rounded-[10px] bg-[#f7f8fa] border border-[#e2e6ec] p-3 text-xs text-[#5a6675] grid gap-1">
                   <div className="flex justify-between"><span>Kas awal</span><span className="tabular-nums">{formatIDR(cashSummary.openingCash)}</span></div>
                   <div className="flex justify-between"><span>Penjualan tunai</span><span className="tabular-nums">{formatIDR(cashSummary.cashSales)}</span></div>
+                  {(cashSummary.paymentBreakdown?.qris ?? 0) > 0 && (
+                    <div className="flex justify-between"><span>Pembayaran QRIS</span><span className="tabular-nums">{formatIDR(cashSummary.paymentBreakdown!.qris)}</span></div>
+                  )}
+                  {(cashSummary.paymentBreakdown?.kartu ?? 0) > 0 && (
+                    <div className="flex justify-between"><span>Kartu debit/kredit</span><span className="tabular-nums">{formatIDR(cashSummary.paymentBreakdown!.kartu)}</span></div>
+                  )}
                   <div className="flex justify-between"><span>Kas masuk / keluar</span><span className="tabular-nums">+{formatIDR(cashSummary.cashIn)} / −{formatIDR(cashSummary.cashOut)}</span></div>
                   <div className="flex justify-between font-semibold text-[#182230]"><span>Kas seharusnya</span><span className="tabular-nums">{formatIDR(cashSummary.expectedCash)}</span></div>
                 </div>
@@ -1595,6 +1606,30 @@ export default function KasirPage() {
                   className="min-h-[70px] px-3 py-2 text-sm border border-[#cbd2dc] rounded-[10px] resize-y focus:outline-none focus:border-[#0f6d5f]"
                 />
               </div>
+              {cashSummary && shiftCash !== '' && (
+                <div className="rounded-[10px] bg-[#f7f8fa] border border-[#e2e6ec] p-3 grid gap-1.5">
+                  <div className="flex items-baseline justify-between text-sm font-semibold">
+                    <span>Selisih</span>
+                    <strong className={cn(
+                      'tabular-nums',
+                      shiftVariance === 0 ? 'text-[#136b3f]' : shiftVariance > 0 ? 'text-[#12507f]' : 'text-[#a52b22]',
+                    )}>
+                      {formatIDR(shiftVariance)}
+                    </strong>
+                  </div>
+                  <p className={cn(
+                    'm-0 text-xs font-medium',
+                    shiftVariance === 0 ? 'text-[#136b3f]' :
+                    Math.abs(shiftVariance) <= 10000 ? 'text-[#8a5300]' : 'text-[#a52b22]',
+                  )}>
+                    {shiftVariance === 0
+                      ? 'Kas fisik sama dengan catatan sistem. Aman untuk ditutup.'
+                      : Math.abs(shiftVariance) <= 10000
+                        ? 'Selisih dalam batas toleransi Rp10.000. Tetap beri catatan bila perlu.'
+                        : 'Selisih melebihi toleransi Rp10.000. Shift ditandai perlu ditinjau.'}
+                  </p>
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2 p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
               <button
@@ -1607,7 +1642,7 @@ export default function KasirPage() {
               <button
                 type="button"
                 onClick={handleCloseShift}
-                disabled={isClosingShift}
+                disabled={isClosingShift || shiftCash === ''}
                 className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer disabled:opacity-55"
               >
                 {isClosingShift ? 'Menutup…' : 'Tutup shift'}
