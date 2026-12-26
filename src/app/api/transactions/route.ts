@@ -2,9 +2,11 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 import {
   applyOnlineTransaction,
   TransactionServiceError,
@@ -13,7 +15,7 @@ import {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// GET /api/transactions?from=YYYY-MM-DD&to=YYYY-MM-DD&branchId=all&limit=100
+// GET /api/transactions?from=YYYY-MM-DD&to=YYYY-MM-DD&branchId=all&search=&page=1&limit=10
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRole(request, ['admin', 'owner']);
@@ -47,30 +49,58 @@ export async function GET(request: NextRequest) {
       if (!branch) return NextResponse.json({ error: 'Cabang tidak ditemukan' }, { status: 404 });
       scopeBranch = requestedBranch;
     }
-    const rawLimit = parseInt(searchParams.get('limit') ?? '100', 10);
-    const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, rawLimit)) : 100;
+    const { page, limit, skip } = parsePagination(searchParams, 10, 200);
+    const search = searchParams.get('search')?.trim() ?? '';
     const dateFrom = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? new Date(`${from}T00:00:00+07:00`) : null;
     const dateTo = to && /^\d{4}-\d{2}-\d{2}$/.test(to) ? new Date(`${to}T23:59:59.999+07:00`) : null;
 
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        tenantId,
-        ...(scopeBranch ? { branchId: scopeBranch } : {}),
-        ...(dateFrom || dateTo
-          ? {
-              transactionDate: {
-                ...(dateFrom ? { gte: dateFrom } : {}),
-                ...(dateTo ? { lte: dateTo } : {}),
-              },
-            }
-          : {}),
-      },
-      orderBy: { transactionDate: 'desc' },
-      take: limit,
-      include: {
-        items: { select: { id: true, quantity: true, sellingPrice: true, productId: true } },
-      },
-    });
+    const where: Prisma.TransactionWhereInput = {
+      tenantId,
+      ...(scopeBranch ? { branchId: scopeBranch } : {}),
+      ...(dateFrom || dateTo
+        ? {
+            transactionDate: {
+              ...(dateFrom ? { gte: dateFrom } : {}),
+              ...(dateTo ? { lte: dateTo } : {}),
+            },
+          }
+        : {}),
+    };
+    if (search) {
+      const [matchedUsers, matchedCustomers] = await Promise.all([
+        prisma.user.findMany({
+          where: { tenantId, name: { contains: search, mode: 'insensitive' } },
+          select: { id: true },
+        }),
+        prisma.customer.findMany({
+          where: { tenantId, name: { contains: search, mode: 'insensitive' } },
+          select: { id: true },
+        }),
+      ]);
+      const searchOr: Prisma.TransactionWhereInput[] = [
+        { receiptNumber: { contains: search, mode: 'insensitive' } },
+      ];
+      if (matchedUsers.length) {
+        searchOr.push({ cashierId: { in: matchedUsers.map((u) => u.id) } });
+      }
+      if (matchedCustomers.length) {
+        searchOr.push({ customerId: { in: matchedCustomers.map((c) => c.id) } });
+      }
+      where.OR = searchOr;
+    }
+
+    const [total, transactions] = await Promise.all([
+      prisma.transaction.count({ where }),
+      prisma.transaction.findMany({
+        where,
+        orderBy: { transactionDate: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          items: { select: { id: true, quantity: true, sellingPrice: true, productId: true } },
+        },
+      }),
+    ]);
 
     const cashierIds = Array.from(new Set(transactions.map((t) => t.cashierId).filter((v): v is string => !!v)));
     const customerIds = Array.from(new Set(transactions.map((t) => t.customerId).filter((v): v is string => !!v)));
@@ -107,6 +137,7 @@ export async function GET(request: NextRequest) {
         itemCount: tx.items.length,
         totalQty: tx.items.reduce((sum, item) => sum + item.quantity, 0),
       })),
+      pagination: buildPagination(page, limit, total),
     });
   } catch (error) {
     logError('[GET /api/transactions]', error);
