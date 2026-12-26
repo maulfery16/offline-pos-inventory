@@ -9,10 +9,12 @@ export interface InventoryProduct {
   itemType: string;
   trackExpiry: boolean;
   categoryId: string | null;
+  categoryName?: string | null;
   rack: string | null;
   reorderPoint: number;
   baseUnitId: string | null;
   baseBarcode: string | null;
+  barcode: string | null;
   priceScheme: string;
   basePrice: number;
   defaultPrice: number;

@@ -1,12 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Search, Ban } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
 import { useAuthPayload } from '@/core/auth/useAuthPayload';
+import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { formatIDR } from '@/shared/utils';
 import { cn } from '@/shared/utils';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import { DEFAULT_PAGE_SIZE, type PageSize } from '@/shared/utils/pagination';
 
 interface TransactionRow {
   id: string;
@@ -28,48 +31,67 @@ interface TransactionRow {
 }
 
 export default function RiwayatTransaksiPage() {
+  useRequireAuth(['owner']);
   const auth = useAuthPayload();
+  const authRole = auth?.role;
   const [rows, setRows] = useState<TransactionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [branchScope, setBranchScope] = useState<'current' | 'all'>('current');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [voidTarget, setVoidTarget] = useState<TransactionRow | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const qs = new URLSearchParams({ limit: '150' });
-      if (from) qs.set('from', from);
-      if (to) qs.set('to', to);
-      if (auth?.role === 'owner' && branchScope === 'all') qs.set('branchId', 'all');
-      const res = await apiFetch(`/api/transactions?${qs.toString()}`);
-      if (!res.ok) throw new Error('Gagal memuat transaksi');
-      const json = (await res.json()) as { data: TransactionRow[] };
-      setRows(json.data ?? []);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal memuat transaksi');
-    } finally {
-      setLoading(false);
-    }
-  }, [from, to, auth?.role, branchScope]);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
-    if (auth) void load();
-  }, [auth, load]);
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
-  const filtered = rows.filter((row) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      row.receiptNumber.toLowerCase().includes(q) ||
-      row.cashierName.toLowerCase().includes(q) ||
-      row.customerName.toLowerCase().includes(q)
-    );
-  });
+  const load = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        page: String(page),
+        limit: String(pageSize),
+      });
+      if (from) qs.set('from', from);
+      if (to) qs.set('to', to);
+      if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim());
+      if (authRole === 'owner' && branchScope === 'all') qs.set('branchId', 'all');
+      const res = await apiFetch(`/api/transactions?${qs.toString()}`);
+      if (!res.ok) throw new Error('Gagal memuat transaksi');
+      const json = (await res.json()) as {
+        data: TransactionRow[];
+        pagination?: { total: number; totalPages: number };
+      };
+      if (requestId !== requestIdRef.current) return;
+      setRows(json.data ?? []);
+      setTotal(json.pagination?.total ?? json.data?.length ?? 0);
+      setTotalPages(json.pagination?.totalPages ?? 1);
+    } catch (err) {
+      if (requestId === requestIdRef.current) {
+        toast.error(err instanceof Error ? err.message : 'Gagal memuat transaksi');
+      }
+    } finally {
+      if (requestId === requestIdRef.current) setLoading(false);
+    }
+  }, [from, to, authRole, branchScope, page, pageSize, debouncedSearch]);
+
+  useEffect(() => {
+    if (authRole === 'owner') void load();
+  }, [authRole, load]);
 
   async function submitVoid() {
     if (!voidTarget) return;
@@ -97,7 +119,7 @@ export default function RiwayatTransaksiPage() {
     }
   }
 
-  if (!auth) return null;
+  if (!auth || auth.role !== 'owner') return null;
 
   return (
     <div className="grid gap-6">
@@ -110,13 +132,13 @@ export default function RiwayatTransaksiPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Dari tanggal" className="min-h-[38px] rounded-[8px] border border-[#cbd2dc] px-2.5 text-[13px]" />
+            <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} aria-label="Dari tanggal" className="min-h-[38px] rounded-[8px] border border-[#cbd2dc] px-2.5 text-[13px]" />
             <span className="text-xs text-[#8a94a3]">s/d</span>
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Sampai tanggal" className="min-h-[38px] rounded-[8px] border border-[#cbd2dc] px-2.5 text-[13px]" />
+            <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} aria-label="Sampai tanggal" className="min-h-[38px] rounded-[8px] border border-[#cbd2dc] px-2.5 text-[13px]" />
             {auth.role === 'owner' && (
               <div className="flex gap-1 rounded-[8px] bg-[#f7f8fa] p-1">
-                <button type="button" onClick={() => setBranchScope('current')} className={cn('rounded-[6px] px-2.5 py-1 text-xs font-medium cursor-pointer', branchScope === 'current' ? 'bg-white shadow-sm font-semibold' : 'text-[#5a6675]')}>Cabang ini</button>
-                <button type="button" onClick={() => setBranchScope('all')} className={cn('rounded-[6px] px-2.5 py-1 text-xs font-medium cursor-pointer', branchScope === 'all' ? 'bg-white shadow-sm font-semibold' : 'text-[#5a6675]')}>Semua</button>
+                <button type="button" onClick={() => { setBranchScope('current'); setPage(1); }} className={cn('rounded-[6px] px-2.5 py-1 text-xs font-medium cursor-pointer', branchScope === 'current' ? 'bg-white shadow-sm font-semibold' : 'text-[#5a6675]')}>Cabang ini</button>
+                <button type="button" onClick={() => { setBranchScope('all'); setPage(1); }} className={cn('rounded-[6px] px-2.5 py-1 text-xs font-medium cursor-pointer', branchScope === 'all' ? 'bg-white shadow-sm font-semibold' : 'text-[#5a6675]')}>Semua</button>
               </div>
             )}
             <button type="button" onClick={() => void load()} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border border-[#cbd2dc] px-3 text-[13px] font-medium text-[#5a6675] hover:border-[#0f6d5f] cursor-pointer">
@@ -141,8 +163,10 @@ export default function RiwayatTransaksiPage() {
 
         {loading ? (
           <div className="flex justify-center py-16 text-[13px] text-[#5a6675]">Memuat transaksi…</div>
-        ) : filtered.length === 0 ? (
-          <div className="flex justify-center py-16 text-[13px] text-[#5a6675]">Belum ada transaksi.</div>
+        ) : rows.length === 0 ? (
+          <div className="flex justify-center py-16 text-[13px] text-[#5a6675]">
+            {search.trim() ? 'Tidak ada transaksi yang cocok.' : 'Belum ada transaksi.'}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-[13px]">
@@ -158,7 +182,7 @@ export default function RiwayatTransaksiPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e2e6ec]">
-                {filtered.map((row) => (
+                {rows.map((row) => (
                   <tr key={row.id} className="hover:bg-[#f8fafc]">
                     <td className="px-5 py-3">
                       <span className="block font-semibold tabular-nums text-[#182230]">{row.receiptNumber}</span>
@@ -202,6 +226,19 @@ export default function RiwayatTransaksiPage() {
               </tbody>
             </table>
           </div>
+        )}
+        {!loading && total > 0 && (
+          <TablePagination
+            page={page}
+            pageSize={pageSize}
+            total={total}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         )}
       </div>
 

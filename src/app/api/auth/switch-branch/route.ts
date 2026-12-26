@@ -50,6 +50,7 @@ export async function POST(request: NextRequest) {
         role: 'owner',
         userId: payload.userId,
         userName: payload.userName,
+        sessionStartedAt: payload.sessionStartedAt ?? Date.now(),
       },
       '8h',
     );

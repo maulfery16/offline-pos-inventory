@@ -5,6 +5,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole, requireActiveDevice } from '@/core/auth/requireRole';
 import { validateProductReferences } from '@/features/produk/references';
+import {
+  resolveBranchPricing,
+  selectPriceTiers,
+  unitConversionCost,
+} from '@/features/produk/branchPricing';
 import { logError } from '@/core/observability/logger';
 import { writeAudit } from '@/core/audit/logAudit';
 
@@ -20,6 +25,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     const denied = await requireActiveDevice(request);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
@@ -31,13 +37,27 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
         brandRef:    { select: { id: true, name: true } },
         unitRef:     { select: { id: true, code: true, name: true } },
         baseUnit:    { select: { id: true, code: true, name: true } },
+        branchProducts: {
+          where: branchId ? { branchId } : { branchId: '00000000-0000-0000-0000-000000000000' },
+          take: 1,
+          select: {
+            baseCost: true,
+            basePrice: true,
+            priceScheme: true,
+            margin: true,
+            autoUpdatePrice: true,
+          },
+        },
         unitConversions: {
           where: { deletedAt: null },
           include: { unit: { select: { id: true, code: true, name: true } } },
           orderBy: { conversionFactor: 'asc' },
         },
         priceTiers: {
-          where: { deletedAt: null },
+          where: {
+            deletedAt: null,
+            ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : { branchId: null }),
+          },
           include: {
             unit: { select: { id: true, code: true, name: true } },
             customerGroup: { select: { id: true, name: true, priceLevel: true } },
@@ -51,7 +71,28 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    return NextResponse.json(product);
+    const branchSetting = product.branchProducts?.[0];
+    const pricing = resolveBranchPricing(product, branchSetting);
+    const {
+      branchProducts: _branchProducts,
+      unitConversions: rawConversions,
+      priceTiers: rawTiers,
+      ...rest
+    } = product;
+    const priceTiers = selectPriceTiers(rawTiers, branchId ?? '');
+    const unitConversions = branchSetting
+      ? rawConversions.map((conversion) => ({
+          ...conversion,
+          unitCost: unitConversionCost(pricing.baseCost, conversion.conversionFactor),
+        }))
+      : rawConversions;
+
+    return NextResponse.json({
+      ...rest,
+      ...pricing,
+      unitConversions,
+      priceTiers,
+    });
   } catch (error) {
     logError('[GET /api/products/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
@@ -103,8 +144,12 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     const auth = await authenticateRole(request, ['admin']);
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
+    }
+    if (!branchId) {
+      return NextResponse.json({ error: 'Missing branch context' }, { status: 401 });
     }
 
     // 1. Find existing product
@@ -157,11 +202,23 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       }
     }
 
-    // 4. SKU uniqueness (excluding current product)
+    // 4. SKU uniqueness including inactive rows (the DB unique key covers both)
     const skuConflict = await prisma.product.findFirst({
-      where: { tenantId, sku: data.sku, deletedAt: null, NOT: { id: id } },
+      where: { tenantId, sku: data.sku, NOT: { id: id } },
+      select: { id: true, deletedAt: true },
     });
     if (skuConflict) {
+      if (skuConflict.deletedAt) {
+        return NextResponse.json(
+          {
+            field: 'sku',
+            code: 'SKU_INACTIVE',
+            error: 'Kode item sudah dipakai produk nonaktif. Aktifkan kembali produk lama.',
+            productId: skuConflict.id,
+          },
+          { status: 409 },
+        );
+      }
       return NextResponse.json({ field: 'sku', code: 'DUPLICATE_SKU' }, { status: 409 });
     }
 
@@ -229,7 +286,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
     // 9. Atomic transaction
     await prisma.$transaction(async (tx) => {
-      // Update product
+      // Update master identity (pricing lives per branch)
       await tx.product.update({
         where: { id: id },
         data: {
@@ -238,20 +295,34 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
           itemType:    data.itemType,
           trackExpiry: data.trackExpiry,
           note:        data.note ?? null,
-          baseCost:    data.baseCost,
           baseBarcode: data.baseBarcode ?? null,
           rack:        data.rack ?? null,
           reorderPoint: data.reorderPoint ?? 0,
-          priceScheme: data.priceScheme,
-          basePrice:   data.basePrice,
-          margin:      data.margin,
-          autoUpdatePrice: data.autoUpdatePrice,
           baseUnitId:  data.baseUnitId ?? null,
           categoryId:  data.categoryId ?? null,
           brandId:     data.brandId ?? null,
-          // backward-compat aliases
-          defaultPrice: data.basePrice,
           unitId:       data.baseUnitId ?? null,
+        },
+      });
+
+      await tx.productBranch.upsert({
+        where: { tenantId_branchId_productId: { tenantId, branchId, productId: id } },
+        update: {
+          baseCost: data.baseCost,
+          basePrice: data.basePrice,
+          priceScheme: data.priceScheme,
+          margin: data.margin,
+          autoUpdatePrice: data.autoUpdatePrice,
+        },
+        create: {
+          tenantId,
+          branchId,
+          productId: id,
+          baseCost: data.baseCost,
+          basePrice: data.basePrice,
+          priceScheme: data.priceScheme,
+          margin: data.margin,
+          autoUpdatePrice: data.autoUpdatePrice,
         },
       });
 
@@ -275,17 +346,18 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         });
       }
 
-      // Soft-delete existing price tiers
+      // Soft-delete existing branch price tiers only; other branches and global defaults stay.
       await tx.priceTier.updateMany({
-        where: { productId: id, deletedAt: null },
+        where: { productId: id, branchId, deletedAt: null },
         data: { deletedAt: new Date() },
       });
 
-      // Create new price tiers
+      // Create new branch price tiers
       if (data.priceTiers.length > 0) {
         await tx.priceTier.createMany({
           data: data.priceTiers.map((t) => ({
             productId:       id,
+            branchId,
             unitId:          t.unitId,
             priceScheme:     data.priceScheme,
             qtyFrom:         t.qtyFrom ?? null,
@@ -318,6 +390,17 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json({ id: id });
   } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: unknown }).code === 'P2002'
+    ) {
+      return NextResponse.json(
+        { field: 'sku', code: 'DUPLICATE_SKU', error: 'Kode item sudah digunakan' },
+        { status: 409 },
+      );
+    }
     logError('[PATCH /api/products/[id]]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

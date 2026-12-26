@@ -11,13 +11,7 @@ import {
 } from 'react-hook-form';
 import { NumericFormat } from 'react-number-format';
 import { Trash2, PlusCircle } from 'lucide-react';
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import { cn } from '@/shared/utils';
 import type { ProductFormValues } from './schemas';
 
@@ -37,6 +31,7 @@ interface ConversionTableProps {
   baseUnitId: string | undefined;
   baseCost: number;
   units: UnitOption[];
+  onUnitSelected?: (_unit: UnitOption) => void;
 }
 
 const SAME_AS_BASE_MESSAGE = 'Satuan tidak boleh sama dengan satuan dasar';
@@ -51,8 +46,8 @@ export function ConversionTable({
   baseUnitId,
   baseCost,
   units,
+  onUnitSelected,
 }: ConversionTableProps) {
-  const availableUnits = units.filter((u) => u.id !== baseUnitId);
   const conversions = useWatch({ control, name: 'conversions' }) ?? [];
   const baseUnitCode = units.find((u) => u.id === baseUnitId)?.code;
 
@@ -101,6 +96,11 @@ export function ConversionTable({
                     const isSameAsBase = uf.value !== '' && uf.value === baseUnitId;
                     const rowErr = errors.conversions?.[index];
                     const rowUnitCode = units.find((u) => u.id === uf.value)?.code;
+                    const rowUnit = units.find((u) => u.id === uf.value);
+                    const usedUnitIds = conversions
+                      .filter((_, i) => i !== index)
+                      .map((c) => c?.unitId)
+                      .filter((id): id is string => Boolean(id));
                     const messages = [
                       rowErr?.unitId?.message,
                       rowErr?.conversionFactor?.message,
@@ -119,33 +119,37 @@ export function ConversionTable({
                           )}
                         >
                           <td className="px-3 py-2 align-top">
-                            <Select
-                              value={uf.value || undefined}
-                              onValueChange={(v) => uf.onChange(v)}
-                            >
-                              <SelectTrigger
-                                className={cn(
-                                  'h-8 min-h-0 rounded-[7px] px-2 text-[12px]',
-                                  (isSameAsBase || rowErr?.unitId) && 'border-[#a52b22]',
-                                )}
-                                aria-label="Satuan konversi"
-                                aria-invalid={isSameAsBase || Boolean(rowErr?.unitId)}
-                              >
-                                <SelectValue placeholder="-- Pilih --" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {availableUnits.map((u) => (
-                                  <SelectItem
-                                    key={u.id}
-                                    value={u.id}
-                                    className="py-1.5 text-[12px]"
-                                  >
-                                    {u.code}
-                                    {u.name ? ` (${u.name})` : ''}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                            <AsyncSearchableSelect<UnitOption>
+                              endpoint="/api/units"
+                              value={uf.value || '__none__'}
+                              onValueChange={(v) => uf.onChange(v === '__none__' ? '' : v)}
+                              onSelectRow={onUnitSelected}
+                              leadingOptions={[{ value: '__none__', label: '-- Pilih --' }]}
+                              selectedOption={
+                                rowUnit
+                                  ? {
+                                      value: rowUnit.id,
+                                      label: `${rowUnit.code}${rowUnit.name ? ` (${rowUnit.name})` : ''}`,
+                                    }
+                                  : null
+                              }
+                              excludeValues={[
+                                ...(baseUnitId ? [baseUnitId] : []),
+                                ...usedUnitIds,
+                              ]}
+                              mapOption={(u) => ({
+                                value: u.id,
+                                label: `${u.code}${u.name ? ` (${u.name})` : ''}`,
+                              })}
+                              placeholder="-- Pilih --"
+                              searchPlaceholder="Cari satuan…"
+                              emptyMessage="Satuan tidak ditemukan."
+                              className={cn(
+                                'h-8 min-h-0 rounded-[7px] px-2 text-[12px]',
+                                (isSameAsBase || rowErr?.unitId) && 'border-[#a52b22]',
+                              )}
+                              ariaLabel="Satuan konversi"
+                            />
                           </td>
                           <td className="px-3 py-2 align-top">
                             <Controller

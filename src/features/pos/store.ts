@@ -1,6 +1,7 @@
 'use client'
 import { create } from 'zustand'
 import { v4 as uuidv4 } from 'uuid'
+import { getSessionInfo } from '@/core/auth/client'
 
 export interface CartItem {
   productId: string
@@ -24,12 +25,19 @@ export interface HeldTransaction {
   timestamp: number
 }
 
-const HELD_STORAGE_KEY = 'pos.heldTransactions'
+const HELD_STORAGE_PREFIX = 'pos.heldTransactions'
+
+function heldStorageKey(): string {
+  const info = getSessionInfo()
+  return info?.tenantId && info.branchId && info.deviceId
+    ? `${HELD_STORAGE_PREFIX}:${info.tenantId}:${info.branchId}:${info.deviceId}`
+    : HELD_STORAGE_PREFIX
+}
 
 function loadHeldTransactions(): HeldTransaction[] {
   if (typeof window === 'undefined') return []
   try {
-    const raw = window.localStorage.getItem(HELD_STORAGE_KEY)
+    const raw = window.localStorage.getItem(heldStorageKey())
     const parsed = raw ? (JSON.parse(raw) as unknown) : []
     return Array.isArray(parsed) ? (parsed as HeldTransaction[]) : []
   } catch {
@@ -40,7 +48,7 @@ function loadHeldTransactions(): HeldTransaction[] {
 function saveHeldTransactions(list: HeldTransaction[]): void {
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.setItem(HELD_STORAGE_KEY, JSON.stringify(list))
+    window.localStorage.setItem(heldStorageKey(), JSON.stringify(list))
   } catch {
     // Storage full/private mode: held carts stay in memory for this session.
   }

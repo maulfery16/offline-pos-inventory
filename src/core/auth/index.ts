@@ -34,8 +34,17 @@ export async function signJWT(payload: JWTPayload, expiresIn: string): Promise<s
  * @param token - JWT string from Authorization header
  * @returns Verified JWTPayload
  */
-export async function verifyJWT(token: string): Promise<JWTPayload> {
+export interface VerifyJWTOptions {
+  /** Seconds of clock tolerance, e.g. to renew a recently expired session. */
+  clockTolerance?: number | string;
+}
+
+export async function verifyJWT(token: string, options?: VerifyJWTOptions): Promise<JWTPayload> {
   const secret = getSecret();
-  const { payload } = await jwtVerify(token, secret);
+  const { payload } = await jwtVerify(
+    token,
+    secret,
+    options?.clockTolerance !== undefined ? { clockTolerance: options.clockTolerance } : undefined,
+  );
   return payload as unknown as JWTPayload;
 }

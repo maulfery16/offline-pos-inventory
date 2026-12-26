@@ -16,7 +16,7 @@ export async function PATCH(
 ) {
   const { id } = await params;
   try {
-    const auth = await authenticateRole(request, ['admin', 'owner']);
+    const auth = await authenticateRole(request, ['owner']);
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const branchId = request.headers.get('x-branch-id');

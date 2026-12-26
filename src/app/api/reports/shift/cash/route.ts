@@ -35,37 +35,42 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Jumlah kas harus lebih dari 0' }, { status: 400 });
     }
 
-    let openingExists = false;
-    if (type === 'opening') {
-      const lastShift = await prisma.shiftReport.findFirst({
-        where: { tenantId, branchId, closedByDeviceId: deviceId },
-        orderBy: { closedAt: 'desc' },
-        select: { closedAt: true },
+    const entry = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        SELECT pg_advisory_xact_lock(hashtext(${`shift:${tenantId}:${branchId}:${deviceId}`}))
+      `;
+      if (type === 'opening') {
+        const lastShift = await tx.shiftReport.findFirst({
+          where: { tenantId, branchId, closedByDeviceId: deviceId },
+          orderBy: { closedAt: 'desc' },
+          select: { closedAt: true },
+        });
+        const since = lastShift?.closedAt ?? new Date(0);
+        const openingExists = (await tx.cashDrawerEntry.count({
+          where: { tenantId, branchId, deviceId, type: 'opening', createdAt: { gt: since } },
+        })) > 0;
+        if (openingExists) return null;
+      }
+
+      return tx.cashDrawerEntry.create({
+        data: {
+          tenantId,
+          branchId,
+          deviceId,
+          userId: auth.payload.userId ?? null,
+          userName: auth.payload.userName ?? null,
+          type,
+          amount,
+          note: typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 500) : null,
+        },
       });
-      const since = lastShift?.closedAt ?? new Date(0);
-      openingExists = (await prisma.cashDrawerEntry.count({
-        where: { tenantId, branchId, deviceId, type: 'opening', createdAt: { gt: since } },
-      })) > 0;
-    }
-    if (openingExists) {
+    });
+    if (!entry) {
       return NextResponse.json(
         { error: 'Kas awal sudah dicatat untuk shift ini. Tutup shift dulu untuk membuka shift baru.' },
         { status: 409 },
       );
     }
-
-    const entry = await prisma.cashDrawerEntry.create({
-      data: {
-        tenantId,
-        branchId,
-        deviceId,
-        userId: auth.payload.userId ?? null,
-        userName: auth.payload.userName ?? null,
-        type,
-        amount,
-        note: typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 500) : null,
-      },
-    });
 
     await writeAudit({
       tenantId,

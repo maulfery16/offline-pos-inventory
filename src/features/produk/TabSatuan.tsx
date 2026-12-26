@@ -17,13 +17,8 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/shared/components/ui/dialog';
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
+import type { SearchableSelectOption } from '@/shared/components/ui/select';
 import { ConversionTable } from './ConversionTable';
 import { QuickAddOption } from './QuickAddOption';
 import { cn } from '@/shared/utils';
@@ -44,6 +39,8 @@ interface TabSatuanProps {
   units: UnitOption[];
   /** Satuan baru dari dialog tambah cepat — masukkan ke state parent. */
   onUnitCreated: (_unit: UnitOption) => void;
+  /** Satuan yang dipilih dari dropdown async — simpan metadatanya. */
+  onUnitSelected: (_unit: UnitOption) => void;
 }
 
 export function TabSatuan({
@@ -54,12 +51,15 @@ export function TabSatuan({
   clearErrors,
   units,
   onUnitCreated,
+  onUnitSelected,
 }: TabSatuanProps) {
   const { fields, append, remove } = useFieldArray({ control, name: 'conversions' });
   const [showConfirm, setShowConfirm] = useState(false);
+  const [extraUnits, setExtraUnits] = useState<SearchableSelectOption[]>([]);
   const pendingUnitId = useRef<string>('');
   const baseUnitId = watch('baseUnitId');
   const baseCost = Number(watch('baseCost')) || 0;
+  const baseUnit = units.find((u) => u.id === baseUnitId);
 
   const handleBaseUnitChange = (newValue: string) => {
     if (fields.length > 0 && newValue !== baseUnitId) {
@@ -88,27 +88,47 @@ export function TabSatuan({
         </label>
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <Select value={baseUnitId || undefined} onValueChange={handleBaseUnitChange}>
-              <SelectTrigger
-                className={cn(errors.baseUnitId && 'border-[#a52b22]')}
-                aria-label="Satuan Dasar"
-              >
-                <SelectValue placeholder="-- Pilih Satuan Dasar --" />
-              </SelectTrigger>
-              <SelectContent>
-                {units.map((u) => (
-                  <SelectItem key={u.id} value={u.id}>
-                    {u.code}
-                    {u.name ? ` (${u.name})` : ''}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <AsyncSearchableSelect<UnitOption>
+              endpoint="/api/units"
+              value={baseUnitId || '__none__'}
+              onValueChange={(value) => handleBaseUnitChange(value === '__none__' ? '' : value)}
+              onSelectRow={onUnitSelected}
+              leadingOptions={[{ value: '__none__', label: '-- Pilih Satuan Dasar --' }]}
+              selectedOption={
+                baseUnit
+                  ? {
+                      value: baseUnit.id,
+                      label: `${baseUnit.code}${baseUnit.name ? ` (${baseUnit.name})` : ''}`,
+                    }
+                  : null
+              }
+              extraOptions={extraUnits}
+              mapOption={(u) => ({
+                value: u.id,
+                label: `${u.code}${u.name ? ` (${u.name})` : ''}`,
+              })}
+              placeholder="-- Pilih Satuan Dasar --"
+              searchPlaceholder="Cari satuan…"
+              emptyMessage="Satuan tidak ditemukan."
+              className={cn(errors.baseUnitId && 'border-[#a52b22]')}
+              ariaLabel="Satuan Dasar"
+            />
           </div>
           <QuickAddOption
             kind="unit"
             onCreated={(option) => {
               const unit = { id: option.id, code: option.code ?? '', name: option.name };
+              setExtraUnits((prev) =>
+                prev.some((u) => u.value === unit.id)
+                  ? prev
+                  : [
+                      ...prev,
+                      {
+                        value: unit.id,
+                        label: `${unit.code}${unit.name ? ` (${unit.name})` : ''}`,
+                      },
+                    ],
+              );
               onUnitCreated(unit);
               handleBaseUnitChange(unit.id);
             }}
@@ -183,6 +203,7 @@ export function TabSatuan({
         baseUnitId={baseUnitId}
         baseCost={baseCost}
         units={units}
+        onUnitSelected={onUnitSelected}
       />
 
       {/* Confirmation Dialog */}

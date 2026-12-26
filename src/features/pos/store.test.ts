@@ -77,4 +77,43 @@ describe('cart store — multi satuan', () => {
     expect(useCartStore.getState().heldTransactions).toHaveLength(0);
     vi.unstubAllGlobals();
   });
+
+  it('memisahkan transaksi ditahan per tenant, cabang, dan perangkat', () => {
+    const storage = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k),
+    };
+    vi.stubGlobal('localStorage', mockStorage);
+    vi.stubGlobal('window', { localStorage: mockStorage });
+    const setBranch = (branchId: string) => {
+      storage.set(
+        'sessionInfo',
+        JSON.stringify({
+          tenantId: 'tenant-1',
+          branchId,
+          deviceId: 'device-1',
+          expiresAt: Date.now() + 60_000,
+        }),
+      );
+    };
+
+    setBranch('branch-a');
+    useCartStore.getState().addItem(item());
+    useCartStore.getState().holdTransaction();
+    expect(storage.has('pos.heldTransactions:tenant-1:branch-a:device-1')).toBe(true);
+
+    setBranch('branch-b');
+    useCartStore.setState({ heldTransactions: [] });
+    useCartStore.getState().hydrateHeld();
+    expect(useCartStore.getState().heldTransactions).toHaveLength(0);
+
+    setBranch('branch-a');
+    useCartStore.getState().hydrateHeld();
+    expect(useCartStore.getState().heldTransactions).toHaveLength(1);
+
+    useCartStore.setState({ heldTransactions: [], items: [] });
+    vi.unstubAllGlobals();
+  });
 });

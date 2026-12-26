@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/shared/utils/zodResolver';
 import { z } from 'zod';
 import {
   ScanBarcode, Info, CircleAlert, TriangleAlert, CircleCheck,
@@ -12,9 +12,11 @@ import {
 } from 'lucide-react';
 import { cn } from '@/shared/utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SearchableSelect } from '@/shared/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
+import type { SearchableSelectOption } from '@/shared/components/ui/select';
 import { NumericFormat } from 'react-number-format';
-import { apiFetch, decodeSessionRole, getSessionInfo } from '@/core/auth/client';
+import { apiFetch, decodeSessionRole, getSessionInfo, getTenantInfo } from '@/core/auth/client';
 import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
 import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
@@ -23,6 +25,7 @@ import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving
 import { FieldError } from '@/shared/components/forms/FieldError';
 import { fieldBorder } from '@/shared/components/forms/fieldBorder';
 import { QuickAddOption } from '@/features/produk/QuickAddOption';
+import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
 
 /** Sentinel so the "no supplier selected" option can live in the Radix Select. */
 const NONE = '__none__';
@@ -39,10 +42,12 @@ const inboundFormSchema = inboundHeaderSchema.extend({
 });
 type InboundFormValues = z.infer<typeof inboundFormSchema>;
 
+const todayWib = () => new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 const blankReceipt = (): InboundFormValues => ({
   supplierId: '',
   invoice: '',
-  date: new Date().toISOString().split('T')[0],
+  date: todayWib(),
   warehouse: '',
   discount: 0,
   freight: 0,
@@ -116,7 +121,13 @@ export default function BarangMasukPage() {
 
   useEffect(() => {
     setIsOwner(decodeSessionRole() === 'owner');
-    if (currentBranchId) setValue('warehouse', currentBranchId);
+    if (currentBranchId) {
+      setValue('warehouse', currentBranchId);
+      setSelectedWarehouseOption({
+        value: currentBranchId,
+        label: getTenantInfo()?.branchName ?? 'Cabang ini',
+      });
+    }
   }, [currentBranchId, setValue]);
 
   const [linesMeta, setLinesMeta] = useState<LineMeta[]>([]);
@@ -125,37 +136,10 @@ export default function BarangMasukPage() {
   const [rowSeq, setRowSeq] = useState(1);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
 
-  const [warehouseOptions, setWarehouseOptions] = useState<{ value: string; label: string }[]>([]);
-  const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
-  const [suppliersLoading, setSuppliersLoading] = useState(true);
-
-  useEffect(() => {
-    apiFetch('/api/branches')
-      .then(r => r.ok ? r.json() : Promise.reject(r.status))
-      .then((json: { data: Array<{ id: string; name: string }> }) => {
-        setWarehouseOptions((json.data ?? []).map(b => ({ value: b.id, label: b.name })));
-      })
-      .catch(() => {
-        setWarehouseOptions([]);
-      });
-  }, []);
-
-  const loadSuppliers = useCallback(async () => {
-    setSuppliersLoading(true);
-    try {
-      const res = await apiFetch('/api/suppliers?pageSize=200&sort=name');
-      if (res.ok) {
-        const json = (await res.json()) as { data?: SupplierOption[] };
-        setSuppliers(json.data ?? []);
-      }
-    } catch {
-      // keep the current list when the refresh fails
-    } finally {
-      setSuppliersLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { void loadSuppliers(); }, [loadSuppliers]);
+  const [extraSuppliers, setExtraSuppliers] = useState<SearchableSelectOption[]>([]);
+  const [selectedSupplierName, setSelectedSupplierName] = useState('');
+  const [selectedWarehouseOption, setSelectedWarehouseOption] =
+    useState<SearchableSelectOption | null>(null);
 
   // ─── Derived totals ─────────────────────────────────────────────────────────
   const watchedLines = watch('lines') ?? [];
@@ -234,26 +218,25 @@ export default function BarangMasukPage() {
     };
   }, []);
 
-  const handleScan = useCallback(async (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    const sku = scanInput.trim();
-    if (!sku) return;
+  const processScan = useCallback(async (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code) return;
 
     // Helper: add line from a product record
-    const addLine = (product: LineMeta) => {
+    const addLine = (product: LineMeta, unitId?: string | null) => {
       const idx = linesMeta.findIndex(m => m.sku === product.sku);
       if (idx !== -1) {
         toast.info(`SKU ${product.sku} sudah ada di baris ${idx + 1}. Ubah qty langsung di baris.`);
         setScanInput('');
         return;
       }
-      const baseUnit = product.units[0];
+      const selectedUnit =
+        (unitId ? product.units.find(u => u.unitId === unitId) : undefined) ?? product.units[0];
       append({
-        unitId: baseUnit.unitId,
+        unitId: selectedUnit.unitId,
         qty: 1,
         bonusQty: 0,
-        cost: baseUnit.unitCost,
+        cost: selectedUnit.unitCost,
         discount: 0,
         batch: `B${new Date().getFullYear()}-${String(rowSeq).padStart(3, '0')}`,
         expiry: '',
@@ -263,18 +246,21 @@ export default function BarangMasukPage() {
       setScanInput('');
     };
 
-    let productId: string | null = null;
+    let lookup: { productId: string; unitId?: string | null } | null = null;
     try {
-      const res = await apiFetch(`/api/products?search=${encodeURIComponent(sku)}&limit=10`);
+      const res = await apiFetch(`/api/products/lookup?code=${encodeURIComponent(code)}`);
       if (res.ok) {
-        const json = await res.json() as { data: Array<{ id: string; sku: string }> };
-        productId = (json.data ?? []).find(p => p.sku === sku)?.id ?? null;
+        lookup = await res.json() as { productId: string; unitId?: string | null };
+      } else if (res.status !== 404) {
+        throw new Error(`lookup ${res.status}`);
       }
     } catch (error) {
-      console.error('Error while fetching products from API:', error);
+      console.error('Error while looking up product:', error);
+      toast.error('Gagal mencari produk. Periksa koneksi lalu coba lagi.');
+      return;
     }
 
-    if (!productId) {
+    if (!lookup) {
       toast.error(
         <span>
           Produk tidak ditemukan.{' '}
@@ -287,13 +273,15 @@ export default function BarangMasukPage() {
       return;
     }
 
-    const product = await fetchReceivingProduct(productId);
+    const product = await fetchReceivingProduct(lookup.productId);
     if (!product) {
       toast.error('Gagal memuat HPP dan satuan produk. Periksa koneksi lalu coba lagi.');
       return;
     }
-    addLine(product);
-  }, [scanInput, linesMeta, rowSeq, append, fetchReceivingProduct]);
+    addLine(product, lookup.unitId);
+  }, [linesMeta, rowSeq, append, fetchReceivingProduct]);
+
+  useKeyboardScanner((code) => { void processScan(code); }, { captureInputs: true, minLength: 4 });
 
   // ─── Remove ──────────────────────────────────────────────────────────────────
   const handleRemoveLine = useCallback((index: number) => {
@@ -395,6 +383,15 @@ export default function BarangMasukPage() {
       setShowSaveDialog(false);
       reset(blankReceipt());
       setValue('warehouse', currentBranchId);
+      setSelectedSupplierName('');
+      setSelectedWarehouseOption(
+        currentBranchId
+          ? {
+              value: currentBranchId,
+              label: getTenantInfo()?.branchName ?? 'Cabang ini',
+            }
+          : null,
+      );
       setLinesMeta([]);
       setScanInput('');
       requestIdRef.current = crypto.randomUUID();
@@ -518,12 +515,12 @@ export default function BarangMasukPage() {
             </div>
             <div className="hidden sm:block p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
               <span className="text-xs text-[#5a6675]">Supplier</span>
-              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{suppliers.find(s => s.id === watch('supplierId'))?.name || <span className="text-[#8a94a3] font-normal">—</span>}</p>
+              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{selectedSupplierName || <span className="text-[#8a94a3] font-normal">—</span>}</p>
               <span className="text-xs text-[#5a6675]">Dari form</span>
             </div>
             <div className="hidden sm:block p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
               <span className="text-xs text-[#5a6675]">Gudang tujuan</span>
-              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{warehouseOptions.find(o => o.value === watch('warehouse'))?.label || <span className="text-[#8a94a3] font-normal">—</span>}</p>
+              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{selectedWarehouseOption?.label || watch('warehouse') || <span className="text-[#8a94a3] font-normal">—</span>}</p>
               <span className="text-xs text-[#5a6675]">Dari form</span>
             </div>
           </section>
@@ -547,20 +544,23 @@ export default function BarangMasukPage() {
                     render={({ field }) => (
                       <div className="flex items-start gap-2">
                         <div className="min-w-0 flex-1">
-                          <SearchableSelect
+                          <AsyncSearchableSelect<SupplierOption>
                             id="supplier"
+                            endpoint="/api/suppliers"
+                            searchParam="q"
+                            pageSizeParam="pageSize"
+                            extraQuery="sort=name"
                             value={field.value || NONE}
-                            onValueChange={v => field.onChange(v === NONE ? '' : v)}
-                            options={[
-                              {
-                                value: NONE,
-                                label: suppliersLoading ? 'Memuat supplier…' : '-- Pilih Supplier --',
-                              },
-                              ...suppliers.map(s => ({ value: s.id, label: s.name })),
-                            ]}
+                            onValueChange={v => {
+                              field.onChange(v === NONE ? '' : v);
+                              if (v === NONE) setSelectedSupplierName('');
+                            }}
+                            onSelectRow={row => setSelectedSupplierName(row.name)}
+                            leadingOptions={[{ value: NONE, label: '-- Pilih Supplier --' }]}
+                            extraOptions={extraSuppliers}
+                            mapOption={s => ({ value: s.id, label: s.name })}
                             searchPlaceholder="Cari supplier…"
                             emptyMessage="Supplier tidak ditemukan."
-                            disabled={suppliersLoading}
                             ariaLabel="Supplier"
                             className={inputCls(!!errors.supplierId)}
                           />
@@ -568,17 +568,17 @@ export default function BarangMasukPage() {
                         <QuickAddOption
                           kind="supplier"
                           onCreated={option => {
-                            setSuppliers(prev =>
-                              prev.some(s => s.id === option.id)
+                            const created = {
+                              value: option.id,
+                              label: option.name ?? option.code ?? '',
+                            };
+                            setExtraSuppliers(prev =>
+                              prev.some(s => s.value === created.value)
                                 ? prev
-                                : [...prev, {
-                                    id: option.id,
-                                    code: option.code ?? '',
-                                    name: option.name ?? '',
-                                  }],
+                                : [...prev, created],
                             );
+                            setSelectedSupplierName(created.label);
                             field.onChange(option.id);
-                            void loadSuppliers();
                           }}
                         />
                       </div>
@@ -608,16 +608,26 @@ export default function BarangMasukPage() {
                     name="warehouse"
                     control={control}
                     render={({ field }) => (
-                      <Select value={field.value} onValueChange={field.onChange} disabled={!isOwner}>
-                        <SelectTrigger id="warehouse" className={inputCls(!!errors.warehouse)}>
-                          <SelectValue placeholder="Pilih gudang…" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {warehouseOptions.map(o => (
-                            <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <AsyncSearchableSelect<{ id: string; name: string; code: string }>
+                        id="warehouse"
+                        endpoint="/api/branches"
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        onSelectRow={row =>
+                          setSelectedWarehouseOption({
+                            value: row.id,
+                            label: `${row.name} · ${row.code}`,
+                          })
+                        }
+                        selectedOption={selectedWarehouseOption}
+                        mapOption={b => ({ value: b.id, label: `${b.name} · ${b.code}` })}
+                        placeholder="Pilih gudang…"
+                        searchPlaceholder="Cari cabang…"
+                        emptyMessage="Cabang tidak ditemukan."
+                        disabled={!isOwner}
+                        className={inputCls(!!errors.warehouse)}
+                        ariaLabel="Gudang tujuan"
+                      />
                     )}
                   />
                 </div>
@@ -702,9 +712,15 @@ export default function BarangMasukPage() {
                   <input
                     id="scan-input"
                     type="search"
+                    data-scan-input="true"
                     value={scanInput}
                     onChange={e => setScanInput(e.target.value)}
-                    onKeyDown={handleScan}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void processScan(scanInput);
+                      }
+                    }}
                     placeholder="Ketik atau pindai barcode, lalu Enter…"
                     className="w-full min-h-[44px] pl-9 pr-3 text-[15px] border border-[#cbd2dc] rounded-[10px] bg-white focus:outline-none focus:border-[#0f6d5f] focus:ring-2 focus:ring-[#0f6d5f]/10"
                   />
@@ -993,7 +1009,7 @@ export default function BarangMasukPage() {
           <div className="p-5 grid gap-3">
             <DialogTitle className="m-0 text-lg font-bold">Konfirmasi penerimaan barang</DialogTitle>
             <DialogDescription className="m-0 text-[13px] text-[#5a6675]">
-              Data akan disimpan dan dikirim ke cloud saat koneksi tersedia.
+              Data akan disimpan ke server sebagai penerimaan barang.
             </DialogDescription>
             <ul className="grid gap-2 list-none m-0 p-0 text-[13px]">
               {[

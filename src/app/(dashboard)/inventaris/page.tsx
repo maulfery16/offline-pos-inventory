@@ -1,22 +1,41 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ClipboardCheck, Search } from 'lucide-react';
+import { apiFetch } from '@/core/auth/client';
 import { cn, formatIDR } from '@/shared/utils';
-import { useCategories } from '@/features/categories/hooks/useCategories';
-import { useInventoryStock } from '@/features/inventory/hooks/useInventoryStock';
-import { ITEM_TYPE } from '@/shared/constants/itemType';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 interface InventoryItem {
   id: string;
   sku: string;
   name: string;
-  category: string;
+  categoryName: string | null;
   rack: string | null;
   available: number;
-  reorder: number;
-  expiring: number;
+  reorderPoint: number;
+  expiringDays: number;
+}
+
+interface StockListResponse {
+  data: InventoryItem[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+  summary: {
+    totalValue: number;
+    activeBatchCount: number;
+    totalProducts: number;
+    lowCount: number;
+    expiryCount: number;
+  };
+  lowStockItems: Array<{
+    id: string;
+    name: string;
+    sku: string;
+    available: number;
+    reorderPoint: number;
+  }>;
 }
 
 type Filter = 'all' | 'low' | 'expiry';
@@ -24,79 +43,76 @@ type Filter = 'all' | 'low' | 'expiry';
 export default function InventarisPage() {
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const [data, setData] = useState<StockListResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
 
-  // The list stays unfiltered at the data layer: an opname session must never
-  // be narrowed by whatever the admin typed in the search box.
-  const { stock, isLoading, error, refetch } = useInventoryStock();
-  const products = stock?.products ?? [];
-  const batches = stock?.batches ?? [];
-  const { categories } = useCategories();
-  const categoryNameById = new Map(categories.map((category) => [category.id, category.name]));
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [search]);
 
-  const now = Date.now();
+  useEffect(() => {
+    setPage(1);
+  }, [filter]);
 
-  const items: InventoryItem[] = products
-    .filter((product) => product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV)
-    .map((product) => {
-      const productBatches = batches.filter(
-        (batch) => batch.productId === product.id && !batch.isBlocked,
-      );
-      const available = productBatches.reduce((sum, batch) => sum + batch.currentQty, 0);
-      const nearestExpiry = productBatches
-        .filter((batch) => batch.expiryDate && batch.currentQty > 0)
-        .map((batch) => Date.parse(batch.expiryDate as string))
-        .filter((value) => Number.isFinite(value))
-        .sort((a, b) => a - b)[0];
-      const expiring = nearestExpiry
-        ? Math.ceil((nearestExpiry - now) / (1000 * 60 * 60 * 24))
-        : 999;
-
-      return {
-        id: product.id,
-        sku: product.sku,
-        name: product.name,
-        category: product.categoryId ? (categoryNameById.get(product.categoryId) ?? 'Tanpa kategori') : 'Tanpa kategori',
-        rack: product.rack ?? null,
-        available: Math.max(0, available),
-        reorder: product.reorderPoint || 0,
-        expiring,
-      };
+  useEffect(() => {
+    const controller = new AbortController();
+    setIsLoading(true);
+    setError(null);
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(pageSize),
+      filter,
     });
+    if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+    apiFetch(`/api/inventory/stock-list?${params.toString()}`, { signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error('Gagal memuat data stok');
+        return res.json() as Promise<StockListResponse>;
+      })
+      .then((json) => setData(json))
+      .catch((err) => {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Gagal memuat data stok');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+    return () => controller.abort();
+  }, [page, pageSize, filter, debouncedSearch, tick]);
 
-  const isLow = (item: InventoryItem) => item.available <= item.reorder;
-  const isExpiring = (item: InventoryItem) => item.expiring <= 30;
-
-  const matchesFilter = (item: InventoryItem) => {
-    const term = search.trim().toLowerCase();
-    if (term && !item.name.toLowerCase().includes(term) && !item.sku.toLowerCase().includes(term)) {
-      return false;
-    }
-    if (filter === 'low') return isLow(item);
-    if (filter === 'expiry') return isExpiring(item);
-    return true;
+  const items = data?.data ?? [];
+  const pagination = data?.pagination ?? { page: 1, limit: pageSize, total: 0, totalPages: 1 };
+  const summary = data?.summary ?? {
+    totalValue: 0,
+    activeBatchCount: 0,
+    totalProducts: 0,
+    lowCount: 0,
+    expiryCount: 0,
   };
+  const lowItems = data?.lowStockItems ?? [];
+
+  const isLow = (item: InventoryItem) => item.available <= item.reorderPoint;
 
   const getStatus = (item: InventoryItem) => {
-    if (item.expiring < 0) return { chip: 'bg-[#fbe8e5] text-[#a52b22]', text: 'Batch kedaluwarsa' };
+    if (item.expiringDays < 0) return { chip: 'bg-[#fbe8e5] text-[#a52b22]', text: 'Batch kedaluwarsa' };
     if (isLow(item)) return { chip: 'bg-[#fdf0da] text-[#8a5300]', text: 'Menipis · di bawah reorder' };
-    if (item.expiring <= 30) return { chip: 'bg-[#fdf0da] text-[#8a5300]', text: 'Akan kedaluwarsa' };
+    if (item.expiringDays <= 30) return { chip: 'bg-[#fdf0da] text-[#8a5300]', text: 'Akan kedaluwarsa' };
     return { chip: 'bg-[#e3f4e9] text-[#136b3f]', text: 'Aman' };
   };
 
-  const filteredItems = items.filter(matchesFilter);
-  const lowItems = items.filter(isLow);
-
-  // Total inventory value = sum of (batch qty × cost); shortages reduce value.
-  const totalInventoryValue = batches
-    .filter((batch) => !batch.isBlocked)
-    .reduce((sum, batch) => sum + batch.currentQty * (batch.unitCost ?? 0), 0);
-
-  const activeBatchCount = batches.filter((batch) => batch.currentQty > 0).length;
-
   const counts = {
-    all: items.length,
-    low: items.filter(isLow).length,
-    expiry: items.filter(isExpiring).length,
+    all: summary.totalProducts,
+    low: summary.lowCount,
+    expiry: summary.expiryCount,
   };
 
   const tabKeys: Filter[] = ['all', 'low', 'expiry'];
@@ -110,38 +126,40 @@ export default function InventarisPage() {
     }
   };
 
+  const reload = () => setTick((value) => value + 1);
+
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       {error && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
           <span>{error}</span>
-          <button type="button" onClick={() => void refetch()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
+          <button type="button" onClick={reload} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
         </div>
       )}
       {/* KPIs */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
           <span className="text-xs text-[#5a6675]">Nilai persediaan (HPP)</span>
-          <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{formatIDR(totalInventoryValue)}</p>
-          <span className="text-xs text-[#5a6675]">{items.length} SKU aktif</span>
+          <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{formatIDR(summary.totalValue)}</p>
+          <span className="text-xs text-[#5a6675]">{summary.totalProducts} SKU aktif</span>
         </div>
         <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
           <span className="text-xs text-[#5a6675]">SKU di bawah reorder point</span>
-          <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{counts.low}</p>
-          <span className={cn('text-xs', counts.low > 0 ? 'text-[#8a5300]' : 'text-[#5a6675]')}>
-            {counts.low > 0 ? 'Perlu pesan ulang segera' : 'Semua SKU aman'}
+          <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{summary.lowCount}</p>
+          <span className={cn('text-xs', summary.lowCount > 0 ? 'text-[#8a5300]' : 'text-[#5a6675]')}>
+            {summary.lowCount > 0 ? 'Perlu pesan ulang segera' : 'Semua SKU aman'}
           </span>
         </div>
         <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
           <span className="text-xs text-[#5a6675]">Kedaluwarsa ≤30 hari</span>
-          <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{counts.expiry} SKU</p>
-          <span className={cn('text-xs', counts.expiry > 0 ? 'text-[#a52b22]' : 'text-[#5a6675]')}>
-            {counts.expiry > 0 ? 'Cek halaman Kedaluwarsa' : 'Tidak ada batch berisiko'}
+          <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{summary.expiryCount} SKU</p>
+          <span className={cn('text-xs', summary.expiryCount > 0 ? 'text-[#a52b22]' : 'text-[#5a6675]')}>
+            {summary.expiryCount > 0 ? 'Cek halaman Kedaluwarsa' : 'Tidak ada batch berisiko'}
           </span>
         </div>
         <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
           <span className="text-xs text-[#5a6675]">Batch stok aktif</span>
-          <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{activeBatchCount}</p>
+          <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{summary.activeBatchCount}</p>
           <span className="text-xs text-[#5a6675]">Batch dengan qty di atas nol</span>
         </div>
       </section>
@@ -226,30 +244,30 @@ export default function InventarisPage() {
                 </tr>
               </thead>
               <tbody>
-                {isLoading ? (
+                {isLoading && !data ? (
                   <tr>
-                    <td colSpan={5} className="p-8 text-center text-sm text-[#5a6675]">Memuat data stok…</td>
+                    <td colSpan={5} className="p-8 text-left text-sm text-[#5a6675] sm:text-center">Memuat data stok…</td>
                   </tr>
-                ) : filteredItems.length === 0 ? (
+                ) : items.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-8 text-center text-sm text-[#5a6675]">
-                      {items.length === 0 ? 'Belum ada produk berstok.' : 'Tidak ada SKU yang cocok.'}
+                    <td colSpan={5} className="p-8 text-left text-sm text-[#5a6675] sm:text-center">
+                      {search.trim() || filter !== 'all' ? 'Tidak ada SKU yang cocok.' : 'Belum ada produk berstok.'}
                     </td>
                   </tr>
-                ) : filteredItems.map((item) => {
+                ) : items.map((item) => {
                   const status = getStatus(item);
 
                   return (
-                    <tr key={item.sku} className="border-b border-[#e2e6ec] min-h-[52px]">
+                    <tr key={item.id} className="border-b border-[#e2e6ec] min-h-[52px]">
                       <td className="p-4 lg:px-5">
                         <p className="m-0 text-[13px] font-semibold">{item.name}</p>
                         <p className="m-0 mt-0.5 text-xs text-[#5a6675]">
-                          {item.sku} · {item.category}
+                          {item.sku} · {item.categoryName ?? 'Tanpa kategori'}
                           {item.rack ? ` · Rak ${item.rack}` : ''}
                         </p>
                       </td>
                       <td className="p-4 lg:px-5 text-right text-[13px] tabular-nums">{item.available}</td>
-                      <td className="p-4 lg:px-5 text-right text-[13px] tabular-nums text-[#5a6675]">{item.reorder}</td>
+                      <td className="p-4 lg:px-5 text-right text-[13px] tabular-nums text-[#5a6675]">{item.reorderPoint}</td>
                       <td className="p-4 lg:px-5">
                         <span className={cn('px-2 py-1 rounded-full text-xs font-medium', status.chip)}>
                           {status.text}
@@ -270,6 +288,17 @@ export default function InventarisPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={pagination.page}
+            pageSize={pageSize}
+            total={pagination.total}
+            totalPages={pagination.totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         </section>
 
         {/* Sidebar */}
@@ -278,7 +307,7 @@ export default function InventarisPage() {
           <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
             <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
               <h2 className="m-0 text-[15px] font-semibold">Peringatan stok menipis</h2>
-              <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#fdf0da] text-[#8a5300]">{lowItems.length} SKU</span>
+              <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#fdf0da] text-[#8a5300]">{summary.lowCount} SKU</span>
             </div>
             <div className="p-4 lg:p-5">
               {lowItems.length === 0 ? (
@@ -286,12 +315,12 @@ export default function InventarisPage() {
               ) : (
                 <ul className="grid gap-2 list-none m-0 p-0">
                   {lowItems.map((item) => {
-                    const suggested = Math.max(item.reorder * 2 - item.available, item.reorder);
+                    const suggested = Math.max(item.reorderPoint * 2 - item.available, item.reorderPoint);
                     return (
-                      <li key={item.sku} className="flex items-center justify-between gap-2 p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
+                      <li key={item.id} className="flex items-center justify-between gap-2 p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
                         <div>
                           <strong className="text-[13px]">{item.name}</strong>
-                          <p className="m-0 text-xs text-[#5a6675]">Sisa {item.available} dari reorder {item.reorder}</p>
+                          <p className="m-0 text-xs text-[#5a6675]">Sisa {item.available} dari reorder {item.reorderPoint}</p>
                         </div>
                         <span className="text-[13px] font-semibold text-[#0b564a] tabular-nums">Pesan {suggested} pcs</span>
                       </li>

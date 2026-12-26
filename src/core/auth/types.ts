@@ -22,4 +22,6 @@ export interface JWTPayload {
   userName?: string;
   /** Short-lived approval action, e.g. manual_discount */
   action?: string;
+  /** Epoch ms when the session started; refresh cannot extend past the 24h absolute cap. */
+  sessionStartedAt?: number;
 }

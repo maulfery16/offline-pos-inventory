@@ -4,9 +4,11 @@ import { useState, useEffect } from 'react';
 import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/components/ui/dialog';
-import { apiFetch, getSessionInfo, getTenantInfo } from '@/core/auth/client';
+import { apiFetch, getSessionInfo } from '@/core/auth/client';
+import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { formatIDR } from '@/shared/utils';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 type Period = 'today' | 'week' | 'month';
 
@@ -99,49 +101,50 @@ function periodLabel(period: Period) {
 }
 
 export default function LaporanPage() {
+  useRequireAuth(['owner']);
   const sessionInfo = getSessionInfo();
   const [period, setPeriod] = useState<Period>('week');
   const [branchScope, setBranchScope] = useState<'current' | 'all'>('current');
   const [resolveNote, setResolveNote] = useState('');
   const [resolvingId, setResolvingId] = useState<string | null>(null);
-  const [shiftCash, setShiftCash] = useState<number | ''>('');
-  const [shiftNote, setShiftNote] = useState('');
-  const [showShiftDialog, setShowShiftDialog] = useState(false);
-  const [shiftResult, setShiftResult] = useState<'ok' | 'review' | null>(null);
-  const [isClosingShift, setIsClosingShift] = useState(false);
 
   const [reportData, setReportData] = useState<ReportData | null>(null);
   const [isLoadingReport, setIsLoadingReport] = useState(false);
   const [isErrorReport, setIsErrorReport] = useState(false);
   const [shiftHistory, setShiftHistory] = useState<ShiftReport[]>([]);
-  const [openShift, setOpenShift] = useState<{
-    expectedCash: number;
-    totalRevenue: number;
-    transactionCount: number;
-    paymentBreakdown: { tunai: number; qris: number; kartu: number; other: number };
-  } | null>(null);
   const [isLoadingShifts, setIsLoadingShifts] = useState(false);
   const [expandedShiftId, setExpandedShiftId] = useState<string | null>(null);
+  const [shiftPage, setShiftPage] = useState(1);
+  const [shiftPageSize, setShiftPageSize] = useState<PageSize>(10);
+  const [shiftPagination, setShiftPagination] = useState({ total: 0, totalPages: 1 });
+  const [productPage, setProductPage] = useState(1);
+  const [productPageSize, setProductPageSize] = useState<PageSize>(10);
 
   const fetchShiftHistory = () => {
+    if (sessionInfo?.role !== 'owner') return;
     setIsLoadingShifts(true);
-    apiFetch('/api/reports/shift?limit=20')
+    const qs = new URLSearchParams({
+      page: String(shiftPage),
+      limit: String(shiftPageSize),
+    });
+    if (sessionInfo?.role === 'owner' && branchScope === 'all') qs.set('branchId', 'all');
+    apiFetch(`/api/reports/shift?${qs.toString()}`)
       .then((r) => r.ok ? r.json() : null)
-      .then((data) => { if (data?.data) setShiftHistory(data.data); })
+      .then((data) => {
+        if (data?.data) {
+          setShiftHistory(data.data);
+          setShiftPagination({
+            total: data.pagination?.total ?? data.data.length,
+            totalPages: data.pagination?.totalPages ?? 1,
+          });
+        }
+      })
       .catch(() => {})
       .finally(() => setIsLoadingShifts(false));
   };
 
-  const fetchOpenShift = () => {
-    apiFetch('/api/reports/shift/open')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data) setOpenShift(data);
-      })
-      .catch(() => {});
-  };
-
   const fetchReport = () => {
+    if (sessionInfo?.role !== 'owner') return;
     const { from, to } = getPeriodRange(period);
     setIsLoadingReport(true);
     setIsErrorReport(false);
@@ -163,9 +166,8 @@ export default function LaporanPage() {
 
   useEffect(() => {
     fetchShiftHistory();
-    fetchOpenShift();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [branchScope, shiftPage, shiftPageSize]);
 
   // Derived values from API response
   const totalRevenue = reportData?.totalRevenue ?? 0;
@@ -174,40 +176,12 @@ export default function LaporanPage() {
   const marginPct = reportData ? parseFloat(reportData.grossMarginPct) : 0;
   const trxCount = reportData?.transactionCount ?? 0;
   const products = reportData?.items ?? [];
+  const productTotalPages = Math.max(1, Math.ceil(products.length / productPageSize));
+  const pagedProducts = products.slice(
+    (productPage - 1) * productPageSize,
+    productPage * productPageSize,
+  );
   const basket = trxCount > 0 ? totalRevenue / trxCount : 0;
-
-  // Shift reconciliation — same open-shift source as the server close handler
-  const expectedCash = openShift?.expectedCash ?? 0;
-  const qrisAmount   = openShift?.paymentBreakdown.qris ?? 0;
-  const cardAmount   = openShift?.paymentBreakdown.kartu ?? 0;
-  const shiftTrxCount = openShift?.transactionCount ?? 0;
-  const cashValue    = typeof shiftCash === 'number' ? shiftCash : 0;
-  const variance     = cashValue - expectedCash;
-
-  const handleShiftClose = async () => {
-    const cashAmount = typeof shiftCash === 'number' ? shiftCash : 0;
-    setIsClosingShift(true);
-    try {
-      const res = await apiFetch('/api/reports/shift/close', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cashAmount, note: shiftNote }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error((err as { error?: string }).error || 'Gagal menutup kasir');
-      }
-      const result = (await res.json()) as { status: 'ok' | 'review' };
-      setShiftResult(result.status);
-      setShowShiftDialog(true);
-      fetchShiftHistory();
-      fetchOpenShift();
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Terjadi kesalahan saat menutup kasir.');
-    } finally {
-      setIsClosingShift(false);
-    }
-  };
 
   const exportCsv = () => {
     if (!reportData) return;
@@ -253,6 +227,8 @@ export default function LaporanPage() {
     }
   };
 
+  if (sessionInfo?.role !== 'owner') return null;
+
   return (
     <div className="grid gap-6">
       {/* Period actions: owner branch scope, CSV export, print */}
@@ -262,7 +238,7 @@ export default function LaporanPage() {
             <div className="flex gap-1 p-1 bg-[#f7f8fa] rounded-[10px]">
               <button
                 type="button"
-                onClick={() => setBranchScope('current')}
+                onClick={() => { setBranchScope('current'); setShiftPage(1); setProductPage(1); }}
                 aria-pressed={branchScope === 'current'}
                 className={cn('min-h-[34px] px-3 text-xs font-medium rounded-[6px] cursor-pointer', branchScope === 'current' ? 'bg-white text-[#182230] font-semibold shadow-sm' : 'text-[#5a6675]')}
               >
@@ -270,7 +246,7 @@ export default function LaporanPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setBranchScope('all')}
+                onClick={() => { setBranchScope('all'); setShiftPage(1); setProductPage(1); }}
                 aria-pressed={branchScope === 'all'}
                 className={cn('min-h-[34px] px-3 text-xs font-medium rounded-[6px] cursor-pointer', branchScope === 'all' ? 'bg-white text-[#182230] font-semibold shadow-sm' : 'text-[#5a6675]')}
               >
@@ -373,7 +349,7 @@ export default function LaporanPage() {
                 <button
                   key={p.key}
                   type="button"
-                  onClick={() => setPeriod(p.key)}
+                  onClick={() => { setPeriod(p.key); setProductPage(1); }}
                   aria-pressed={period === p.key}
                   className={cn(
                     'min-h-[38px] px-3 text-[13px] font-medium rounded-[6px] cursor-pointer transition-colors',
@@ -497,9 +473,8 @@ export default function LaporanPage() {
         </section>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_minmax(300px,360px)] gap-6 items-start">
-        {/* Product Table */}
-        <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
+      {/* Product Table */}
+      <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
           <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
             <h2 className="m-0 text-[15px] font-semibold">Kontribusi laba per produk</h2>
             <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">{products.length} produk</span>
@@ -537,7 +512,7 @@ export default function LaporanPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {products.map((p) => {
+                  {pagedProducts.map((p) => {
                     const pMargin = p.revenue > 0 ? (p.grossProfit / p.revenue) * 100 : 0;
                     return (
                       <tr key={p.productId} className="border-b border-[#e2e6ec]">
@@ -557,90 +532,20 @@ export default function LaporanPage() {
               </table>
             </div>
           )}
+          {!isLoadingReport && products.length > 0 && (
+            <TablePagination
+              page={productPage}
+              pageSize={productPageSize}
+              total={products.length}
+              totalPages={productTotalPages}
+              onPageChange={setProductPage}
+              onPageSizeChange={(size) => {
+                setProductPageSize(size);
+                setProductPage(1);
+              }}
+            />
+          )}
         </section>
-
-        {/* Shift Reconciliation */}
-        <aside className="bg-white border border-[#e2e6ec] rounded-[14px]">
-          <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
-            <h2 className="m-0 text-[15px] font-semibold">Rekonsiliasi tutup kasir</h2>
-            <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">Shift terbuka</span>
-          </div>
-          <div className="p-4 lg:p-5">
-            <p className="text-[13px] text-[#5a6675]">{sessionInfo?.userName ?? 'Kasir'} · {getTenantInfo()?.branchName ?? 'Cabang'} · {shiftTrxCount} transaksi shift terbuka</p>
-            <ul className="mt-3 grid gap-2 list-none m-0 p-0 text-[13px]">
-              <li className="flex items-baseline justify-between text-[#5a6675]">
-                <span>Kas seharusnya (tunai)</span>
-                <strong className="text-[#182230] tabular-nums">{formatIDR(expectedCash)}</strong>
-              </li>
-              {qrisAmount > 0 && (
-                <li className="flex items-baseline justify-between text-[#5a6675]">
-                  <span>Pembayaran QRIS</span>
-                  <strong className="text-[#182230] tabular-nums">{formatIDR(qrisAmount)}</strong>
-                </li>
-              )}
-              {cardAmount > 0 && (
-                <li className="flex items-baseline justify-between text-[#5a6675]">
-                  <span>Kartu debit/kredit</span>
-                  <strong className="text-[#182230] tabular-nums">{formatIDR(cardAmount)}</strong>
-                </li>
-              )}
-            </ul>
-            <div className="mt-3 grid gap-1.5">
-              <label htmlFor="shift-cash" className="text-xs font-medium text-[#5a6675]">Kas fisik hasil hitung</label>
-              <input
-                id="shift-cash"
-                type="number"
-                min={0}
-                step={1000}
-                value={shiftCash}
-                onChange={(e) => setShiftCash(e.target.value ? Number(e.target.value) : '')}
-                placeholder="0"
-                className="min-h-[44px] px-3 text-[15px] tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
-              />
-            </div>
-            <div className="mt-3 grid gap-1.5">
-              <label htmlFor="shift-note" className="text-xs font-medium text-[#5a6675]">Catatan selisih (opsional)</label>
-              <textarea
-                id="shift-note"
-                value={shiftNote}
-                onChange={(e) => setShiftNote(e.target.value)}
-                placeholder="Misal: selisih Rp5.000 karena pembulatan kembalian."
-                className="min-h-[76px] px-3 py-2 text-[15px] border border-[#cbd2dc] rounded-[10px] resize-y focus:outline-none focus:border-[#0f6d5f]"
-              />
-            </div>
-            <div className="mt-3 pt-3 border-t border-[#e2e6ec] flex items-baseline justify-between text-[15px] font-bold text-[#182230]">
-              <span>Selisih</span>
-              <strong className={cn(
-                'text-lg tabular-nums',
-                variance === 0 ? 'text-[#136b3f]' : variance > 0 ? 'text-[#12507f]' : 'text-[#a52b22]'
-              )}>
-                {formatIDR(variance)}
-              </strong>
-            </div>
-            <p className={cn(
-              'mt-2 text-xs font-medium',
-              shiftCash === '' ? 'text-[#5a6675]' :
-              variance === 0 ? 'text-[#136b3f]' :
-              Math.abs(variance) <= 10000 ? 'text-[#8a5300]' : 'text-[#a52b22]'
-            )}>
-              {shiftCash === '' ? 'Masukkan jumlah kas fisik untuk menghitung selisih.' :
-               variance === 0 ? 'Kas fisik sama dengan catatan sistem. Aman untuk ditutup.' :
-               Math.abs(variance) <= 10000 ? 'Selisih dalam batas toleransi Rp10.000. Tetap beri catatan bila perlu.' :
-               'Selisih melebihi toleransi Rp10.000. Tandai perlu ditinjau agar tercatat di laporan.'}
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleShiftClose}
-                disabled={isClosingShift || shiftCash === ''}
-                className="min-h-[42px] px-4 text-[13px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                {isClosingShift ? 'Menutup…' : 'Tutup shift'}
-              </button>
-            </div>
-          </div>
-        </aside>
-      </div>
 
       {/* Shift History Section */}
       <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
@@ -649,7 +554,7 @@ export default function LaporanPage() {
             <Clock className="w-4 h-4 text-[#5a6675]" />
             <h2 className="m-0 text-[15px] font-semibold">Riwayat tutup kasir</h2>
           </div>
-          <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#f7f8fa] text-[#5a6675]">{shiftHistory.length} shift</span>
+          <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#f7f8fa] text-[#5a6675]">{shiftPagination.total} shift</span>
         </div>
 
         {isLoadingShifts && (
@@ -664,7 +569,7 @@ export default function LaporanPage() {
           <div className="flex flex-col items-center gap-2 p-8 text-[13px] text-[#5a6675]">
             <Clock className="w-5 h-5 opacity-40" />
             <p className="m-0">Belum ada shift yang ditutup.</p>
-            <p className="m-0 text-xs">Gunakan form rekonsiliasi di atas (pilih “Hari ini”) untuk menutup shift.</p>
+            <p className="m-0 text-xs">Tutup shift dilakukan dari halaman Kasir.</p>
           </div>
         )}
 
@@ -787,52 +692,21 @@ export default function LaporanPage() {
             })}
           </ul>
         )}
+        {!isLoadingShifts && shiftPagination.total > 0 && (
+          <TablePagination
+            page={shiftPage}
+            pageSize={shiftPageSize}
+            total={shiftPagination.total}
+            totalPages={shiftPagination.totalPages}
+            onPageChange={setShiftPage}
+            onPageSizeChange={(size) => {
+              setShiftPageSize(size);
+              setShiftPage(1);
+            }}
+          />
+        )}
       </section>
 
-      {/* Shift Result Dialog */}
-      <Dialog open={showShiftDialog && !!shiftResult} onOpenChange={(open) => { if (!open) { setShowShiftDialog(false); setShiftResult(null); } }}>
-        <DialogContent className="w-[min(460px,92vw)] max-w-none gap-0 p-0 bg-white border-[#e2e6ec] rounded-[14px] shadow-none">
-          {shiftResult && (
-            <>
-              <div className="p-5 grid gap-3">
-                <DialogTitle className="m-0 text-lg font-bold">
-                  {shiftResult === 'ok' ? 'Shift berhasil ditutup' : 'Selisih perlu ditinjau'}
-                </DialogTitle>
-                <ul className="grid gap-2 list-none m-0 p-0 text-[13px]">
-                  <li className="flex items-center justify-between p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
-                    <strong>Kas seharusnya</strong>
-                    <span className="tabular-nums">{formatIDR(expectedCash)}</span>
-                  </li>
-                  <li className="flex items-center justify-between p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
-                    <strong>Kas fisik</strong>
-                    <span className="tabular-nums">{formatIDR(cashValue)}</span>
-                  </li>
-                  <li className="flex items-center justify-between p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
-                    <strong>Selisih</strong>
-                    <span className={cn('tabular-nums font-semibold', variance < 0 ? 'text-[#a52b22]' : variance > 0 ? 'text-[#136b3f]' : '')}>
-                      {formatIDR(variance)}
-                    </span>
-                  </li>
-                </ul>
-                <DialogDescription className="text-xs text-[#5a6675] m-0">
-                  {shiftResult === 'ok'
-                    ? 'Shift ditandai selesai dan siap untuk rekap harian.'
-                    : 'Shift ditandai perlu ditinjau. Manajer akan memverifikasi selisih.'}
-                </DialogDescription>
-              </div>
-              <div className="flex justify-end gap-2 p-4 lg:p-5 border-t border-[#e2e6ec] bg-[#f7f8fa]">
-                <button
-                  type="button"
-                  onClick={() => { setShowShiftDialog(false); setShiftResult(null); }}
-                  className="min-h-[42px] px-4 text-[13px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer"
-                >
-                  Tutup
-                </button>
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

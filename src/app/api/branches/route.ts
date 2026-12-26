@@ -4,25 +4,54 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
-import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
+import { authenticateRequest, requireRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
-// GET /api/branches — list all active branches for the authenticated tenant
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
+// GET /api/branches?page=&limit= — list active branches for the authenticated tenant
 export async function GET(request: NextRequest) {
   try {
-    const denied = await requireActiveDevice(request);
-    if (denied) return denied;
+    const auth = await authenticateRequest(request);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
+    const ownBranchOnly =
+      auth.payload.role !== 'owner' &&
+      auth.payload.role !== 'device' &&
+      Boolean(branchId);
+    const { page, limit, skip } = parsePagination(request.nextUrl.searchParams, 10, 200);
+    const search = request.nextUrl.searchParams.get('search')?.trim() ?? '';
+    const where = {
+      tenantId,
+      deletedAt: null,
+      ...(ownBranchOnly ? { id: branchId! } : {}),
+      ...(search
+        ? {
+            OR: [
+              { code: { contains: search, mode: 'insensitive' as const } },
+              { name: { contains: search, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
 
-    const branches = await prisma.branch.findMany({
-      where: { tenantId, deletedAt: null },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, name: true, code: true, address: true, createdAt: true },
+    const [total, branches] = await Promise.all([
+      prisma.branch.count({ where }),
+      prisma.branch.findMany({
+        where,
+        orderBy: { createdAt: 'asc' },
+        skip,
+        take: limit,
+        select: { id: true, name: true, code: true, address: true, createdAt: true },
+      }),
+    ]);
+
+    return NextResponse.json({
+      data: branches,
+      pagination: buildPagination(page, limit, total),
     });
-
-    return NextResponse.json({ data: branches });
   } catch (error) {
     logError('[GET /api/branches]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
@@ -32,7 +61,7 @@ export async function GET(request: NextRequest) {
 // POST /api/branches — create a new branch for the authenticated tenant
 export async function POST(request: NextRequest) {
   try {
-    const denied = await requireRole(request, ['admin', 'owner']);
+    const denied = await requireRole(request, ['owner']);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {

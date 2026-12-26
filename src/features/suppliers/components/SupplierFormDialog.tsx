@@ -2,7 +2,7 @@
 /** Feature: master-supplier */
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/shared/utils/zodResolver';
 import { toast } from 'sonner';
 
 import { apiFetch } from '@/core/auth/client';

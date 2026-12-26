@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/shared/utils/zodResolver';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
@@ -11,25 +11,12 @@ import { productFormSchema, type ProductFormValues } from './schemas';
 import { TabDataUmum } from './TabDataUmum';
 import { TabSatuan } from './TabSatuan';
 import { TabHargaJual } from './TabHargaJual';
-import type { CreatedOption, OptionKind } from './QuickAddOption';
+import type { SearchableSelectOption } from '@/shared/components/ui/select';
 
 interface UnitOption {
   id: string;
   code: string;
   name: string | null;
-}
-interface CategoryOption {
-  id: string;
-  name: string;
-}
-interface BrandOption {
-  id: string;
-  name: string;
-}
-interface CustomerGroupOption {
-  id: string;
-  name: string;
-  priceLevel: number;
 }
 
 interface ProductFormProps {
@@ -76,9 +63,13 @@ const DEFAULT_VALUES: ProductFormValues = {
 export function ProductForm({ mode, productId }: ProductFormProps) {
   const router = useRouter();
   const [units, setUnits] = useState<UnitOption[]>([]);
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
-  const [brands, setBrands] = useState<BrandOption[]>([]);
-  const [customerGroups, setCustomerGroups] = useState<CustomerGroupOption[]>([]);
+  const [selectedCategoryOption, setSelectedCategoryOption] =
+    useState<SearchableSelectOption | null>(null);
+  const [selectedBrandOption, setSelectedBrandOption] =
+    useState<SearchableSelectOption | null>(null);
+  const [selectedGroupOptions, setSelectedGroupOptions] = useState<
+    Record<string, SearchableSelectOption>
+  >({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(mode === 'edit');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -115,49 +106,6 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
     ];
   }, [units, watchedBaseUnitId, watchedConversions]);
 
-  // Fetch master data for dropdowns
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const [uRes, cRes, bRes, cgRes] = await Promise.all([
-          apiFetch('/api/units?limit=200'),
-          apiFetch('/api/categories?limit=200'),
-          apiFetch('/api/brands?limit=200'),
-          apiFetch('/api/customer-groups?limit=200'),
-        ]);
-        const [u, c, b, cg] = (await Promise.all([
-          uRes.json(),
-          cRes.json(),
-          bRes.json(),
-          cgRes.json(),
-        ])) as [
-          { data: UnitOption[] },
-          { data: CategoryOption[] },
-          { data: BrandOption[] },
-          { data: CustomerGroupOption[] },
-        ];
-        setUnits(u.data ?? []);
-        setCategories(c.data ?? []);
-        setBrands(b.data ?? []);
-        setCustomerGroups(cg.data ?? []);
-      } catch {
-        // non-fatal, dropdowns just won't have options
-      }
-    };
-    void load();
-  }, []);
-
-  // Opsi baru dari dialog tambah cepat — masukkan ke state agar dropdown terbaru
-  const handleOptionCreated = (kind: OptionKind, option: CreatedOption) => {
-    const created = { id: option.id, name: option.name ?? option.code ?? '' };
-    const appendSorted = (prev: Array<{ id: string; name: string }>) =>
-      prev.some((o) => o.id === option.id)
-        ? prev
-        : [...prev, created].sort((a, b) => a.name.localeCompare(b.name));
-    if (kind === 'category') setCategories(appendSorted);
-    else setBrands(appendSorted);
-  };
-
   const handleUnitCreated = (unit: UnitOption) => {
     setUnits((prev) =>
       prev.some((u) => u.id === unit.id)
@@ -191,7 +139,9 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
             conversionFactor: number;
             barcode: string | null;
             unitCost: number;
+            unit?: { id: string; code: string; name: string | null } | null;
           }>;
+          baseUnit?: { id: string; code: string; name: string | null } | null;
           priceScheme?: string;
           basePrice?: number;
           margin?: number | string;
@@ -201,8 +151,15 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
             qtyFrom: number | null;
             qtyTo: number | null;
             customerGroupId: string | null;
+            customerGroup?: {
+              id: string;
+              name: string;
+              priceLevel: number;
+            } | null;
             price: number;
           }>;
+          categoryRef?: { id: string; name: string } | null;
+          brandRef?: { id: string; name: string } | null;
         };
         reset({
           itemType: (p.itemType ?? 'INV') as ProductFormValues['itemType'],
@@ -239,6 +196,27 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
                   price: Number(t.price),
                 })),
         });
+        const knownUnits = new Map<string, UnitOption>();
+        if (p.baseUnit) knownUnits.set(p.baseUnit.id, p.baseUnit);
+        for (const conversion of p.unitConversions ?? []) {
+          if (conversion.unit) knownUnits.set(conversion.unit.id, conversion.unit);
+        }
+        if (knownUnits.size > 0) setUnits(Array.from(knownUnits.values()));
+        setSelectedCategoryOption(
+          p.categoryRef ? { value: p.categoryRef.id, label: p.categoryRef.name } : null,
+        );
+        setSelectedBrandOption(
+          p.brandRef ? { value: p.brandRef.id, label: p.brandRef.name } : null,
+        );
+        const groupMap: Record<string, SearchableSelectOption> = {};
+        for (const tier of p.priceTiers ?? []) {
+          if (!tier.customerGroup) continue;
+          groupMap[tier.customerGroup.id] = {
+            value: tier.customerGroup.id,
+            label: `Level ${tier.customerGroup.priceLevel} — ${tier.customerGroup.name}`,
+          };
+        }
+        setSelectedGroupOptions(groupMap);
       } catch (err) {
         setLoadError(err instanceof Error ? err.message : 'Gagal memuat data produk');
       } finally {
@@ -266,9 +244,9 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
               });
 
         if (res.status === 409) {
-          const err = (await res.json()) as { field?: string; code?: string };
+          const err = (await res.json()) as { field?: string; code?: string; error?: string };
           if (err.field === 'sku') {
-            setError('sku', { message: 'Kode item sudah digunakan' });
+            setError('sku', { message: err.error ?? 'Kode item sudah digunakan' });
           } else if (err.field === 'barcode') {
             setError('baseBarcode', { message: 'Barcode sudah digunakan' });
           } else {
@@ -342,9 +320,8 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
               <TabDataUmum
                 control={control}
                 errors={errors}
-                categories={categories}
-                brands={brands}
-                onOptionCreated={handleOptionCreated}
+                selectedCategoryOption={selectedCategoryOption}
+                selectedBrandOption={selectedBrandOption}
               />
             </TabsContent>
             <TabsContent value="satuan" className="pt-6">
@@ -356,6 +333,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
                 clearErrors={clearErrors}
                 units={units}
                 onUnitCreated={handleUnitCreated}
+                onUnitSelected={handleUnitCreated}
               />
             </TabsContent>
             <TabsContent value="harga-jual" className="pt-6">
@@ -365,7 +343,8 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
                 watch={watch}
                 setValue={setValue}
                 units={productUnits}
-                customerGroups={customerGroups}
+                selectedGroupOptions={selectedGroupOptions}
+                onUnitSelected={handleUnitCreated}
               />
             </TabsContent>
           </Tabs>

@@ -136,6 +136,70 @@ export async function refreshDeviceTokenIfNeeded(): Promise<void> {
     // Non-fatal: the current token still works until expiry.
   }
 }
+let sessionRefreshInFlight: Promise<boolean> | null = null
+
+/** Renew the current HttpOnly session cookie using the active session token. */
+export async function refreshSession(): Promise<boolean> {
+  if (!isBrowser()) return false
+  if (sessionRefreshInFlight) return sessionRefreshInFlight
+  sessionRefreshInFlight = (async () => {
+    try {
+      const headers: Record<string, string> = {}
+      const legacy = getSessionToken()
+      if (legacy) headers.Authorization = `Bearer ${legacy}`
+      const res = await fetch('/api/auth/refresh-session', { method: 'POST', headers })
+      if (!res.ok) return false
+      const data = (await res.json().catch(() => null)) as Partial<SessionInfo> | null
+      if (!data || typeof data.expiresAt !== 'number' || typeof data.role !== 'string') {
+        return false
+      }
+      setSessionInfo({
+        role: data.role,
+        userId: data.userId,
+        userName: data.userName,
+        branchId: data.branchId,
+        tenantId: data.tenantId,
+        deviceId: data.deviceId,
+        expiresAt: data.expiresAt,
+      })
+      return true
+    } catch {
+      return false
+    }
+  })().finally(() => {
+    sessionRefreshInFlight = null
+  })
+  return sessionRefreshInFlight
+}
+
+/** Renew proactively when the session is within 30 minutes of expiry. */
+export async function refreshSessionIfNeeded(thresholdMs = 30 * 60 * 1000): Promise<boolean> {
+  if (!isBrowser()) return false
+  const raw = localStorage.getItem(SESSION_INFO_KEY)
+  let expiresAt: number | undefined
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as SessionInfo
+      expiresAt = typeof parsed.expiresAt === 'number' ? parsed.expiresAt : undefined
+    } catch {
+      expiresAt = undefined
+    }
+  }
+  const hasLegacy = Boolean(getSessionToken())
+  if (!raw && !hasLegacy) return false
+  if (typeof expiresAt === 'number' && expiresAt - Date.now() > thresholdMs) return false
+  return refreshSession()
+}
+
+function isAuthApiRequest(input: RequestInfo | URL): boolean {
+  try {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    return new URL(raw, window.location.origin).pathname.startsWith('/api/auth/')
+  } catch {
+    return false
+  }
+}
+
 // Authorization for auth/re-registration calls that need the device JWT.
 export function getDeviceAuthHeaders(): Record<string, string> {
   const token = getDeviceToken()
@@ -151,8 +215,9 @@ export function getAuthHeaders(): Record<string, string> {
 /**
  * Authenticated fetch wrapper for all dashboard API calls.
  * - Automatically injects the Authorization header from the stored token.
- * - On HTTP 401: clears the session token and redirects to /masuk.
- *   The device token is preserved — the user only needs to re-login, not re-register.
+ * - On HTTP 401: tries one session refresh, retries the request, then redirects
+ *   to /masuk only if the session cannot be renewed.
+ * - The device token is preserved — the user only needs to re-login, not re-register.
  * - All other responses are returned as-is for the caller to handle.
  *
  * Usage: replace `fetch('/api/...', { headers: getAuthHeaders() })` with
@@ -170,12 +235,18 @@ export async function apiFetch(
     headers.set('Authorization', `Bearer ${legacySession}`)
   }
 
-  const response = await fetch(input, { ...init, headers })
+  let response = await fetch(input, { ...init, headers })
 
-  if (response.status === 401 && isBrowser()) {
-    clearSessionToken()
-    // Preserve device token — user only needs to re-login, not re-register.
-    window.location.href = '/masuk'
+  if (response.status === 401 && isBrowser() && !isAuthApiRequest(input)) {
+    const refreshed = await refreshSession()
+    if (refreshed) {
+      response = await fetch(input, { ...init, headers })
+    }
+    if (response.status === 401) {
+      clearSessionToken()
+      // Preserve device token — user only needs to re-login, not re-register.
+      window.location.href = '/masuk'
+    }
   }
 
   return response

@@ -1,4 +1,5 @@
 import { ITEM_TYPE } from '@/shared/constants/itemType';
+import { wibDay } from './expiryGuard';
 
 export const EXPIRY_WINDOW_DAYS = 30;
 
@@ -26,8 +27,10 @@ export function computeInventorySummary(
   now: Date,
 ): InventorySummary {
   const qtyByProduct = new Map<string, number>();
+  const today = wibDay(now);
   for (const batch of batches) {
     if (batch.isBlocked) continue;
+    if (batch.expiryDate && wibDay(batch.expiryDate) < today) continue;
     qtyByProduct.set(
       batch.productId,
       (qtyByProduct.get(batch.productId) ?? 0) + batch.currentQty,

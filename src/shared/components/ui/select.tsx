@@ -145,18 +145,23 @@ const SelectSeparator = React.forwardRef<
 ));
 SelectSeparator.displayName = SelectPrimitive.Separator.displayName;
 
-/** Case-insensitive label match used by SearchableSelect. */
-export function filterSelectOptions<T extends { label: string }>(
+/** Case-insensitive label/keywords match used by SearchableSelect. */
+export function filterSelectOptions<T extends { label: string; keywords?: string }>(
   options: readonly T[],
   query: string
 ): T[] {
   const q = query.trim().toLowerCase();
-  return q ? options.filter((o) => o.label.toLowerCase().includes(q)) : [...options];
+  return q
+    ? options.filter((o) =>
+        `${o.label} ${o.keywords ?? ''}`.toLowerCase().includes(q),
+      )
+    : [...options];
 }
 
 export interface SearchableSelectOption {
   value: string;
   label: string;
+  keywords?: string;
 }
 
 interface SearchableSelectProps {
@@ -170,15 +175,23 @@ interface SearchableSelectProps {
   disabled?: boolean;
   className?: string;
   ariaLabel?: string;
+  onSearch?: (_query: string) => void;
+  loading?: boolean;
+  loadingMore?: boolean;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
+  onOpenChange?: (_open: boolean) => void;
 }
 
 function SelectSearchInput({
   value,
   onChange,
+  onSubmit,
   placeholder,
 }: {
   value: string;
   onChange: (_next: string) => void;
+  onSubmit?: () => void;
   placeholder: string;
 }) {
   const ref = React.useRef<HTMLInputElement>(null);
@@ -193,10 +206,19 @@ function SelectSearchInput({
     <div className="sticky top-0 z-10 bg-white px-2 pb-1 pt-2">
       <input
         ref={ref}
+        data-scan-ignore="true"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         // Keep keystrokes away from Radix typeahead so typing searches instead.
-        onKeyDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && onSubmit) {
+            e.preventDefault();
+            e.stopPropagation();
+            onSubmit();
+            return;
+          }
+          e.stopPropagation();
+        }}
         placeholder={placeholder}
         autoComplete="off"
         className="flex h-9 w-full rounded-md border border-[#cbd2dc] bg-white px-3 text-[13px] text-[#182230] placeholder:text-[#9aa3ad] focus:outline-none focus:border-[#0f6d5f] focus:ring-[2px] focus:ring-[#e2f2ee]"
@@ -216,19 +238,40 @@ function SearchableSelect({
   disabled,
   className,
   ariaLabel,
+  onSearch,
+  loading = false,
+  loadingMore = false,
+  hasMore = false,
+  onLoadMore,
+  onOpenChange,
 }: SearchableSelectProps) {
   const [query, setQuery] = React.useState('');
-  const filtered = filterSelectOptions(options, query);
+  const [open, setOpen] = React.useState(false);
+  const displayed = onSearch ? [...options] : filterSelectOptions(options, query);
+
+  const handleQueryChange = (next: string) => {
+    setQuery(next);
+    onSearch?.(next);
+  };
+  const commitValue = (next: string) => {
+    onValueChange(next);
+    setQuery('');
+    onSearch?.('');
+    setOpen(false);
+  };
 
   return (
     <Select
       value={value}
-      onValueChange={(next) => {
-        onValueChange(next);
-        setQuery('');
-      }}
-      onOpenChange={(open) => {
-        if (!open) setQuery('');
+      open={open}
+      onValueChange={commitValue}
+      onOpenChange={(next) => {
+        setOpen(next);
+        onOpenChange?.(next);
+        if (!next) {
+          setQuery('');
+          onSearch?.('');
+        }
       }}
       disabled={disabled}
     >
@@ -238,17 +281,40 @@ function SearchableSelect({
       <SelectContent>
         <SelectSearchInput
           value={query}
-          onChange={setQuery}
+          onChange={handleQueryChange}
+          onSubmit={() => {
+            if (displayed.length === 1) commitValue(displayed[0].value);
+          }}
           placeholder={searchPlaceholder}
         />
-        {filtered.length === 0 ? (
+        {loading && displayed.length === 0 ? (
+          <p className="px-2 py-3 text-center text-[13px] text-[#8a94a3]">Memuat…</p>
+        ) : displayed.length === 0 ? (
           <p className="px-2 py-3 text-center text-[13px] text-[#8a94a3]">{emptyMessage}</p>
         ) : (
-          filtered.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))
+          <>
+            {displayed.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+            {loading && (
+              <p className="px-2 py-2 text-center text-[12px] text-[#8a94a3]">Memuat…</p>
+            )}
+            {hasMore && onLoadMore && (
+              <div className="sticky bottom-0 border-t border-[#e2e6ec] bg-white p-1">
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={onLoadMore}
+                  disabled={loadingMore}
+                  className="w-full rounded-[6px] px-2 py-2 text-[12px] font-medium text-[#0f6d5f] hover:bg-[#f0f7f5] disabled:opacity-50"
+                >
+                  {loadingMore ? 'Memuat…' : 'Muat lebih banyak'}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </SelectContent>
     </Select>

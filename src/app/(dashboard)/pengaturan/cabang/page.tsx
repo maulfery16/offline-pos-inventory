@@ -1,7 +1,7 @@
 'use client';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/shared/utils/zodResolver';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
 import { useAuthPayload } from '@/core/auth/useAuthPayload';
@@ -11,6 +11,8 @@ import { FieldError } from '@/shared/components/forms/FieldError';
 import { fieldBorder } from '@/shared/components/forms/fieldBorder';
 import { ChevronUp, Pencil, PlusCircle } from 'lucide-react';
 import { Input } from '@/shared/components/ui/input';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 interface Branch {
   id: string;
@@ -28,6 +30,9 @@ export default function CabangPage() {
   const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
 
   const {
     register,
@@ -43,23 +48,30 @@ export default function CabangPage() {
     defaultValues: { name: '', address: '' },
   });
 
-  useEffect(() => {
-    fetchBranches();
-  }, []);
-
-  async function fetchBranches() {
+  const fetchBranches = useCallback(async (pageToFetch = page) => {
     setLoading(true);
     try {
-      const res = await apiFetch('/api/branches');
+      const res = await apiFetch(`/api/branches?page=${pageToFetch}&limit=${pageSize}`);
       if (!res.ok) throw new Error('Gagal memuat data cabang');
-      const json = await res.json();
+      const json = (await res.json()) as {
+        data?: Branch[];
+        pagination?: { total: number; totalPages: number };
+      };
       setBranches(json.data ?? []);
+      setPagination({
+        total: json.pagination?.total ?? json.data?.length ?? 0,
+        totalPages: json.pagination?.totalPages ?? 1,
+      });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal memuat data cabang');
     } finally {
       setLoading(false);
     }
-  }
+  }, [page, pageSize]);
+
+  useEffect(() => {
+    void fetchBranches();
+  }, [fetchBranches]);
 
   const onSubmit = handleSubmit(async (data) => {
     setSubmitting(true);
@@ -77,11 +89,11 @@ export default function CabangPage() {
         const json = await res.json().catch(() => ({}));
         throw new Error(json.error ?? 'Gagal menambahkan cabang');
       }
-      const newBranch: Branch = await res.json();
-      setBranches((prev) => [newBranch, ...prev]);
       toast.success('Cabang berhasil ditambahkan');
       reset();
       setShowForm(false);
+      if (page === 1) await fetchBranches(1);
+      else setPage(1);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menambahkan cabang');
     } finally {
@@ -126,6 +138,7 @@ export default function CabangPage() {
   }
 
   if (!auth) return null;
+  const isOwner = auth.role === 'owner';
 
   return (
     <div className="grid gap-6">
@@ -135,28 +148,30 @@ export default function CabangPage() {
           <div>
             <h2 className="text-[15px] font-semibold text-[#182230]">Cabang</h2>
             <p className="mt-0.5 text-[12px] text-[#5a6675]">
-              Kelola semua cabang toko Anda.
+              {isOwner ? 'Kelola semua cabang toko Anda.' : 'Cabang perangkat ini.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowForm((v) => !v)}
-            className={cn(
-              'shrink-0 inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2',
-              showForm
-                ? 'bg-[#e2f2ee] text-[#0f6d5f]'
-                : 'bg-[#0f6d5f] text-white hover:bg-[#0a5a4e]',
-            )}
-          >
-            {showForm ? (
-              <><ChevronUp className="h-3.5 w-3.5" /><span>Tutup</span></>
-            ) : (
-              <><PlusCircle className="h-3.5 w-3.5" /><span>Tambah Cabang</span></>
-            )}
-          </button>
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => setShowForm((v) => !v)}
+              className={cn(
+                'shrink-0 inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2',
+                showForm
+                  ? 'bg-[#e2f2ee] text-[#0f6d5f]'
+                  : 'bg-[#0f6d5f] text-white hover:bg-[#0a5a4e]',
+              )}
+            >
+              {showForm ? (
+                <><ChevronUp className="h-3.5 w-3.5" /><span>Tutup</span></>
+              ) : (
+                <><PlusCircle className="h-3.5 w-3.5" /><span>Tambah Cabang</span></>
+              )}
+            </button>
+          )}
         </div>
         {/* Inline add form */}
-        {showForm && (
+        {isOwner && showForm && (
           <form
             onSubmit={onSubmit}
             className="border-b border-[#e2e6ec] bg-[#f8fafc] px-5 py-4"
@@ -229,13 +244,15 @@ export default function CabangPage() {
           ) : branches.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-16">
               <span className="text-[13px] text-[#5a6675]">Belum ada cabang.</span>
-              <button
-                type="button"
-                onClick={() => setShowForm(true)}
-                className="text-[13px] font-medium text-[#0f6d5f] hover:underline"
-              >
-                Tambah cabang pertama →
-              </button>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => setShowForm(true)}
+                  className="text-[13px] font-medium text-[#0f6d5f] hover:underline"
+                >
+                  Tambah cabang pertama →
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -279,20 +296,22 @@ export default function CabangPage() {
                         </td>
                         <td className="pl-3 pr-5 py-3">
                           <div className="flex items-center justify-end">
-                            <button
-                              type="button"
-                              title="Edit cabang"
-                              onClick={() => editingId === b.id ? setEditingId(null) : startEdit(b)}
-                              className={cn(
-                                'inline-flex items-center justify-center w-8 h-8 rounded-[8px] border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]',
-                                editingId === b.id
-                                  ? 'border-[#c3e8e2] bg-[#e2f2ee] text-[#0f6d5f]'
-                                  : 'border-[#e2e6ec] text-[#5a6675] hover:bg-[#f0f4f8] hover:text-[#182230] hover:border-[#cbd2dc]',
-                              )}
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              <span className="sr-only">{editingId === b.id ? 'Tutup edit' : `Edit ${b.name}`}</span>
-                            </button>
+                            {isOwner && (
+                              <button
+                                type="button"
+                                title="Edit cabang"
+                                onClick={() => editingId === b.id ? setEditingId(null) : startEdit(b)}
+                                className={cn(
+                                  'inline-flex items-center justify-center w-8 h-8 rounded-[8px] border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]',
+                                  editingId === b.id
+                                    ? 'border-[#c3e8e2] bg-[#e2f2ee] text-[#0f6d5f]'
+                                    : 'border-[#e2e6ec] text-[#5a6675] hover:bg-[#f0f4f8] hover:text-[#182230] hover:border-[#cbd2dc]',
+                                )}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span className="sr-only">{editingId === b.id ? 'Tutup edit' : `Edit ${b.name}`}</span>
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -459,6 +478,19 @@ export default function CabangPage() {
                 ))}
               </ul>
             </>
+          )}
+          {!loading && pagination.total > 0 && (
+            <TablePagination
+              page={page}
+              pageSize={pageSize}
+              total={pagination.total}
+              totalPages={pagination.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           )}
         </div>
       </div>

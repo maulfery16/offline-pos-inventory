@@ -9,7 +9,6 @@ import { apiFetch, getSessionInfo, getTenantInfo } from '@/core/auth/client';
 import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
 import { formatIDR } from '@/shared/utils';
 import { useCartStore, cartKey, type CartItem } from '@/features/pos/store';
-import { resolveSellingPrice } from '@/features/pos/priceResolver';
 import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 import { v4 as uuidv4 } from 'uuid';
 import { checkProductExpiry } from '@/features/inventory/expiryGuard';
@@ -20,7 +19,11 @@ import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { toast } from 'sonner';
 import { usePrinter } from '@/features/pos/hooks/usePrinter';
 import { scanFeedback } from '@/features/pos/hardware/feedback';
-import { SearchableSelect, Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/components/ui/select';
+import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
+import { resolveBarcode } from '@/features/pos/barcodeResolver';
+import { effectiveBasePrice, resolveSellingPrice } from '@/features/pos/priceResolver';
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 
 type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
 
@@ -36,6 +39,7 @@ interface Product {
   priceScheme: string;
   baseUnitId: string | null;
   baseBarcode: string | null;
+  barcode: string | null;
   itemType: string;
   batch: string;
   days: number;
@@ -125,6 +129,7 @@ export default function KasirPage() {
   const [cashSummary, setCashSummary] = useState<{
     cashSales: number; openingCash: number; cashIn: number; cashOut: number; expectedCash: number;
     transactionCount: number;
+    paymentBreakdown?: { tunai: number; qris: number; kartu: number; other: number };
   } | null>(null);
   const [openingCashInput, setOpeningCashInput] = useState('');
   const [cashMoveType, setCashMoveType] = useState<'in' | 'out'>('in');
@@ -264,7 +269,7 @@ export default function KasirPage() {
     const allBlocked = allProductBatches.length > 0 && productBatches.length === 0;
     const itemType = p.itemType ?? ITEM_TYPE.INV;
     const isNonStock = itemType === ITEM_TYPE.SRV || itemType === ITEM_TYPE.NON_INV;
-    const basePrice = Number(p.basePrice ?? p.defaultPrice ?? 0);
+    const basePrice = effectiveBasePrice(p.basePrice, p.defaultPrice);
     const priceScheme = p.priceScheme ?? 'SINGLE';
     const baseUnitId = p.baseUnitId ?? null;
     const displayUnitId = unitOptionsFor(p.id, baseUnitId)[0].unitId;
@@ -277,6 +282,7 @@ export default function KasirPage() {
       priceScheme,
       baseUnitId,
       baseBarcode: p.baseBarcode ?? null,
+      barcode: p.barcode ?? null,
       itemType,
       batch: nearestBatch?.batchNumber || '—',
       days: daysToExpiry,
@@ -316,7 +322,7 @@ export default function KasirPage() {
         {
           id: product.id,
           priceScheme: product.priceScheme,
-          basePrice: Number(product.basePrice ?? product.defaultPrice ?? 0),
+          basePrice: effectiveBasePrice(product.basePrice, product.defaultPrice),
         },
         item.unitId,
         item.quantity,
@@ -374,17 +380,21 @@ export default function KasirPage() {
   }, [cartItems, storeAddItem, unitOptionsFor, priceFor, scheduleScanFocus]);
 
   // One gate for every way of adding to the cart: scan, suggestion, or card.
-  const addWithExpiryCheck = useCallback(async (product: Product, unitId?: string) => {
-    if (product.blocked) return;
+  const addWithExpiryCheck = useCallback((product: Product, unitId?: string): boolean => {
+    if (product.blocked) {
+      setExpiryBlockedMessage('Produk tidak dapat dijual — semua batch telah kedaluwarsa atau diblokir');
+      return false;
+    }
     const result = checkProductExpiry(product.id, allBatches, product.itemType);
     if (result.status === 'blocked') {
       setExpiryBlockedMessage(result.message);
-      return;
+      return false;
     }
     if (result.status === 'warning') {
       toast.warning(result.message);
     }
     addToCart(product, unitId);
+    return true;
   }, [addToCart, allBatches]);
 
   const scanCode = scanInput.trim();
@@ -392,50 +402,24 @@ export default function KasirPage() {
     ? products.filter((p) =>
         p.name.toLowerCase().includes(scanInput.toLowerCase()) ||
         p.sku.toLowerCase().includes(scanCode.toLowerCase()) ||
-        (p.baseBarcode ?? '') === scanCode
+        (p.baseBarcode ?? '') === scanCode ||
+        (p.barcode ?? '') === scanCode
       )
     : products;
   const suggestions = scanInput.length >= 2 ? visibleProducts.slice(0, 5) : [];
 
-  const scanIndex = useMemo(() => {
-    const skuMap = new Map<string, Product>();
-    const barcodeMap = new Map<string, Product>();
-    for (const product of products) {
-      const sku = product.sku.trim();
-      if (sku) {
-        skuMap.set(sku, product);
-        skuMap.set(sku.toLowerCase(), product);
-      }
-      if (product.baseBarcode) barcodeMap.set(product.baseBarcode.trim(), product);
-    }
-    const conversionMap = new Map<string, { productId: string; unitId: string }>();
-    for (const conversion of unitConversions) {
-      if (conversion.barcode) {
-        conversionMap.set(conversion.barcode.trim(), {
-          productId: conversion.productId,
-          unitId: conversion.unitId,
-        });
-      }
-    }
-    return { skuMap, barcodeMap, conversionMap };
-  }, [products, unitConversions]);
-
-  const processScanCode = useCallback(async (rawCode: string): Promise<boolean> => {
-    const code = rawCode.trim();
-    if (!code) return false;
-    const bySku = scanIndex.skuMap.get(code) ?? scanIndex.skuMap.get(code.toLowerCase());
-    const byBarcode = bySku ? undefined : scanIndex.barcodeMap.get(code);
-    const conversion = !bySku && !byBarcode ? scanIndex.conversionMap.get(code) : undefined;
-    const exactMatch =
-      bySku ??
-      byBarcode ??
-      (conversion ? products.find((p) => p.id === conversion.productId) : undefined);
-    if (exactMatch) {
-      await addWithExpiryCheck(exactMatch, conversion?.unitId);
+  const processScanCode = useCallback((rawCode: string): boolean => {
+    const match = resolveBarcode(rawCode, products, unitConversions);
+    if (match) {
+      const added = addWithExpiryCheck(match.product, match.unitId ?? undefined);
       setScanInput('');
-      setScanError('');
-      scanFeedback(true);
-      return true;
+      if (added) {
+        setScanError('');
+        scanFeedback(true);
+      } else {
+        scanFeedback(false);
+      }
+      return added;
     }
     setScanError('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
     scanFeedback(false);
@@ -443,43 +427,16 @@ export default function KasirPage() {
     setTimeout(() => setShaking(true), 10);
     setTimeout(() => setShaking(false), 500);
     return false;
-  }, [scanIndex, products, addWithExpiryCheck]);
+  }, [products, unitConversions, addWithExpiryCheck]);
+
+  useKeyboardScanner(processScanCode);
 
   const handleScanKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      void processScanCode(scanInput);
+      processScanCode(scanInput);
     }
   };
-
-  // Keyboard-emulation scanner works anywhere on the POS page, not only when
-  // the scan input has focus. Rapid keystrokes ending with Enter are treated as
-  // one barcode; dialogs and real inputs are left alone.
-  useEffect(() => {
-    let buffer = '';
-    let lastAt = 0;
-    const onGlobalKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (document.querySelector('[role="dialog"][aria-modal="true"]:not(#nav-drawer), [role="alertdialog"][aria-modal="true"]')) return;
-      const now = Date.now();
-      if (now - lastAt > 120) buffer = '';
-      lastAt = now;
-      if (e.key === 'Enter') {
-        if (buffer.length >= 3) {
-          e.preventDefault();
-          void processScanCode(buffer);
-        }
-        buffer = '';
-        return;
-      }
-      if (e.key.length === 1) buffer += e.key;
-    };
-    window.addEventListener('keydown', onGlobalKeyDown);
-    return () => window.removeEventListener('keydown', onGlobalKeyDown);
-  }, [processScanCode]);
 
   const setLineQty = useCallback((key: string, qty: number) => {
     const item = cartItems.find((i) => cartKey(i.productId, i.unitId) === key);
@@ -649,7 +606,7 @@ export default function KasirPage() {
     const receiptData = {
       storeName,
       branchName,
-      receiptRef: saved.id,
+      receiptRef: saved.receiptNumber,
       transactionDate: savedDate,
       items: cartItems.map(i => ({
         name: i.name,
@@ -764,7 +721,7 @@ export default function KasirPage() {
     printReceipt({
       storeName,
       branchName,
-      receiptRef: row.id,
+      receiptRef: row.receiptNumber,
       transactionDate: new Date(row.transactionDate),
       items: row.items,
       subtotal: subtotalValue,
@@ -777,6 +734,10 @@ export default function KasirPage() {
       change: Math.max(0, row.cashReceived - row.totalAmount),
     }).then(() => toast.success('Struk dicetak ulang.')).catch(() => toast.error('Gagal mencetak struk.'));
   };
+
+  const shiftVariance = cashSummary
+    ? (Number(shiftCash) || 0) - cashSummary.expectedCash
+    : 0;
 
   const handleCloseShift = async () => {
     const cash = Number(shiftCash);
@@ -811,17 +772,26 @@ export default function KasirPage() {
   // Keyboard shortcuts: F4 = Hold, F9 = Pay
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't fire if focus is inside an input/textarea/select
+      if (
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"]:not(#nav-drawer), [role="alertdialog"][aria-modal="true"]',
+        )
+      ) {
+        return;
+      }
       const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'F4') {
         e.preventDefault();
         holdTransaction();
+        return;
       }
       if (e.key === 'F9') {
         e.preventDefault();
         processPayment();
+        return;
       }
+      // Don't fire shortcuts while typing in inputs/textarea/select.
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -889,22 +859,28 @@ export default function KasirPage() {
             {/* Printer connect button — hidden if WebUSB not supported */}
             {printerSupported ? (
               <>
-                <button
-                  type="button"
-                  onClick={() => { if (printerConnected) setShowPrinterDialog(true); else void connectPrinter(); }}
-                  className={cn(
-                    'flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[8px] border transition-colors cursor-pointer',
-                    printerConnected
-                      ? 'bg-[#e3f4e9] border-[#7cc49b] text-[#136b3f]'
-                      : 'bg-white border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f]'
-                  )}
-                  aria-label={printerConnected ? 'Printer terhubung' : 'Hubungkan printer'}
-                  title={printerConnected ? 'Buka pengaturan printer' : undefined}
-                >
-                  <span className={cn('w-2 h-2 rounded-full', printerConnected ? 'bg-[#136b3f]' : 'bg-[#8a94a3]')} aria-hidden="true" />
-                  <Printer className="w-3.5 h-3.5" />
-                  {printerConnected ? 'Printer terhubung' : 'Hubungkan Printer'}
-                </button>
+                {printerConnected ? (
+                  <span
+                    role="status"
+                    aria-label="Printer terhubung"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#7cc49b] bg-[#e3f4e9] text-[#136b3f]"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-[#136b3f]" aria-hidden="true" />
+                    <Printer className="w-3.5 h-3.5" />
+                    Printer terhubung
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void connectPrinter()}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[8px] border transition-colors cursor-pointer bg-white border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f]"
+                    aria-label="Hubungkan printer"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-[#8a94a3]" aria-hidden="true" />
+                    <Printer className="w-3.5 h-3.5" />
+                    Hubungkan Printer
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowPrinterDialog(true)}
@@ -958,6 +934,7 @@ export default function KasirPage() {
               <input
                 ref={scanInputRef}
                 type="search"
+                data-scan-input="true"
                 value={scanInput}
                 onChange={(e) => { setScanInput(e.target.value); setScanError(''); }}
                 onKeyDown={handleScanKeyDown}
@@ -1072,16 +1049,18 @@ export default function KasirPage() {
           </div>
           <div className="px-4 lg:px-5 py-3 border-b border-[#e2e6ec] grid gap-1">
             <label htmlFor="pos-customer" className="text-xs font-medium text-[#5a6675]">Pelanggan</label>
-            <SearchableSelect
+            <AsyncSearchableSelect<{ id: string; name: string }>
               id="pos-customer"
+              endpoint="/api/customers"
+              searchParam="q"
+              pageSizeParam="pageSize"
+              extraQuery="sort=name"
               value={customerId || WALK_IN_CUSTOMER}
               onValueChange={(value) => changeCustomer(value === WALK_IN_CUSTOMER ? '' : value)}
+              leadingOptions={[{ value: WALK_IN_CUSTOMER, label: 'Umum (tanpa pelanggan)' }]}
+              mapOption={(c) => ({ value: c.id, label: c.name })}
               searchPlaceholder="Cari nama pelanggan…"
               emptyMessage="Pelanggan tidak ditemukan."
-              options={[
-                { value: WALK_IN_CUSTOMER, label: 'Umum (tanpa pelanggan)' },
-                ...customers.map((c) => ({ value: c.id, label: c.name })),
-              ]}
             />
             {selectedGroup && (
               <p className="m-0 text-[11px] text-[#5a6675]">
@@ -1604,6 +1583,12 @@ export default function KasirPage() {
                 <div className="rounded-[10px] bg-[#f7f8fa] border border-[#e2e6ec] p-3 text-xs text-[#5a6675] grid gap-1">
                   <div className="flex justify-between"><span>Kas awal</span><span className="tabular-nums">{formatIDR(cashSummary.openingCash)}</span></div>
                   <div className="flex justify-between"><span>Penjualan tunai</span><span className="tabular-nums">{formatIDR(cashSummary.cashSales)}</span></div>
+                  {(cashSummary.paymentBreakdown?.qris ?? 0) > 0 && (
+                    <div className="flex justify-between"><span>Pembayaran QRIS</span><span className="tabular-nums">{formatIDR(cashSummary.paymentBreakdown!.qris)}</span></div>
+                  )}
+                  {(cashSummary.paymentBreakdown?.kartu ?? 0) > 0 && (
+                    <div className="flex justify-between"><span>Kartu debit/kredit</span><span className="tabular-nums">{formatIDR(cashSummary.paymentBreakdown!.kartu)}</span></div>
+                  )}
                   <div className="flex justify-between"><span>Kas masuk / keluar</span><span className="tabular-nums">+{formatIDR(cashSummary.cashIn)} / −{formatIDR(cashSummary.cashOut)}</span></div>
                   <div className="flex justify-between font-semibold text-[#182230]"><span>Kas seharusnya</span><span className="tabular-nums">{formatIDR(cashSummary.expectedCash)}</span></div>
                 </div>
@@ -1630,6 +1615,30 @@ export default function KasirPage() {
                   className="min-h-[70px] px-3 py-2 text-sm border border-[#cbd2dc] rounded-[10px] resize-y focus:outline-none focus:border-[#0f6d5f]"
                 />
               </div>
+              {cashSummary && shiftCash !== '' && (
+                <div className="rounded-[10px] bg-[#f7f8fa] border border-[#e2e6ec] p-3 grid gap-1.5">
+                  <div className="flex items-baseline justify-between text-sm font-semibold">
+                    <span>Selisih</span>
+                    <strong className={cn(
+                      'tabular-nums',
+                      shiftVariance === 0 ? 'text-[#136b3f]' : shiftVariance > 0 ? 'text-[#12507f]' : 'text-[#a52b22]',
+                    )}>
+                      {formatIDR(shiftVariance)}
+                    </strong>
+                  </div>
+                  <p className={cn(
+                    'm-0 text-xs font-medium',
+                    shiftVariance === 0 ? 'text-[#136b3f]' :
+                    Math.abs(shiftVariance) <= 10000 ? 'text-[#8a5300]' : 'text-[#a52b22]',
+                  )}>
+                    {shiftVariance === 0
+                      ? 'Kas fisik sama dengan catatan sistem. Aman untuk ditutup.'
+                      : Math.abs(shiftVariance) <= 10000
+                        ? 'Selisih dalam batas toleransi Rp10.000. Tetap beri catatan bila perlu.'
+                        : 'Selisih melebihi toleransi Rp10.000. Shift ditandai perlu ditinjau.'}
+                  </p>
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2 p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
               <button
@@ -1642,7 +1651,7 @@ export default function KasirPage() {
               <button
                 type="button"
                 onClick={handleCloseShift}
-                disabled={isClosingShift}
+                disabled={isClosingShift || shiftCash === ''}
                 className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer disabled:opacity-55"
               >
                 {isClosingShift ? 'Menutup…' : 'Tutup shift'}
@@ -1667,27 +1676,40 @@ export default function KasirPage() {
               </p>
               <div className="grid gap-1">
                 <label htmlFor="printer-paper" className="text-xs font-medium text-[#5a6675]">Lebar kertas</label>
-                <select
-                  id="printer-paper"
-                  value={printerProfile.paperWidth}
-                  onChange={(e) => setPrinterProfile({ ...printerProfile, paperWidth: Number(e.target.value) === 80 ? 80 : 58 })}
-                  className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] px-3 text-sm focus:outline-none focus:border-[#0f6d5f]"
+                <Select
+                  value={String(printerProfile.paperWidth)}
+                  onValueChange={(value) =>
+                    setPrinterProfile({ ...printerProfile, paperWidth: Number(value) === 80 ? 80 : 58 })
+                  }
                 >
-                  <option value={58}>58 mm (32 karakter)</option>
-                  <option value={80}>80 mm (48 karakter)</option>
-                </select>
+                  <SelectTrigger id="printer-paper" className="min-h-[42px] text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="58">58 mm (32 karakter)</SelectItem>
+                    <SelectItem value="80">80 mm (48 karakter)</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="grid gap-1">
                 <label htmlFor="printer-codepage" className="text-xs font-medium text-[#5a6675]">Code page</label>
-                <select
-                  id="printer-codepage"
+                <Select
                   value={printerProfile.codepage}
-                  onChange={(e) => setPrinterProfile({ ...printerProfile, codepage: e.target.value === 'CP1252' ? 'CP1252' : 'CP437' })}
-                  className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] px-3 text-sm focus:outline-none focus:border-[#0f6d5f]"
+                  onValueChange={(value) =>
+                    setPrinterProfile({
+                      ...printerProfile,
+                      codepage: value === 'CP1252' ? 'CP1252' : 'CP437',
+                    })
+                  }
                 >
-                  <option value="CP437">CP437 (default ESC/POS)</option>
-                  <option value="CP1252">Windows-1252 (CP1252)</option>
-                </select>
+                  <SelectTrigger id="printer-codepage" className="min-h-[42px] text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="CP437">CP437 (default ESC/POS)</SelectItem>
+                    <SelectItem value="CP1252">Windows-1252 (CP1252)</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button

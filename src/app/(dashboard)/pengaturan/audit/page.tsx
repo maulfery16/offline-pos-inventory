@@ -5,6 +5,8 @@ import { RefreshCw, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
 import { useAuthPayload } from '@/core/auth/useAuthPayload';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 interface AuditRow {
   id: string;
@@ -23,22 +25,35 @@ export default function AuditLogPage() {
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [actionFilter, setActionFilter] = useState('');
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ limit: '150' });
+      const qs = new URLSearchParams({
+        page: String(page),
+        limit: String(pageSize),
+      });
       if (actionFilter.trim()) qs.set('action', actionFilter.trim());
       const res = await apiFetch(`/api/audit-logs?${qs.toString()}`);
       if (!res.ok) throw new Error('Gagal memuat audit log');
-      const json = (await res.json()) as { data: AuditRow[] };
+      const json = (await res.json()) as {
+        data: AuditRow[];
+        pagination?: { total: number; totalPages: number };
+      };
       setRows(json.data ?? []);
+      setPagination({
+        total: json.pagination?.total ?? json.data?.length ?? 0,
+        totalPages: json.pagination?.totalPages ?? 1,
+      });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal memuat audit log');
     } finally {
       setLoading(false);
     }
-  }, [actionFilter]);
+  }, [actionFilter, page, pageSize]);
 
   useEffect(() => {
     void load();
@@ -60,7 +75,7 @@ export default function AuditLogPage() {
             <input
               type="search"
               value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
+              onChange={(e) => { setActionFilter(e.target.value); setPage(1); }}
               placeholder="Filter aksi, mis. user.reset_pin"
               aria-label="Filter aksi audit"
               className="min-h-[38px] w-[220px] px-3 text-[13px] border border-[#cbd2dc] rounded-[8px] focus:outline-none focus:border-[#0f6d5f]"
@@ -122,6 +137,19 @@ export default function AuditLogPage() {
               </tbody>
             </table>
           </div>
+        )}
+        {!loading && pagination.total > 0 && (
+          <TablePagination
+            page={page}
+            pageSize={pageSize}
+            total={pagination.total}
+            totalPages={pagination.totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         )}
       </div>
     </div>

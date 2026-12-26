@@ -89,7 +89,7 @@ describe('checkProductExpiry pure', () => {
       checkProductExpiry(
         'p1',
         [
-          { productId: 'p1', expiryDate: new Date('2026-12-20T00:00:00.000Z'), isBlocked: false },
+          { productId: 'p1', expiryDate: new Date(now.getTime() + 86400000), isBlocked: false },
           { productId: 'p1', expiryDate: new Date('+275760-09-12T17:00:00.001Z'), isBlocked: true },
         ],
         undefined,

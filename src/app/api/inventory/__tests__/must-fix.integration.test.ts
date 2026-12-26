@@ -21,6 +21,7 @@ import { POST as loginPost } from '../../auth/login/route';
 import { POST as usersPost } from '../../users/route';
 import { PATCH as userPatch } from '../../users/[id]/route';
 import { POST as refreshDevicePost } from '../../auth/refresh-device/route';
+import { POST as refreshSessionPost } from '../../auth/refresh-session/route';
 import { POST as transactionVoidPost } from '../../transactions/[id]/void/route';
 import { POST as shiftCashPost } from '../../reports/shift/cash/route';
 import { PATCH as shiftResolvePatch } from '../../reports/shift/[id]/resolve/route';
@@ -274,7 +275,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     expect(audit?.userId).toBe(fx.adminId);
   });
 
-  it('filters profit report by WIB day and blocks admin from other branches', async () => {
+  it('restricts profit report to owner and filters by WIB day', async () => {
     const txId = randomUUID();
     const tx = await prisma.transaction.create({
       data: {
@@ -300,9 +301,16 @@ describe.skipIf(!run)('production must-fix integration', () => {
     });
     created.push(() => prisma.transaction.deleteMany({ where: { id: tx.id } }));
 
-    const own = await profitGet(
+    const adminProfit = await profitGet(
       new NextRequest('http://localhost/api/reports/profit?from=2026-12-15&to=2026-12-15', {
         headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+      }),
+    );
+    expect(adminProfit.status).toBe(403);
+
+    const own = await profitGet(
+      new NextRequest('http://localhost/api/reports/profit?from=2026-12-15&to=2026-12-15', {
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.ownerToken),
       }),
     );
     const ownJson = await own.json();
@@ -428,7 +436,9 @@ describe.skipIf(!run)('production must-fix integration', () => {
 
     const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const profitRes = await profitGet(
-      new NextRequest(`http://localhost/api/reports/profit?from=${todayWib}&to=${todayWib}`, { headers }),
+      new NextRequest(`http://localhost/api/reports/profit?from=${todayWib}&to=${todayWib}`, {
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.ownerToken),
+      }),
     );
     const profitJson = await profitRes.json();
     expect(
@@ -499,8 +509,8 @@ describe.skipIf(!run)('production must-fix integration', () => {
         sku: `MDS-${stamp}`,
         name: `Manual Discount Service ${stamp}`,
         itemType: 'SRV',
-        defaultPrice: 1000,
-        basePrice: 1000,
+        defaultPrice: 1025,
+        basePrice: 1025,
         baseCost: 0,
         priceScheme: 'SINGLE',
       },
@@ -530,8 +540,8 @@ describe.skipIf(!run)('production must-fix integration', () => {
             manualDiscountAmount: 300,
             roundingAmount: 50,
             discountApproval: approval,
-            expectedTotal: 1750,
-            items: [{ productId: product.id, unitId: null, quantity: 2, sellingPrice: 1000 }],
+            expectedTotal: 1800,
+            items: [{ productId: product.id, unitId: null, quantity: 2, sellingPrice: 1025 }],
           }),
         }),
       );
@@ -558,7 +568,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     const okRes = await makeSale(okTx, pinJson.approvalToken);
     expect(okRes.status).toBe(201);
     const saved = await prisma.transaction.findUnique({ where: { id: okTx } });
-    expect(Number(saved?.totalAmount)).toBe(1750);
+    expect(Number(saved?.totalAmount)).toBe(1800);
     expect(Number(saved?.manualDiscountAmount)).toBe(300);
     expect(Number(saved?.roundingAmount)).toBe(50);
     expect(saved?.discountApprovedBy).toBe(fx.adminId);
@@ -568,7 +578,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     const recentJson = await recent.json();
     const row = recentJson.data.find((item: { id: string }) => item.id === okTx);
     expect(row?.paymentReference).toBe('QRIS-123');
-    expect(row?.cashReceived).toBe(1750);
+    expect(row?.cashReceived).toBe(1800);
   });
 
   it('voids a posted sale, restores batch stock, and excludes it from profit', async () => {
@@ -615,10 +625,21 @@ describe.skipIf(!run)('production must-fix integration', () => {
     expect(saleRes.status).toBe(201);
     expect((await prisma.inventoryBatch.findUnique({ where: { id: batch.id } }))?.currentQty).toBe(8);
 
-    const voidRes = await transactionVoidPost(
+    const ownerHeaders = headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.ownerToken);
+    const adminVoid = await transactionVoidPost(
       new NextRequest(`http://localhost/api/transactions/${txId}/void`, {
         method: 'POST',
         headers,
+        body: JSON.stringify({ reason: 'admin tidak boleh void' }),
+      }),
+      { params: Promise.resolve({ id: txId }) },
+    );
+    expect(adminVoid.status).toBe(403);
+
+    const voidRes = await transactionVoidPost(
+      new NextRequest(`http://localhost/api/transactions/${txId}/void`, {
+        method: 'POST',
+        headers: ownerHeaders,
         body: JSON.stringify({ reason: 'salah input' }),
       }),
       { params: Promise.resolve({ id: txId }) },
@@ -634,7 +655,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
 
     const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const profitRes = await profitGet(
-      new NextRequest(`http://localhost/api/reports/profit?from=${todayWib}&to=${todayWib}`, { headers }),
+      new NextRequest(`http://localhost/api/reports/profit?from=${todayWib}&to=${todayWib}`, { headers: ownerHeaders }),
     );
     const profitJson = await profitRes.json();
     expect(profitJson.items.some((item: { productId: string }) => item.productId === product.id)).toBe(false);
@@ -642,7 +663,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     const replay = await transactionVoidPost(
       new NextRequest(`http://localhost/api/transactions/${txId}/void`, {
         method: 'POST',
-        headers,
+        headers: ownerHeaders,
         body: JSON.stringify({ reason: 'lagi' }),
       }),
       { params: Promise.resolve({ id: txId }) },
@@ -659,6 +680,51 @@ describe.skipIf(!run)('production must-fix integration', () => {
       await prisma.inventoryBatch.delete({ where: { id: batch.id } });
       await prisma.product.delete({ where: { id: product.id } });
     });
+  });
+
+  it('refreshes an active session cookie and accepts only a short expiry grace', async () => {
+    const refresh = (token: string) =>
+      refreshSessionPost(
+        new NextRequest('http://localhost/api/auth/refresh-session', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      );
+    const activeRes = await refresh(fx.adminToken);
+    const activeJson = await activeRes.json();
+    expect(activeRes.status).toBe(200);
+    expect(activeJson.expiresAt).toBeGreaterThan(Date.now() + 7 * 60 * 60 * 1000);
+    expect(activeRes.headers.get('set-cookie') ?? '').toContain('pos_session=');
+
+    const makeExpiredToken = (secondsAgo: number) =>
+      new SignJWT({
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        deviceId: fx.deviceId,
+        role: 'admin',
+        userId: fx.adminId,
+        userName: 'Admin',
+      })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setExpirationTime(Math.floor(Date.now() / 1000) - secondsAgo)
+        .sign(secret);
+
+    expect((await refresh(await makeExpiredToken(60))).status).toBe(200);
+    expect((await refresh(await makeExpiredToken(400))).status).toBe(401);
+
+    const cappedToken = await new SignJWT({
+      tenantId: fx.tenantId,
+      branchId: fx.branchId,
+      deviceId: fx.deviceId,
+      role: 'admin',
+      userId: fx.adminId,
+      userName: 'Admin',
+      sessionStartedAt: Date.now() - 25 * 60 * 60 * 1000,
+    })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setExpirationTime('1h')
+      .sign(secret);
+    expect((await refresh(cappedToken)).status).toBe(401);
   });
 
   it('tracks cash drawer opening/in/out and resolves shift variance', async () => {
@@ -720,7 +786,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     const resolveRes = await shiftResolvePatch(
       new NextRequest(`http://localhost/api/reports/shift/${closeJson.shiftReportId}/resolve`, {
         method: 'PATCH',
-        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.ownerToken),
         body: JSON.stringify({ note: 'sudah dicek' }),
       }),
       { params: Promise.resolve({ id: closeJson.shiftReportId }) },

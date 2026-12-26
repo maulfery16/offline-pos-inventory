@@ -13,6 +13,7 @@ const h = vi.hoisted(() => {
     products: [] as Row[],
     conversions: [] as Row[],
     tiers: [] as Row[],
+    productBranches: [] as Row[],
     failOn: new Set<string>(),
   };
 
@@ -47,6 +48,9 @@ const h = vi.hoisted(() => {
             (c) => c.productId === p.id && c.deletedAt === null,
           ),
           priceTiers: state.tiers.filter((t) => t.productId === p.id && !t.deletedAt),
+          branchProducts: state.productBranches.filter(
+            (b) => b.productId === p.id && b.branchId === 'branch-1',
+          ),
         };
       },
       findFirst: async ({ where }: any) => {
@@ -69,6 +73,25 @@ const h = vi.hoisted(() => {
         const rows = state.products.filter((r) => matches(r, where));
         rows.forEach((r) => Object.assign(r, data));
         return { count: rows.length };
+      },
+    },
+    productBranch: {
+      upsert: async ({ where, update, create }: any) => {
+        const { tenantId, branchId, productId } = where.tenantId_branchId_productId;
+        const existing = state.productBranches.find(
+          (r) =>
+            r.tenantId === tenantId && r.branchId === branchId && r.productId === productId,
+        );
+        if (existing) {
+          Object.assign(existing, update);
+          return { ...existing };
+        }
+        const row = {
+          id: `pb-${state.productBranches.length + 1}`,
+          ...create,
+        };
+        state.productBranches.push(row);
+        return { ...row };
       },
     },
     unitConversion: {
@@ -138,6 +161,7 @@ const h = vi.hoisted(() => {
         products: state.products,
         conversions: state.conversions,
         tiers: state.tiers,
+        productBranches: state.productBranches,
       });
       try {
         return await fn(prisma);
@@ -146,6 +170,7 @@ const h = vi.hoisted(() => {
         state.products = restored.products;
         state.conversions = restored.conversions;
         state.tiers = restored.tiers;
+        state.productBranches = restored.productBranches;
         throw err;
       }
     },
@@ -215,6 +240,7 @@ beforeEach(() => {
   h.state.products = [];
   h.state.conversions = [];
   h.state.tiers = [];
+  h.state.productBranches = [];
   h.state.failOn.clear();
 });
 
@@ -289,6 +315,23 @@ describe('POST /api/products', () => {
     expect(await res.json()).toEqual({ field: 'sku', code: 'DUPLICATE_SKU' });
   });
 
+  it('returns 409 SKU_INACTIVE when the SKU belongs to a soft-deleted product', async () => {
+    h.state.products.push({
+      id: 'p-inactive',
+      tenantId: TENANT,
+      sku: 'SKU-001',
+      deletedAt: new Date(),
+    });
+
+    const res = await createProduct(
+      jsonRequest('http://localhost/api/products', 'POST', basePayload),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body).toMatchObject({ field: 'sku', code: 'SKU_INACTIVE', productId: 'p-inactive' });
+  });
+
   it('returns 409 when two conversion rows use the same unit', async () => {
     const res = await createProduct(
       jsonRequest('http://localhost/api/products', 'POST', {
@@ -339,11 +382,22 @@ describe('PATCH /api/products/[id]', () => {
     h.state.tiers.push({
       id: 'tier-old',
       productId: PRODUCT_ID,
+      branchId: 'branch-1',
       unitId: UNIT_A,
       priceScheme: 'BY_QTY',
       qtyFrom: 1,
       qtyTo: 10,
       price: 7000,
+    });
+    h.state.tiers.push({
+      id: 'tier-other-branch',
+      productId: PRODUCT_ID,
+      branchId: 'branch-2',
+      unitId: UNIT_A,
+      priceScheme: 'BY_QTY',
+      qtyFrom: 1,
+      qtyTo: 10,
+      price: 8000,
     });
 
     const res = await patchProduct(
@@ -358,13 +412,40 @@ describe('PATCH /api/products/[id]', () => {
 
     expect(res.status).toBe(200);
     const activeTiers = h.state.tiers.filter((t) => !t.deletedAt);
-    expect(activeTiers).toHaveLength(1);
-    expect(activeTiers[0]).toMatchObject({
+    expect(activeTiers).toHaveLength(2);
+    expect(activeTiers.find((t) => t.branchId === 'branch-1')).toMatchObject({
       productId: PRODUCT_ID,
       unitId: UNIT_B,
       priceScheme: 'BY_UNIT',
       price: 9000,
     });
+    expect(activeTiers.find((t) => t.branchId === 'branch-2')).toBeDefined();
+    expect(h.state.productBranches).toHaveLength(1);
+    expect(h.state.productBranches[0]).toMatchObject({
+      productId: PRODUCT_ID,
+      branchId: 'branch-1',
+      baseCost: 5000,
+      basePrice: 7500,
+    });
+  });
+
+  it('returns 409 SKU_INACTIVE when renaming to a soft-deleted product SKU', async () => {
+    h.state.products.push(
+      { id: PRODUCT_ID, tenantId: TENANT, sku: 'SKU-OLD', itemType: 'INV', baseUnitId: UNIT_A, deletedAt: null },
+      { id: 'p-inactive', tenantId: TENANT, sku: 'SKU-NEW', deletedAt: new Date() },
+    );
+
+    const res = await patchProduct(
+      jsonRequest(`http://localhost/api/products/${PRODUCT_ID}`, 'PATCH', {
+        ...basePayload,
+        sku: 'SKU-NEW',
+      }),
+      { params: Promise.resolve({ id: PRODUCT_ID }) },
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body).toMatchObject({ field: 'sku', code: 'SKU_INACTIVE', productId: 'p-inactive' });
   });
 });
 

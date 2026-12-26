@@ -11,13 +11,8 @@ import {
 } from 'react-hook-form';
 import { NumericFormat } from 'react-number-format';
 import { Trash2, PlusCircle } from 'lucide-react';
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
+import type { SearchableSelectOption } from '@/shared/components/ui/select';
 import { cn, formatIDR } from '@/shared/utils';
 import type { ProductFormValues } from './schemas';
 
@@ -32,12 +27,6 @@ interface UnitOption {
 // Radix Select tidak punya item bernilai string kosong — sentinel untuk "-- Pilih --"
 const NONE = '__none__';
 
-interface CustomerGroupOption {
-  id: string;
-  name: string;
-  priceLevel: number;
-}
-
 interface PriceTierTableProps {
   fields: FieldArrayWithId<ProductFormValues, 'priceTiers'>[];
   append: UseFieldArrayAppend<ProductFormValues, 'priceTiers'>;
@@ -47,7 +36,8 @@ interface PriceTierTableProps {
   priceScheme: string;
   units: UnitOption[];
   basePrice: number;
-  customerGroups: CustomerGroupOption[];
+  selectedGroupOptions?: Record<string, SearchableSelectOption>;
+  onUnitSelected?: (_unit: UnitOption) => void;
 }
 
 export function PriceTierTable({
@@ -59,13 +49,13 @@ export function PriceTierTable({
   priceScheme,
   units,
   basePrice,
-  customerGroups,
+  selectedGroupOptions = {},
+  onUnitSelected,
 }: PriceTierTableProps) {
   const tiers = useWatch({ control, name: 'priceTiers' }) ?? [];
 
   if (priceScheme === 'SINGLE') return null;
 
-  const sortedGroups = [...customerGroups].sort((a, b) => a.priceLevel - b.priceLevel);
   const colCount = priceScheme === 'BY_QTY' ? 5 : priceScheme === 'BY_LEVEL' ? 4 : 3;
 
   // Satuan produk yang belum punya baris harga → transaksi akan jatuh ke harga dasar
@@ -171,35 +161,38 @@ export function PriceTierTable({
                         <Controller
                           control={control}
                           name={`priceTiers.${index}.unitId`}
-                          render={({ field: f }) => (
-                            <Select
-                              value={f.value || undefined}
-                              onValueChange={(v) => f.onChange(v)}
-                            >
-                              <SelectTrigger
+                          render={({ field: f }) => {
+                            const selectedUnit = units.find((u) => u.id === f.value);
+                            return (
+                              <AsyncSearchableSelect<UnitOption>
+                                endpoint="/api/units"
+                                value={f.value || NONE}
+                                onValueChange={(v) => f.onChange(v === NONE ? '' : v)}
+                                onSelectRow={onUnitSelected}
+                                leadingOptions={[{ value: NONE, label: '-- Pilih --' }]}
+                                selectedOption={
+                                  selectedUnit
+                                    ? {
+                                        value: selectedUnit.id,
+                                        label: `${selectedUnit.code}${selectedUnit.name ? ` (${selectedUnit.name})` : ''}`,
+                                      }
+                                    : null
+                                }
+                                mapOption={(u) => ({
+                                  value: u.id,
+                                  label: `${u.code}${u.name ? ` (${u.name})` : ''}`,
+                                })}
+                                placeholder="-- Pilih --"
+                                searchPlaceholder="Cari satuan…"
+                                emptyMessage="Satuan tidak ditemukan."
                                 className={cn(
                                   'h-8 min-h-0 rounded-[7px] px-2 text-[12px]',
                                   rowErr?.unitId && 'border-[#a52b22]',
                                 )}
-                                aria-label="Satuan harga"
-                                aria-invalid={Boolean(rowErr?.unitId)}
-                              >
-                                <SelectValue placeholder="-- Pilih --" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {units.map((u) => (
-                                  <SelectItem
-                                    key={u.id}
-                                    value={u.id}
-                                    className="py-1.5 text-[12px]"
-                                  >
-                                    {u.code}
-                                    {u.name ? ` (${u.name})` : ''}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          )}
+                                ariaLabel="Satuan harga"
+                              />
+                            );
+                          }}
                         />
                       </td>
 
@@ -260,36 +253,31 @@ export function PriceTierTable({
                               const duplicate = isDuplicateLevel(index);
                               return (
                                 <div className="grid gap-1">
-                                  <Select
-                                    value={f.value ?? undefined}
+                                  <AsyncSearchableSelect<{
+                                    id: string;
+                                    code: string;
+                                    name: string;
+                                    priceLevel: number;
+                                  }>
+                                    endpoint="/api/customer-groups"
+                                    value={f.value ?? NONE}
                                     onValueChange={(v) => f.onChange(v === NONE ? null : v)}
-                                  >
-                                    <SelectTrigger
-                                      className={cn(
-                                        'h-8 min-h-0 rounded-[7px] px-2 text-[12px]',
-                                        (duplicate || rowErr?.customerGroupId) &&
-                                          'border-[#a52b22]',
-                                      )}
-                                      aria-label="Level harga"
-                                      aria-invalid={duplicate || Boolean(rowErr?.customerGroupId)}
-                                    >
-                                      <SelectValue placeholder="-- Pilih Level --" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value={NONE} className="py-1.5 text-[12px]">
-                                        -- Pilih Level --
-                                      </SelectItem>
-                                      {sortedGroups.map((g) => (
-                                        <SelectItem
-                                          key={g.id}
-                                          value={g.id}
-                                          className="py-1.5 text-[12px]"
-                                        >
-                                          Level {g.priceLevel} — {g.name}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
+                                    ariaLabel="Level harga"
+                                    searchPlaceholder="Cari level harga…"
+                                    leadingOptions={[{ value: NONE, label: '-- Pilih Level --' }]}
+                                    selectedOption={
+                                      f.value ? selectedGroupOptions[f.value] ?? null : null
+                                    }
+                                    mapOption={(g) => ({
+                                      value: g.id,
+                                      label: `Level ${g.priceLevel} — ${g.name}`,
+                                    })}
+                                    className={cn(
+                                      'h-8 min-h-0 rounded-[7px] px-2 text-[12px]',
+                                      (duplicate || rowErr?.customerGroupId) &&
+                                        'border-[#a52b22]',
+                                    )}
+                                  />
                                   {duplicate && !rowErr?.customerGroupId && (
                                     <span className="text-[11px] text-[#a52b22]">
                                       Level ini sudah dipakai untuk satuan yang sama

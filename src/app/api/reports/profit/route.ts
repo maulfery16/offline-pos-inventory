@@ -11,7 +11,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // GET /api/reports/profit?from=&to=&branchId=
 export async function GET(request: NextRequest) {
   try {
-    const auth = await authenticateRole(request, ['admin', 'owner']);
+    const auth = await authenticateRole(request, ['owner']);
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const jwtBranchId = request.headers.get('x-branch-id');
@@ -68,11 +68,7 @@ export async function GET(request: NextRequest) {
               select: { name: true, sku: true },
             },
             batchesApplied: {
-              include: {
-                inventoryBatch: {
-                  select: { unitCost: true },
-                },
-              },
+              select: { qtyDeducted: true, costApplied: true },
             },
           },
         },
@@ -99,12 +95,11 @@ export async function GET(request: NextRequest) {
       let txCogs = 0;
       for (const item of tx.items) {
         const revenue = item.quantity * Number(item.sellingPrice) - Number(item.discountAmount);
-        const cogs = item.batchesApplied.reduce((sum: number, b: { qtyDeducted: number; inventoryBatch: { unitCost: unknown } }) => {
-          return sum + b.qtyDeducted * Number(b.inventoryBatch.unitCost);
+        const cogs = item.batchesApplied.reduce((sum: number, b: { qtyDeducted: number; costApplied: unknown }) => {
+          return sum + b.qtyDeducted * Number(b.costApplied);
         }, 0);
         const grossProfit = revenue - cogs;
 
-        totalRevenue += revenue;
         totalCOGS += cogs;
         txRevenue += revenue;
         txCogs += cogs;
@@ -127,6 +122,8 @@ export async function GET(request: NextRequest) {
           });
         }
       }
+      txRevenue += Number(tx.roundingAmount) || 0;
+      totalRevenue += txRevenue;
       const dayKey = new Date(tx.transactionDate.getTime() + 7 * 60 * 60 * 1000)
         .toISOString()
         .slice(0, 10);

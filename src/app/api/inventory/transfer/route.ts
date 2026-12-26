@@ -11,6 +11,7 @@ import { dateFromInput, makeDocNumber, isDocumentBeforeReceipt } from '@/feature
 import { recordMovement } from '@/features/inventory/movements';
 import { isRequestIdConflict } from '@/features/inventory/idempotency';
 import { logError } from '@/core/observability/logger';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
 interface LockedBatch {
   id: string;
@@ -44,30 +45,36 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const docs = await prisma.stockTransfer.findMany({
-      where: { tenantId, OR: [{ branchId }, { toBranchId: branchId }] },
-      orderBy: { transferDate: 'desc' },
-      take: 20,
-      select: {
-        id: true,
-        documentNumber: true,
-        transferDate: true,
-        branchId: true,
-        toBranchId: true,
-        userName: true,
-        notes: true,
-        status: true,
-        voidedAt: true,
-        voidedBy: true,
-        voidReason: true,
-        branch: { select: { name: true } },
-        toBranch: { select: { name: true } },
-        items: { select: { qty: true } },
-      },
-    });
+    const { page, limit, skip } = parsePagination(request.nextUrl.searchParams);
+    const where = { tenantId, OR: [{ branchId }, { toBranchId: branchId }] };
+    const [total, docs] = await Promise.all([
+      prisma.stockTransfer.count({ where }),
+      prisma.stockTransfer.findMany({
+        where,
+        orderBy: { transferDate: 'desc' },
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          documentNumber: true,
+          transferDate: true,
+          branchId: true,
+          toBranchId: true,
+          userName: true,
+          notes: true,
+          status: true,
+          voidedAt: true,
+          voidedBy: true,
+          voidReason: true,
+          branch: { select: { name: true } },
+          toBranch: { select: { name: true } },
+          items: { select: { qty: true } },
+        },
+      }),
+    ]);
 
-    return NextResponse.json(
-      docs.map((doc) => ({
+    return NextResponse.json({
+      data: docs.map((doc) => ({
         id: doc.id,
         documentNumber: doc.documentNumber,
         transferDate: doc.transferDate,
@@ -83,7 +90,8 @@ export async function GET(request: NextRequest) {
         rows: doc.items.length,
         totalQty: doc.items.reduce((sum, item) => sum + item.qty, 0),
       })),
-    );
+      pagination: buildPagination(page, limit, total),
+    });
   } catch (error) {
     logError('[GET /api/inventory/transfer]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

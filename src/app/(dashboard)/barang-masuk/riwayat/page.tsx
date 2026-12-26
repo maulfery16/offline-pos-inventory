@@ -24,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import { cn } from '@/shared/utils';
 import { formatDate, formatIDR } from '@/shared/utils';
 
@@ -36,7 +37,6 @@ export default function RiwayatBarangMasukPage() {
   const [isOwner, setIsOwner] = useState(false);
   const currentBranchId =
     getSessionInfo()?.branchId ?? '';
-  const [branches, setBranches] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [scopeBranch, setScopeBranch] = useState(currentBranchId);
 
   useEffect(() => {
@@ -49,16 +49,6 @@ export default function RiwayatBarangMasukPage() {
     }
     setRoleChecked(true);
   }, [router]);
-
-  useEffect(() => {
-    if (!isOwner) return;
-    apiFetch('/api/branches')
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('failed'))))
-      .then((json: { data?: Array<{ id: string; name: string; code: string }> }) =>
-        setBranches(json.data ?? []),
-      )
-      .catch(() => setBranches([]));
-  }, [isOwner]);
 
   // --- List state -----------------------------------------------------------
   const [q, setQ] = useState('');
@@ -169,22 +159,21 @@ export default function RiwayatBarangMasukPage() {
               )}
             />
             {isOwner && (
-              <Select
+              <AsyncSearchableSelect<{ id: string; name: string; code: string }>
+                endpoint="/api/branches"
                 value={scopeBranch || 'all'}
                 onValueChange={(value) => { setScopeBranch(value); setPage(1); }}
-              >
-                <SelectTrigger aria-label="Filter cabang" className="h-9 w-[220px] text-[13px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Semua cabang</SelectItem>
-                  {branches.map((branch) => (
-                    <SelectItem key={branch.id} value={branch.id}>
-                      {branch.name} · {branch.code}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                leadingOptions={[{ value: 'all', label: 'Semua cabang' }]}
+                mapOption={(branch) => ({
+                  value: branch.id,
+                  label: `${branch.name} · ${branch.code}`,
+                })}
+                placeholder="Semua cabang"
+                searchPlaceholder="Cari cabang…"
+                emptyMessage="Cabang tidak ditemukan."
+                ariaLabel="Filter cabang"
+                className="h-9 min-h-0 w-[220px] text-[13px]"
+              />
             )}
           </div>
 

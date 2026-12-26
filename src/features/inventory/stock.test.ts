@@ -23,6 +23,22 @@ describe('computeInventorySummary', () => {
     expect(summary.lowStockCount).toBe(1);
   });
 
+  it('does not count expired batches as available stock', () => {
+    const products = [{ id: 'expired-stock', itemType: 'INV', reorderPoint: 5 }];
+    const batches = [
+      {
+        productId: 'expired-stock',
+        currentQty: 10,
+        expiryDate: new Date(NOW.getTime() - DAY_MS),
+        isBlocked: false,
+      },
+    ];
+
+    const summary = computeInventorySummary(products, batches, NOW);
+
+    expect(summary.lowStockCount).toBe(1);
+  });
+
   it('counts positive-quantity batches expiring within 30 days including blocked batches', () => {
     const products = [{ id: 'p1', itemType: 'INV', reorderPoint: 0 }];
     const batches = [

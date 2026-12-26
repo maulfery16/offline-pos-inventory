@@ -1,7 +1,7 @@
 'use client';
 
 import { RetailShell } from '@/shared/layouts';
-import { isDeviceRegistered, getSessionToken, getSessionInfo, refreshDeviceTokenIfNeeded } from '@/core/auth/client';
+import { isDeviceRegistered, getSessionToken, getSessionInfo, refreshDeviceTokenIfNeeded, refreshSessionIfNeeded } from '@/core/auth/client';
 import { Loader2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -17,12 +17,31 @@ export default function DashboardLayout({
   useEffect(() => {
     if (isDeviceRegistered() && (getSessionInfo() || getSessionToken())) {
       setAuthState('authorized');
-      void refreshDeviceTokenIfNeeded();
     } else {
       setAuthState('redirecting');
       router.replace('/masuk');
     }
   }, [router]);
+
+  useEffect(() => {
+    if (authState !== 'authorized') return;
+    const refresh = () => {
+      void refreshDeviceTokenIfNeeded();
+      void refreshSessionIfNeeded();
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 5 * 60 * 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [authState]);
 
   if (authState === 'loading') {
     return (

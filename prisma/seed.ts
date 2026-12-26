@@ -431,7 +431,7 @@ async function main() {
   if (!existingKasir) {
     const kasirPinHash = await bcrypt.hash('1234', 12);
     await prisma.user.create({
-      data: { tenantId: tenant.id, name: 'Budi Santoso', email: 'budi@rbbl.id', pinHash: kasirPinHash, role: 'kasir', isActive: true },
+      data: { tenantId: tenant.id, branchId: branch.id, name: 'Budi Santoso', email: 'budi@rbbl.id', pinHash: kasirPinHash, role: 'kasir', isActive: true },
     });
     console.log('  ✔  Kasir dibuat: Budi Santoso — PIN: 1234');
   } else {
@@ -444,7 +444,7 @@ async function main() {
   if (!existingAdmin) {
     const adminUserHash = await bcrypt.hash('admin123', 12);
     await prisma.user.create({
-      data: { tenantId: tenant.id, name: 'Siti Rahayu', email: 'siti@rbbl.id', pinHash: dummyHash, passwordHash: adminUserHash, role: 'admin', isActive: true },
+      data: { tenantId: tenant.id, branchId: branch.id, name: 'Siti Rahayu', email: 'siti@rbbl.id', pinHash: dummyHash, passwordHash: adminUserHash, role: 'admin', isActive: true },
     });
     console.log('  ✔  Admin dibuat: Siti Rahayu — email: siti@rbbl.id  password: admin123');
   } else {
@@ -517,7 +517,19 @@ async function main() {
 
     const product = await prisma.product.upsert({
       where: { tenantId_sku: { tenantId: tenant.id, sku: p.sku } },
-      update: { name: p.name, defaultPrice: p.defaultPrice, reorderPoint: p.reorderPoint, unitId, categoryId, brandId },
+      update: {
+        name: p.name,
+        defaultPrice: p.defaultPrice,
+        basePrice: p.defaultPrice,
+        barcode: p.barcode ?? undefined,
+        baseBarcode: p.barcode ?? null,
+        unitId,
+        baseUnitId: unitId,
+        itemType: 'INV',
+        reorderPoint: p.reorderPoint,
+        categoryId,
+        brandId,
+      },
       create: {
         tenantId: tenant.id,
         sku: p.sku,
@@ -536,6 +548,30 @@ async function main() {
     });
 
     productCount++;
+
+    const batchQty = p.batches.reduce((sum, b) => sum + b.qty, 0);
+    const weightedCost = batchQty > 0
+      ? Math.round(
+          (p.batches.reduce((sum, b) => sum + b.unitCost * b.qty, 0) / batchQty) * 100,
+        ) / 100
+      : 0;
+    await prisma.productBranch.upsert({
+      where: {
+        tenantId_branchId_productId: {
+          tenantId: tenant.id,
+          branchId: branch.id,
+          productId: product.id,
+        },
+      },
+      update: { baseCost: weightedCost, basePrice: p.defaultPrice },
+      create: {
+        tenantId: tenant.id,
+        branchId: branch.id,
+        productId: product.id,
+        baseCost: weightedCost,
+        basePrice: p.defaultPrice,
+      },
+    });
 
     for (const b of p.batches) {
       const existing = await prisma.inventoryBatch.findFirst({

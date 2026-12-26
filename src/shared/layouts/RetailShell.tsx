@@ -21,6 +21,7 @@ import {
   Unplug,
   MoreVertical,
   ChevronDown,
+  Users,
 } from 'lucide-react';
 import {
   clearSessionToken,
@@ -45,6 +46,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 
 interface NavigationChild {
   label: string;
@@ -110,8 +112,18 @@ const mainNavigationItems: NavigationItem[] = [
       { label: 'Supplier',       href: '/supplier' },
     ],
   },
-  { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['admin', 'owner'] },
-  { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['admin', 'owner'] },
+  {
+    label: 'Akun',
+    icon: <Users className="w-[18px] h-[18px]" />,
+    group: 'Akun',
+    roles: ['admin', 'owner'],
+    children: [
+      { label: 'Akun Pengguna', href: '/akun/pengguna' },
+      { label: 'Keamanan Akun', href: '/akun/keamanan' },
+    ],
+  },
+  { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['owner'] },
+  { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['owner'] },
 ];
 
 // Settings sits at the bottom of the rail, next to the user card — the place
@@ -121,13 +133,12 @@ const settingsNavigationItem: NavigationItem = {
   href: '/pengaturan',
   icon: <Settings className="w-[18px] h-[18px]" />,
   group: '',
-  roles: ['admin', 'owner'],
+  roles: ['owner'],
   children: [
-    { label: 'Cabang',     href: '/pengaturan/cabang' },
-    { label: 'Akun Kasir', href: '/pengaturan/kasir' },
-    { label: 'Perangkat',  href: '/pengaturan/perangkat' },
+    { label: 'Cabang',    href: '/pengaturan/cabang' },
+    { label: 'Perangkat', href: '/pengaturan/perangkat' },
     { label: 'Audit Log', href: '/pengaturan/audit' },
-    { label: 'Info Toko',  href: '/pengaturan/info-toko' },
+    { label: 'Info Toko', href: '/pengaturan/info-toko' },
   ],
 };
 
@@ -362,23 +373,11 @@ export const RetailShell: React.FC<RetailShellProps> = ({
 
   const [userRole, setUserRole] = useState<string | null>(null);
   useEffect(() => { setUserRole(decodeSessionRole()); }, []);
-  const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
   const [activeBranchId, setActiveBranchId] = useState<string>('');
   const [switchingBranch, setSwitchingBranch] = useState(false);
   useEffect(() => {
     setActiveBranchId(getSessionInfo()?.branchId ?? '');
   }, []);
-  useEffect(() => {
-    if (userRole !== 'owner') return;
-    let cancelled = false;
-    fetch('/api/branches')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (!cancelled && json?.data) setBranches(json.data);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [userRole]);
   const handleSwitchBranch = async (branchId: string) => {
     if (!branchId || branchId === activeBranchId || switchingBranch) return;
     setSwitchingBranch(true);
@@ -787,18 +786,24 @@ export const RetailShell: React.FC<RetailShellProps> = ({
             </h1>
             {/* Right actions */}
             <div className="flex items-center gap-2 shrink-0">
-              {userRole === 'owner' && branches.length > 0 && (
-                <select
+              {userRole === 'owner' && (
+                <AsyncSearchableSelect<{ id: string; name: string }>
+                  endpoint="/api/branches"
                   value={activeBranchId}
+                  onValueChange={(value) => void handleSwitchBranch(value)}
+                  selectedOption={
+                    activeBranchId && branchName
+                      ? { value: activeBranchId, label: branchName }
+                      : null
+                  }
+                  mapOption={(branch) => ({ value: branch.id, label: branch.name })}
+                  placeholder="Pilih cabang"
+                  searchPlaceholder="Cari cabang…"
+                  emptyMessage="Cabang tidak ditemukan."
+                  ariaLabel="Pindah cabang aktif"
                   disabled={switchingBranch}
-                  onChange={(e) => void handleSwitchBranch(e.target.value)}
-                  aria-label="Pindah cabang aktif"
-                  className="h-9 rounded-[8px] border border-[#cbd2dc] bg-white px-2 text-[12px] text-[#182230] focus:outline-none focus:border-[#0f6d5f]"
-                >
-                  {branches.map((branch) => (
-                    <option key={branch.id} value={branch.id}>{branch.name}</option>
-                  ))}
-                </select>
+                  className="h-9 min-h-0 w-auto min-w-[120px] rounded-[8px] px-2.5 text-[12px]"
+                />
               )}
               {headerActions}
             </div>

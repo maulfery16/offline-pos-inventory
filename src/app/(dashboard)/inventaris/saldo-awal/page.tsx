@@ -8,14 +8,18 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { useInventoryStock } from '@/features/inventory/hooks/useInventoryStock';
+import { useInventoryProducts } from '@/features/inventory/hooks/useInventoryProducts';
+import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
+import { resolveBarcode } from '@/features/pos/barcodeResolver';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { cn, formatDate, formatIDR } from '@/shared/utils';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle,
 } from '@/shared/components/ui/dialog';
-import { SearchableSelect } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 interface OpeningRow {
   key: string;
@@ -61,9 +65,7 @@ const newRow = (): OpeningRow => ({
 
 export default function SaldoAwalPage() {
   const router = useRouter();
-  const { stock, error: stockError, refetch: refetchStock } = useInventoryStock();
-  const products = useMemo(() => stock?.products ?? [], [stock]);
-  const units = useMemo(() => stock?.units ?? [], [stock]);
+  const { products, units, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -80,7 +82,11 @@ export default function SaldoAwalPage() {
   const requestIdRef = useRef(crypto.randomUUID());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [result, setResult] = useState<{ documentNumber: string; totalQty: number; totalCost: number; rows: number } | null>(null);
-  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
+  const [history, setHistory] = useState<{
+    data: HistoryEntry[];
+    pagination: { page: number; limit: number; total: number; totalPages: number };
+  } | null>(null);
+  const [historyPageSize, setHistoryPageSize] = useState<PageSize>(10);
   const [historyError, setHistoryError] = useState(false);
   const [voidTarget, setVoidTarget] = useState<HistoryEntry | null>(null);
   const [voidReason, setVoidReason] = useState('');
@@ -99,23 +105,39 @@ export default function SaldoAwalPage() {
     const codeById = new Map(units.map((unit) => [unit.id, unit.code]));
     return new Map(stockProducts.map((product) => [product.id, product.baseUnitId ? codeById.get(product.baseUnitId) : undefined]));
   }, [units, stockProducts]);
-  const productOptions = useMemo(
-    () => stockProducts
-      .map((product) => ({ value: product.id, label: `${product.name} · ${product.sku}` }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'id')),
-    [stockProducts],
-  );
 
-  const loadHistory = useCallback(async () => {
+  useKeyboardScanner((rawCode) => {
+    const match = resolveBarcode(rawCode, stockProducts, unitConversions);
+    if (!match) {
+      toast.error('Barcode tidak ditemukan.');
+      return;
+    }
+    setRows((prev) => {
+      const emptyIndex = prev.findIndex((row) => !row.productId);
+      if (emptyIndex >= 0) {
+        return prev.map((row, index) =>
+          index === emptyIndex ? { ...row, productId: match.product.id } : row,
+        );
+      }
+      return [...prev, { ...newRow(), productId: match.product.id }];
+    });
+    toast.success(`${match.product.name} ditambahkan ke baris saldo awal.`);
+  }, { captureInputs: true, minLength: 4 });
+
+  const loadHistory = useCallback(async (targetPage = 1, targetSize = historyPageSize) => {
     setHistoryError(false);
     try {
-      const res = await apiFetch('/api/inventory/opening');
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(targetSize),
+      });
+      const res = await apiFetch(`/api/inventory/opening?${params.toString()}`);
       if (!res.ok) throw new Error('failed');
       setHistory(await res.json());
     } catch {
       setHistoryError(true);
     }
-  }, []);
+  }, [historyPageSize]);
 
   useEffect(() => {
     if (isAdmin) void loadHistory();
@@ -246,7 +268,7 @@ export default function SaldoAwalPage() {
   if (!isAdmin) return null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link
@@ -342,10 +364,17 @@ export default function SaldoAwalPage() {
               )}>
                 <label className="grid min-w-0 gap-1 text-xs font-medium text-[#5a6675]">
                   Produk
-                  <SearchableSelect
+                  <AsyncSearchableSelect<{ id: string; name: string; sku: string }>
+                    endpoint="/api/products"
+                    extraQuery="stockOnly=1"
                     value={row.productId}
                     onValueChange={(value) => updateRow(row.key, { productId: value })}
-                    options={productOptions}
+                    selectedOption={
+                      product
+                        ? { value: product.id, label: `${product.name} · ${product.sku}` }
+                        : null
+                    }
+                    mapOption={(p) => ({ value: p.id, label: `${p.name} · ${p.sku}` })}
                     placeholder={`Baris ${index + 1}: pilih produk…`}
                     searchPlaceholder="Cari nama atau SKU…"
                     emptyMessage="Produk tidak ditemukan."
@@ -455,7 +484,7 @@ export default function SaldoAwalPage() {
       <section className="rounded-[14px] border border-[#e2e6ec] bg-white">
         <div className="border-b border-[#e2e6ec] p-4 lg:p-5">
           <h2 className="m-0 text-[15px] font-semibold">Saldo awal terakhir</h2>
-          <p className="m-0 mt-1 text-xs text-[#5a6675]">Dua puluh dokumen terakhir di cabang ini.</p>
+          <p className="m-0 mt-1 text-xs text-[#5a6675]">Riwayat dokumen saldo awal di cabang ini.</p>
         </div>
         <div className="p-4 lg:p-5">
           {historyError ? (
@@ -466,11 +495,11 @@ export default function SaldoAwalPage() {
             <p className="m-0 flex items-center gap-2 text-[13px] text-[#5a6675]">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Memuat riwayat…
             </p>
-          ) : history.length === 0 ? (
+          ) : history.data.length === 0 ? (
             <p className="m-0 text-[13px] text-[#5a6675]">Belum ada saldo awal tercatat.</p>
           ) : (
             <ul className="m-0 grid list-none gap-2 p-0">
-              {history.map((entry) => (
+              {history.data.map((entry) => (
                 <li
                   key={entry.id}
                   className={cn(
@@ -517,6 +546,19 @@ export default function SaldoAwalPage() {
                 </li>
               ))}
             </ul>
+          )}
+          {history && history.data.length > 0 && (
+            <TablePagination
+              page={history.pagination.page}
+              pageSize={historyPageSize}
+              total={history.pagination.total}
+              totalPages={history.pagination.totalPages}
+              onPageChange={(next) => void loadHistory(next, historyPageSize)}
+              onPageSizeChange={(size) => {
+                setHistoryPageSize(size);
+                void loadHistory(1, size);
+              }}
+            />
           )}
         </div>
       </section>

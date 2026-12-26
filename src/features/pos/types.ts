@@ -25,6 +25,7 @@ export interface PosProduct {
   priceScheme: string;
   baseUnitId: string | null;
   baseBarcode: string | null;
+  barcode: string | null;
   reorderPoint: number;
   trackExpiry: boolean;
   unitConversions: PosUnitConversion[];

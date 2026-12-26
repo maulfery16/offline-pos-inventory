@@ -17,6 +17,7 @@ import { isDocumentBeforeReceipt } from '@/features/inventory/documents';
 import { recordMovement } from '@/features/inventory/movements';
 import { isRequestIdConflict } from '@/features/inventory/idempotency';
 import { logError } from '@/core/observability/logger';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
 interface LockedBatch {
   id: string;
@@ -50,26 +51,31 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const opnames = await prisma.stockOpname.findMany({
-      where: { tenantId, branchId },
-      orderBy: { countedAt: 'desc' },
-      take: 20,
-      select: {
-        id: true,
-        documentNumber: true,
-        countedAt: true,
-        userName: true,
-        notes: true,
-        status: true,
-        voidedAt: true,
-        voidedBy: true,
-        voidReason: true,
-        items: { select: { delta: true } },
-      },
-    });
+    const { page, limit, skip } = parsePagination(request.nextUrl.searchParams);
+    const [total, opnames] = await Promise.all([
+      prisma.stockOpname.count({ where: { tenantId, branchId } }),
+      prisma.stockOpname.findMany({
+        where: { tenantId, branchId },
+        orderBy: { countedAt: 'desc' },
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          documentNumber: true,
+          countedAt: true,
+          userName: true,
+          notes: true,
+          status: true,
+          voidedAt: true,
+          voidedBy: true,
+          voidReason: true,
+          items: { select: { delta: true } },
+        },
+      }),
+    ]);
 
-    return NextResponse.json(
-      opnames.map((opname) => ({
+    return NextResponse.json({
+      data: opnames.map((opname) => ({
         id: opname.id,
         documentNumber: opname.documentNumber,
         countedAt: opname.countedAt,
@@ -83,7 +89,8 @@ export async function GET(request: NextRequest) {
         adjustedRows: opname.items.filter((item) => item.delta !== 0).length,
         totalDelta: opname.items.reduce((sum, item) => sum + item.delta, 0),
       })),
-    );
+      pagination: buildPagination(page, limit, total),
+    });
   } catch (error) {
     logError('[GET /api/inventory/opname]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
@@ -145,7 +152,18 @@ export async function POST(request: NextRequest) {
         const productIds = Array.from(new Set(rows.map((row) => row.productId)));
         const products = await tx.product.findMany({
           where: { id: { in: productIds }, tenantId, deletedAt: null },
-          select: { id: true, name: true, sku: true, baseCost: true, itemType: true },
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            baseCost: true,
+            itemType: true,
+            branchProducts: {
+              where: { branchId },
+              take: 1,
+              select: { baseCost: true },
+            },
+          },
         });
         const productById = new Map(products.map((product) => [product.id, product]));
 
@@ -288,6 +306,9 @@ export async function POST(request: NextRequest) {
           // No system batch: only a positive find creates stock. A zero find is
           // not a batch, so it is not written.
           if (row.physicalQty === 0) continue;
+          const branchBaseCost = Number(
+            product.branchProducts?.[0]?.baseCost ?? product.baseCost,
+          );
 
           const created = await tx.inventoryBatch.create({
             data: {
@@ -297,7 +318,7 @@ export async function POST(request: NextRequest) {
               batchNumber: row.batchNumber?.trim() || `OPN-${documentNumber}`,
               receivedDate: countedAt,
               expiryDate: row.expiryDate ? new Date(`${row.expiryDate}T00:00:00.000Z`) : null,
-              unitCost: Number(product.baseCost),
+              unitCost: branchBaseCost,
               initialQty: 0,
               currentQty: row.physicalQty,
             },
@@ -312,7 +333,7 @@ export async function POST(request: NextRequest) {
             batchNumber: created.batchNumber,
             type: 'opname',
             qtyDelta: row.physicalQty,
-            unitCost: Number(product.baseCost),
+            unitCost: branchBaseCost,
             referenceType: 'opname',
             referenceId: opname.id,
             referenceNumber: documentNumber,

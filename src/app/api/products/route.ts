@@ -2,7 +2,9 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
-import { productFormSchema } from '@/features/produk/schemas';import { ITEM_TYPE } from '@/shared/constants/itemType';
+import { productFormSchema } from '@/features/produk/schemas';
+import { resolveBranchPricing } from '@/features/produk/branchPricing';
+import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { requireRole, requireActiveDevice } from '@/core/auth/requireRole';
 import { validateProductReferences } from '@/features/produk/references';
 import { logError } from '@/core/observability/logger';
@@ -12,6 +14,7 @@ export async function GET(request: NextRequest) {
     const denied = await requireActiveDevice(request);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
@@ -46,6 +49,7 @@ export async function GET(request: NextRequest) {
     const itemType = (Object.values(ITEM_TYPE) as string[]).includes(itemTypeFilter ?? '')
       ? itemTypeFilter!
       : null;
+    const stockOnly = searchParams.get('stockOnly') === '1';
     const unitId = uuid(searchParams.get('unitId'));
     const categoryId = uuid(searchParams.get('categoryId'));
     const brandId = uuid(searchParams.get('brandId'));
@@ -53,6 +57,7 @@ export async function GET(request: NextRequest) {
       tenantId,
       ...deletedFilter,
       ...(itemType ? { itemType } : {}),
+      ...(stockOnly ? { itemType: { notIn: [ITEM_TYPE.SRV, ITEM_TYPE.NON_INV] } } : {}),
       ...(unitId ? { unitId } : {}),
       ...(categoryId ? { categoryId } : {}),
       ...(brandId ? { brandId } : {}),
@@ -77,6 +82,17 @@ export async function GET(request: NextRequest) {
           unitRef: { select: { code: true, name: true } },
           categoryRef: { select: { id: true, name: true } },
           brandRef: { select: { id: true, name: true } },
+          branchProducts: {
+            where: branchId ? { branchId } : { branchId: '00000000-0000-0000-0000-000000000000' },
+            take: 1,
+            select: {
+              baseCost: true,
+              basePrice: true,
+              priceScheme: true,
+              margin: true,
+              autoUpdatePrice: true,
+            },
+          },
           _count: {
             select: {
               inventoryBatches: {
@@ -89,7 +105,10 @@ export async function GET(request: NextRequest) {
       prisma.product.count({ where }),
     ]);
     return NextResponse.json({
-      data: products,
+      data: products.map(({ branchProducts, ...product }) => ({
+        ...product,
+        ...resolveBranchPricing(product, branchProducts?.[0]),
+      })),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
   } catch (error) {
@@ -103,8 +122,12 @@ export async function POST(request: NextRequest) {
     const denied = await requireRole(request, ['admin']);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
+    }
+    if (!branchId) {
+      return NextResponse.json({ error: 'Missing branch context' }, { status: 401 });
     }
 
     const body = await request.json();
@@ -148,12 +171,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: refError }, { status: 400 });
     }
 
-    // SKU uniqueness check
+    // SKU uniqueness check includes soft-deleted rows because the DB unique key covers them.
     const existingBySku = await prisma.product.findFirst({
-      where: { tenantId, sku, deletedAt: null },
-      select: { id: true },
+      where: { tenantId, sku },
+      select: { id: true, deletedAt: true },
     });
     if (existingBySku) {
+      if (existingBySku.deletedAt) {
+        return NextResponse.json(
+          {
+            field: 'sku',
+            code: 'SKU_INACTIVE',
+            error: 'Kode item sudah dipakai produk nonaktif. Aktifkan kembali produk lama.',
+            productId: existingBySku.id,
+          },
+          { status: 409 },
+        );
+      }
       return NextResponse.json({ field: 'sku', code: 'DUPLICATE_SKU' }, { status: 409 });
     }
 
@@ -217,6 +251,27 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      await tx.productBranch.upsert({
+        where: { tenantId_branchId_productId: { tenantId, branchId, productId: created.id } },
+        update: {
+          baseCost,
+          basePrice,
+          priceScheme,
+          margin,
+          autoUpdatePrice,
+        },
+        create: {
+          tenantId,
+          branchId,
+          productId: created.id,
+          baseCost,
+          basePrice,
+          priceScheme,
+          margin,
+          autoUpdatePrice,
+        },
+      });
+
       if (conversions.length > 0) {
         await tx.unitConversion.createMany({
           data: conversions.map((c) => ({
@@ -235,6 +290,7 @@ export async function POST(request: NextRequest) {
           data: priceTiers.map((t) => ({
             productId: created.id,
             unitId: t.unitId,
+            branchId,
             priceScheme,
             qtyFrom: t.qtyFrom ?? null,
             qtyTo: t.qtyTo ?? null,
@@ -252,6 +308,17 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     );
   } catch (error: unknown) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: unknown }).code === 'P2002'
+    ) {
+      return NextResponse.json(
+        { field: 'sku', code: 'DUPLICATE_SKU', error: 'Kode item sudah digunakan' },
+        { status: 409 },
+      );
+    }
     logError('[POST /api/products]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

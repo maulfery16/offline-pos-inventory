@@ -72,8 +72,17 @@ export async function POST(
   try {
     const result = await prisma.$transaction(
       async (tx) => {
+        await tx.$queryRaw`
+          SELECT id FROM stock_transfers
+          WHERE id = ${id}::uuid AND "tenantId" = ${tenantId}::uuid
+          FOR UPDATE
+        `;
         const doc = await tx.stockTransfer.findFirst({
-          where: { id: id, tenantId, branchId },
+          where: {
+            id,
+            tenantId,
+            OR: [{ branchId }, { toBranchId: branchId }],
+          },
           select: {
             id: true,
             documentNumber: true,

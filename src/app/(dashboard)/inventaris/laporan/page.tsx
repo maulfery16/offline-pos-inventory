@@ -9,10 +9,10 @@ import {
   apiFetch, decodeSessionRole, getSessionInfo,
 } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import { buildInventoryReportCsv } from '@/features/inventory/report';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 interface ReportRow {
   productId: string;
@@ -40,6 +40,7 @@ interface ReportData {
     currentValue: number;
   };
   rows: ReportRow[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
 const todayInput = (): string => {
@@ -56,7 +57,6 @@ export default function LaporanPersediaanPage() {
   const [isOwner, setIsOwner] = useState(false);
   const currentBranchId =
     getSessionInfo()?.branchId ?? '';
-  const [branches, setBranches] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [scopeBranch, setScopeBranch] = useState(currentBranchId);
   useEffect(() => {
     const role = decodeSessionRole();
@@ -68,29 +68,30 @@ export default function LaporanPersediaanPage() {
     }
   }, [router]);
 
-  useEffect(() => {
-    if (!isOwner) return;
-    apiFetch('/api/branches')
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('failed'))))
-      .then((json: { data?: Array<{ id: string; name: string; code: string }> }) =>
-        setBranches(json.data ?? []),
-      )
-      .catch(() => setBranches([]));
-  }, [isOwner]);
-
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(todayInput);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
   const [data, setData] = useState<ReportData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setPage(1);
+  }, [from, to, scopeBranch]);
 
   const load = useCallback(async () => {
     setIsLoading(true);
     setError('');
     try {
-      const res = await apiFetch(
-        `/api/reports/inventory?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${scopeBranch ? `&branchId=${encodeURIComponent(scopeBranch)}` : ''}`,
-      );
+      const params = new URLSearchParams({
+        from,
+        to,
+        page: String(page),
+        limit: String(pageSize),
+      });
+      if (scopeBranch) params.set('branchId', scopeBranch);
+      const res = await apiFetch(`/api/reports/inventory?${params.toString()}`);
       if (!res.ok) throw new Error('failed');
       setData((await res.json()) as ReportData);
     } catch {
@@ -99,7 +100,7 @@ export default function LaporanPersediaanPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [from, to, scopeBranch]);
+  }, [from, to, scopeBranch, page, pageSize]);
 
   useEffect(() => {
     if (isAdmin) void load();
@@ -119,7 +120,7 @@ export default function LaporanPersediaanPage() {
   if (!isAdmin) return null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link
@@ -161,19 +162,21 @@ export default function LaporanPersediaanPage() {
           {isOwner && (
             <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">
               Cabang
-              <Select value={scopeBranch} onValueChange={setScopeBranch}>
-                <SelectTrigger aria-label="Pilih cabang laporan" className="min-h-[40px] w-[220px] text-[13px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Semua cabang</SelectItem>
-                  {branches.map((branch) => (
-                    <SelectItem key={branch.id} value={branch.id}>
-                      {branch.name} · {branch.code}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <AsyncSearchableSelect<{ id: string; name: string; code: string }>
+                endpoint="/api/branches"
+                value={scopeBranch || 'all'}
+                onValueChange={(value) => setScopeBranch(value)}
+                leadingOptions={[{ value: 'all', label: 'Semua cabang' }]}
+                mapOption={(branch) => ({
+                  value: branch.id,
+                  label: `${branch.name} · ${branch.code}`,
+                })}
+                placeholder="Semua cabang"
+                searchPlaceholder="Cari cabang…"
+                emptyMessage="Cabang tidak ditemukan."
+                ariaLabel="Pilih cabang laporan"
+                className="min-h-[40px] w-[220px] text-[13px]"
+              />
             </label>
           )}
           <label className="grid gap-1.5 text-xs font-medium text-[#5a6675]">
@@ -261,7 +264,7 @@ export default function LaporanPersediaanPage() {
                 <tbody>
                   {data.rows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-sm text-[#5a6675]">
+                      <td colSpan={7} className="p-8 text-left text-sm text-[#5a6675] sm:text-center">
                         Tidak ada mutasi pada rentang ini.
                       </td>
                     </tr>
@@ -289,6 +292,17 @@ export default function LaporanPersediaanPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={data.pagination.page}
+              pageSize={pageSize}
+              total={data.pagination.total}
+              totalPages={data.pagination.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           </section>
         </>
       ) : null}

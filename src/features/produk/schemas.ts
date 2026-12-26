@@ -82,10 +82,21 @@ export const productFormSchema = productDataUmumSchema
       ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
 
     // Satuan konversi tidak boleh sama dengan satuan dasar — blok submit
+    const seenBarcodes = new Set<string>();
+    const baseBarcode = data.baseBarcode?.trim();
     data.conversions.forEach((c, i) => {
       if (c.unitId === data.baseUnitId) {
         issue(['conversions', i, 'unitId'], 'Satuan tidak boleh sama dengan satuan dasar');
       }
+      const barcode = c.barcode?.trim();
+      if (!barcode) return;
+      if (seenBarcodes.has(barcode)) {
+        issue(['conversions', i, 'barcode'], 'Barcode tidak boleh sama dengan barcode lain pada produk ini');
+      }
+      if (baseBarcode && barcode === baseBarcode) {
+        issue(['conversions', i, 'barcode'], 'Barcode tidak boleh sama dengan barcode satuan dasar');
+      }
+      seenBarcodes.add(barcode);
     });
 
     // Harga hanya berlaku untuk satuan yang benar-benar bisa dijual produk ini

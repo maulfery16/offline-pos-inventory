@@ -27,6 +27,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/shared/components/ui/table';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -236,9 +238,14 @@ function InlineNewRow({
 // ---------------------------------------------------------------------------
 
 export default function SatuanPage() {
-  const { units, isLoading, error, refetch } = useUnits();
-
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
   const [search, setSearch] = useState('');
+  const { units, pagination, isLoading, error, refetch } = useUnits({
+    page,
+    limit: pageSize,
+    search,
+  });
   const filteredUnits = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return units;
@@ -437,12 +444,12 @@ export default function SatuanPage() {
         </div>
 
         {/* Search */}
-        {!isLoading && units.length > 0 && (
+        {!isLoading && (units.length > 0 || Boolean(search.trim())) && (
           <div className="mb-3">
             <input
               type="search"
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={e => { setSearch(e.target.value); setPage(1); }}
               placeholder="Cari kode atau keterangan…"
               aria-label="Cari satuan"
               className={cn(
@@ -470,7 +477,7 @@ export default function SatuanPage() {
               Coba lagi
             </button>
           </div>
-        ) : units.length === 0 && !state.isAddingNew ? (
+        ) : units.length === 0 && !search.trim() && !state.isAddingNew ? (
           /* Empty state (Req 2.5) */
           <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
             <p className="text-[13px] text-[#8a94a3]">
@@ -485,7 +492,7 @@ export default function SatuanPage() {
               Tidak ada satuan yang cocok dengan &ldquo;{search}&rdquo;.
             </p>
             <button
-              onClick={() => setSearch('')}
+              onClick={() => { setSearch(''); setPage(1); }}
               className="rounded-[8px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] transition-colors"
             >
               Reset Pencarian
@@ -675,6 +682,19 @@ export default function SatuanPage() {
               )}
             </ul>
           </>
+        )}
+        {!isLoading && pagination.total > 0 && (
+          <TablePagination
+            page={pagination.page}
+            pageSize={pageSize}
+            total={pagination.total}
+            totalPages={pagination.totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         )}
       </div>
 

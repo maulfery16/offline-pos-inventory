@@ -5,12 +5,16 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, BookOpen, Download, Loader2 } from 'lucide-react';
 
-import { useInventoryStock } from '@/features/inventory/hooks/useInventoryStock';
-import { useCategories } from '@/features/categories/hooks/useCategories';
+import { useInventoryProducts } from '@/features/inventory/hooks/useInventoryProducts';
+import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
+import { resolveBarcode } from '@/features/pos/barcodeResolver';
+import { toast } from 'sonner';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { cn, formatDateTime } from '@/shared/utils';
 import { escapeCsvCell } from '@/shared/utils/csv';
-import { SearchableSelect } from '@/shared/components/ui/select';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 import { MOVEMENT_TYPE_LABELS } from '@/features/inventory/movements';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 
@@ -35,13 +39,12 @@ interface CardData {
   from: string | null;
   to: string | null;
   movements: Movement[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
 export default function KartuStokPage() {
   const router = useRouter();
-  const { stock, error: stockError, refetch: refetchStock } = useInventoryStock();
-  const products = useMemo(() => stock?.products ?? [], [stock]);
-  const { categories } = useCategories();
+  const { products: allProducts, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -56,24 +59,28 @@ export default function KartuStokPage() {
   const [data, setData] = useState<CardData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
 
-  const categoryNameById = useMemo(
-    () => new Map(categories.map((category) => [category.id, category.name])),
-    [categories],
+  useEffect(() => {
+    setPage(1);
+  }, [productId, from, to]);
+
+  const products = useMemo(
+    () => allProducts.filter((product) => product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV),
+    [allProducts],
   );
   const productById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
 
-  const options = useMemo(
-    () =>
-      products
-        .filter((product) => product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV)
-        .map((product) => ({
-          value: product.id,
-          label: `${product.name} · ${product.sku}`,
-        }))
-        .sort((a, b) => a.label.localeCompare(b.label, 'id')),
-    [products],
-  );
+  useKeyboardScanner((rawCode) => {
+    const match = resolveBarcode(rawCode, allProducts, unitConversions);
+    if (!match) {
+      toast.error('Barcode tidak ditemukan.');
+      return;
+    }
+    setProductId(match.product.id);
+    toast.success(`${match.product.name} ditampilkan.`);
+  }, { captureInputs: true, minLength: 4 });
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -89,7 +96,11 @@ export default function KartuStokPage() {
     let cancelled = false;
     setIsLoading(true);
     setError('');
-    const params = new URLSearchParams({ productId });
+    const params = new URLSearchParams({
+      productId,
+      page: String(page),
+      limit: String(pageSize),
+    });
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     apiFetch(`/api/inventory/movements?${params.toString()}`)
@@ -112,7 +123,7 @@ export default function KartuStokPage() {
     return () => {
       cancelled = true;
     };
-  }, [productId, from, to]);
+  }, [productId, from, to, page, pageSize]);
 
   const totals = useMemo(() => {
     if (!data) return { in: 0, out: 0 };
@@ -154,10 +165,9 @@ export default function KartuStokPage() {
   if (!isAdmin) return null;
 
   const selected = productId ? productById.get(productId) : undefined;
-  const category = selected?.categoryId ? categoryNameById.get(selected.categoryId) : null;
-
+  const category = selected?.categoryName ?? null;
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link
@@ -178,10 +188,20 @@ export default function KartuStokPage() {
         <div className="flex flex-wrap items-end gap-3">
           <label className="grid flex-1 min-w-[240px] max-w-[460px] gap-1.5 text-xs font-medium text-[#5a6675]">
             Pilih produk
-            <SearchableSelect
+            <AsyncSearchableSelect<{ id: string; name: string; sku: string }>
+              endpoint="/api/products"
+              extraQuery="stockOnly=1"
               value={productId}
               onValueChange={setProductId}
-              options={options}
+              selectedOption={
+                selected
+                  ? { value: selected.id, label: `${selected.name} · ${selected.sku}` }
+                  : null
+              }
+              mapOption={(product) => ({
+                value: product.id,
+                label: `${product.name} · ${product.sku}`,
+              })}
               placeholder="Cari nama atau SKU…"
               searchPlaceholder="Ketik nama atau SKU…"
               emptyMessage="Produk tidak ditemukan."
@@ -256,9 +276,7 @@ export default function KartuStokPage() {
               </div>
               <div className="flex flex-col items-end gap-2">
                 <p className="m-0 text-xs text-[#5a6675]">
-                  {data.hasMore
-                    ? 'Menampilkan 300 mutasi terbaru; saldo awal mencakup mutasi lama.'
-                    : `${data.movements.length} mutasi`}
+                  {`${data.pagination.total} mutasi`}
                 </p>
                 <button
                   type="button"
@@ -360,6 +378,17 @@ export default function KartuStokPage() {
                 </table>
               </div>
             )}
+            <TablePagination
+              page={data.pagination.page}
+              pageSize={pageSize}
+              total={data.pagination.total}
+              totalPages={data.pagination.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           </section>
         </>
       ) : null}

@@ -7,6 +7,7 @@ import type { Prisma } from '@prisma/client';
 import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving';
 import { recordMovement } from '@/features/inventory/movements';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
+import { resolveBranchPricing } from '@/features/produk/branchPricing';
 import { authenticateRole } from '@/core/auth/requireRole';
 import {
   isDuplicateInvoiceConflict,
@@ -50,6 +51,8 @@ interface ResolvedLine {
   discount: number;
   autoUpdatePrice: boolean;
   margin: number;
+  fallbackPrice: number;
+  fallbackScheme: string;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -248,9 +251,24 @@ export async function POST(request: NextRequest) {
           id: true,
           baseUnitId: true,
           unitId: true,
+          baseCost: true,
+          basePrice: true,
+          defaultPrice: true,
+          priceScheme: true,
           autoUpdatePrice: true,
           margin: true,
           trackExpiry: true,
+          branchProducts: {
+            where: { branchId: receiptBranchId },
+            take: 1,
+            select: {
+              baseCost: true,
+              basePrice: true,
+              priceScheme: true,
+              margin: true,
+              autoUpdatePrice: true,
+            },
+          },
         },
       });
       if (!product) {
@@ -306,6 +324,7 @@ export async function POST(request: NextRequest) {
         factor = conversion.conversionFactor;
       }
 
+      const pricing = resolveBranchPricing(product, product.branchProducts?.[0]);
       resolved.push({
         item,
         productId: product.id,
@@ -315,8 +334,10 @@ export async function POST(request: NextRequest) {
         bonusQty,
         unitCost,
         discount,
-        autoUpdatePrice: product.autoUpdatePrice,
-        margin: Number(product.margin),
+        autoUpdatePrice: pricing.autoUpdatePrice,
+        margin: pricing.margin,
+        fallbackPrice: pricing.basePrice,
+        fallbackScheme: pricing.priceScheme,
       });
     }
 
@@ -399,32 +420,34 @@ export async function POST(request: NextRequest) {
           createdAt: receivedDate,
         });
 
-        // iPos-style: purchasing updates the item's HPP. When the item opts in,
-        // its selling price is recalculated from the master margin.
-        await prismaTx.product.update({
-          where: { id: line.productId },
-          data: {
+        // iPos-style: purchasing updates HPP for this branch only. When the item
+        // opts in, its branch selling price is recalculated from the branch margin.
+        const updatedPrice = line.autoUpdatePrice
+          ? sellingPriceFromMargin(cost.baseUnitCost, line.margin)
+          : undefined;
+        await prismaTx.productBranch.upsert({
+          where: {
+            tenantId_branchId_productId: {
+              tenantId,
+              branchId: receiptBranchId,
+              productId: line.productId,
+            },
+          },
+          update: {
             baseCost: cost.baseUnitCost,
-            ...(line.autoUpdatePrice
-              ? {
-                  basePrice: sellingPriceFromMargin(cost.baseUnitCost, line.margin),
-                  defaultPrice: sellingPriceFromMargin(cost.baseUnitCost, line.margin),
-                }
-              : {}),
+            ...(updatedPrice !== undefined ? { basePrice: updatedPrice } : {}),
+          },
+          create: {
+            tenantId,
+            branchId: receiptBranchId,
+            productId: line.productId,
+            baseCost: cost.baseUnitCost,
+            basePrice: updatedPrice ?? line.fallbackPrice,
+            priceScheme: line.fallbackScheme,
+            margin: line.margin,
+            autoUpdatePrice: line.autoUpdatePrice,
           },
         });
-
-        // Keep every unit cost consistent with the new base HPP.
-        const conversions = await prismaTx.unitConversion.findMany({
-          where: { tenantId, productId: line.productId, deletedAt: null },
-          select: { id: true, conversionFactor: true },
-        });
-        for (const conversion of conversions) {
-          await prismaTx.unitConversion.update({
-            where: { id: conversion.id },
-            data: { unitCost: roundMoney(cost.baseUnitCost * conversion.conversionFactor) },
-          });
-        }
       }
     });
 

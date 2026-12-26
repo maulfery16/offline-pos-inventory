@@ -1,13 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const state = vi.hoisted(() => ({ deviceActive: true }));
+const state = vi.hoisted(() => ({ deviceActive: true, userActive: true }));
 
 vi.mock('@/core/db/prisma', () => ({
   prisma: {
     device: {
       findFirst: vi.fn(async () =>
         state.deviceActive ? { id: 'device-1' } : null,
+      ),
+    },
+    user: {
+      findFirst: vi.fn(async () =>
+        state.userActive ? { id: 'user-1' } : null,
       ),
     },
   },
@@ -19,6 +24,7 @@ vi.mock('./index', () => ({
     branchId: 'branch-1',
     deviceId: 'device-1',
     role: token === 'owner-token' ? 'owner' : token === 'device-token' ? 'device' : 'kasir',
+    ...(token === 'user-token' ? { userId: 'user-1' } : {}),
   })),
 }));
 
@@ -39,6 +45,7 @@ function request(token: string, overrides: Record<string, string> = {}) {
 describe('requireRole', () => {
   beforeEach(() => {
     state.deviceActive = true;
+    state.userActive = true;
   });
 
   it('lets an owner through an admin-only check', async () => {
@@ -66,6 +73,12 @@ describe('requireRole', () => {
   it('rejects a revoked device', async () => {
     state.deviceActive = false;
     const res = await requireRole(request('owner-token'), ['admin']);
+    expect(res?.status).toBe(401);
+  });
+
+  it('rejects a session whose user has been deactivated', async () => {
+    state.userActive = false;
+    const res = await requireRole(request('user-token'), ['kasir']);
     expect(res?.status).toBe(401);
   });
 });

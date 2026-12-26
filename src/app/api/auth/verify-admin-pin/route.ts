@@ -46,9 +46,9 @@ export async function POST(request: NextRequest) {
     const approvers = await prisma.user.findMany({
       where: {
         tenantId,
-        role: { in: ['admin', 'owner'] },
         isActive: true,
         deletedAt: null,
+        OR: [{ role: 'owner' }, { role: 'admin', branchId }],
       },
       select: { id: true, name: true, role: true, pinHash: true },
     });

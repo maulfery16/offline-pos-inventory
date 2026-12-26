@@ -3,7 +3,13 @@ import { SignJWT } from 'jose';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { GET as stockGet } from '../stock/route';
+import { GET as stockListGet } from '../stock-list/route';
+import { GET as batchesGet } from '../batches/route';
+import { GET as productsGet } from '../products/route';
+import { GET as movementsGet } from '../movements/route';
 import { GET as summaryGet } from '../summary/route';
+import { GET as reportGet } from '../../reports/inventory/route';
+import { GET as expiryGet } from '../expiry/route';
 
 const run = process.env.RUN_DB_TESTS === '1';
 const secret = new TextEncoder().encode(process.env.JWT_SECRET ?? '');
@@ -34,6 +40,7 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
   let otherBranchId = '';
   let deviceId = '';
   let token = '';
+  let adminToken = '';
   let productLowId = '';
   let productOkId = '';
   let productDeletedId = '';
@@ -60,6 +67,12 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
       branchId,
       deviceId,
       role: 'kasir',
+    });
+    adminToken = await signToken({
+      tenantId,
+      branchId,
+      deviceId,
+      role: 'admin',
     });
 
     const baseUnit = await prisma.unit.create({
@@ -176,12 +189,63 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
           initialQty: 1,
           currentQty: 1,
         },
+        {
+          tenantId,
+          branchId,
+          productId: low.id,
+          batchNumber: 'LOW-EMPTY',
+          receivedDate: new Date(),
+          expiryDate: new Date(now + 5 * DAY_MS),
+          unitCost: 500,
+          initialQty: 5,
+          currentQty: 0,
+        },
+        {
+          tenantId,
+          branchId,
+          productId: low.id,
+          batchNumber: 'ZERO-BLOCKED',
+          receivedDate: new Date(),
+          expiryDate: null,
+          unitCost: 500,
+          initialQty: 1,
+          currentQty: 0,
+          isBlocked: true,
+        },
+      ],
+    });
+
+    const saleTime = new Date();
+    const inTime = new Date(saleTime.getTime() - 1000);
+    await prisma.stockMovement.createMany({
+      data: [
+        {
+          tenantId,
+          branchId,
+          productId: low.id,
+          type: 'in',
+          qtyDelta: 4,
+          unitCost: 500,
+          createdAt: inTime,
+          postedAt: inTime,
+        },
+        {
+          tenantId,
+          branchId,
+          productId: low.id,
+          type: 'sale',
+          qtyDelta: -1,
+          unitCost: 500,
+          createdAt: saleTime,
+          postedAt: saleTime,
+        },
       ],
     });
   });
 
   afterAll(async () => {
     if (!tenantId) return;
+    await prisma.stockMovement.deleteMany({ where: { tenantId } });
     await prisma.inventoryBatch.deleteMany({ where: { tenantId } });
     await prisma.unitConversion.deleteMany({ where: { tenantId } });
     await prisma.product.deleteMany({ where: { tenantId } });
@@ -214,6 +278,125 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
     expect(json.units).toHaveLength(2);
     expect(json.unitConversions).toHaveLength(1);
     expect(json.summary).toEqual({ lowStockCount: 1, expiringCount: 1 });
+  });
+
+  it('paginated stock list returns filtered rows and summary', async () => {
+    const res = await stockListGet(
+      new NextRequest('http://localhost/api/inventory/stock-list?page=1&limit=1', {
+        headers: headersFor({ tenantId, branchId, deviceId }, token),
+      }),
+    );
+    const json = await res.json();
+    expect(res.status, JSON.stringify(json)).toBe(200);
+    expect(json.data).toHaveLength(1);
+    expect(json.pagination).toMatchObject({ page: 1, limit: 1, total: 2, totalPages: 2 });
+    expect(json.summary).toMatchObject({
+      totalProducts: 2,
+      lowCount: 1,
+      expiryCount: 1,
+      activeBatchCount: 3,
+    });
+
+    const lowRes = await stockListGet(
+      new NextRequest('http://localhost/api/inventory/stock-list?filter=low&limit=10', {
+        headers: headersFor({ tenantId, branchId, deviceId }, token),
+      }),
+    );
+    const lowJson = await lowRes.json();
+    expect(lowJson.data.map((row: { id: string }) => row.id)).toEqual([productLowId]);
+  });
+
+  it('paginated batch rows support search and empty-product rows', async () => {
+    const res = await batchesGet(
+      new NextRequest('http://localhost/api/inventory/batches?positiveOnly=1&limit=10', {
+        headers: headersFor({ tenantId, branchId, deviceId }, token),
+      }),
+    );
+    const json = await res.json();
+    expect(res.status, JSON.stringify(json)).toBe(200);
+    expect(json.data.map((row: { batchNumber: string }) => row.batchNumber)).toContain('LOW-VALID');
+    expect(json.pagination.total).toBeGreaterThanOrEqual(3);
+
+    const emptyRes = await batchesGet(
+      new NextRequest('http://localhost/api/inventory/batches?includeEmpty=1&search=DELETED', {
+        headers: headersFor({ tenantId, branchId, deviceId }, token),
+      }),
+    );
+    const emptyJson = await emptyRes.json();
+    expect(emptyJson.data).toHaveLength(0);
+  });
+
+  it('lightweight product reference omits batches', async () => {
+    const res = await productsGet(
+      new NextRequest('http://localhost/api/inventory/products', {
+        headers: headersFor({ tenantId, branchId, deviceId }, token),
+      }),
+    );
+    const json = await res.json();
+    expect(res.status, JSON.stringify(json)).toBe(200);
+    expect(json.products).toHaveLength(2);
+    expect(json.batches).toBeUndefined();
+    expect(json.units).toHaveLength(2);
+  });
+
+  it('paginated movements keep running balance across pages', async () => {
+    const res = await movementsGet(
+      new NextRequest(`http://localhost/api/inventory/movements?productId=${productLowId}&page=1&limit=1`, {
+        headers: headersFor({ tenantId, branchId, deviceId }, adminToken),
+      }),
+    );
+    const json = await res.json();
+    expect(res.status, JSON.stringify(json)).toBe(200);
+    expect(json.pagination).toMatchObject({ page: 1, limit: 1, total: 2, totalPages: 2 });
+    expect(json.movements).toHaveLength(1);
+    expect(json.movements[0].balance).toBe(3);
+    expect(json.openingBalance).toBe(4);
+  });
+
+  it('paginated inventory report aggregates summary separately from rows', async () => {
+    const date = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const res = await reportGet(
+      new NextRequest(`http://localhost/api/reports/inventory?from=${date}&to=${date}&page=1&limit=1`, {
+        headers: headersFor({ tenantId, branchId, deviceId }, adminToken),
+      }),
+    );
+    const json = await res.json();
+    expect(res.status, JSON.stringify(json)).toBe(200);
+    expect(json.rows).toHaveLength(1);
+    expect(json.pagination).toMatchObject({ page: 1, limit: 1, total: 1, totalPages: 1 });
+    expect(json.summary).toMatchObject({ productCount: 1, inQty: 4, outQty: 1 });
+  });
+
+  it('paginated expiry batches include bucket summary and blocked list', async () => {
+    const res = await expiryGet(
+      new NextRequest('http://localhost/api/inventory/expiry?page=1&limit=1&range=all&sort=fefo', {
+        headers: headersFor({ tenantId, branchId, deviceId }, token),
+      }),
+    );
+    const json = await res.json();
+    expect(res.status, JSON.stringify(json)).toBe(200);
+    expect(json.data).toHaveLength(1);
+    expect(json.pagination).toMatchObject({ page: 1, limit: 1, total: 2, totalPages: 2 });
+    expect(json.summary.totalBatches).toBe(2);
+    expect(json.blockedBatches).toHaveLength(1);
+    expect(json.blockedPagination).toMatchObject({ page: 1, limit: 10, total: 1, totalPages: 1 });
+
+    const blockedEmptyRes = await expiryGet(
+      new NextRequest('http://localhost/api/inventory/expiry?blockedPage=2&blockedLimit=1', {
+        headers: headersFor({ tenantId, branchId, deviceId }, token),
+      }),
+    );
+    const blockedEmptyJson = await blockedEmptyRes.json();
+    expect(blockedEmptyJson.blockedBatches).toHaveLength(0);
+    expect(blockedEmptyJson.blockedPagination).toMatchObject({ total: 1, totalPages: 1 });
+
+    const nearRes = await expiryGet(
+      new NextRequest('http://localhost/api/inventory/expiry?range=30&sort=fefo', {
+        headers: headersFor({ tenantId, branchId, deviceId }, token),
+      }),
+    );
+    const nearJson = await nearRes.json();
+    expect(nearJson.pagination.total).toBe(1);
   });
 
   it('summary endpoint matches stock summary', async () => {

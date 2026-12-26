@@ -11,6 +11,14 @@ export interface PriceTierRule {
   price: number;
 }
 
+/** Harga dasar efektif: data lama hanya punya defaultPrice, basePrice masih 0. */
+export function effectiveBasePrice(basePrice: unknown, defaultPrice?: unknown): number {
+  const primary = Number(basePrice);
+  if (Number.isFinite(primary) && primary > 0) return primary;
+  const fallback = Number(defaultPrice);
+  return Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+}
+
 export function resolveSellingPrice(input: {
   scheme: string;
   basePrice: number;

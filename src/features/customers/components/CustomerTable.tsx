@@ -1,9 +1,8 @@
 'use client'
 /** Feature: master-pelanggan, Task 8.2 */
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ChevronDown, ChevronUp, Loader2, Pencil, Trash2 } from 'lucide-react'
 import { cn } from '@/shared/utils/index'
-import { apiFetch } from '@/core/auth/client'
 import {
   Table,
   TableBody,
@@ -13,13 +12,13 @@ import {
   TableRow,
 } from '@/shared/components/ui/table'
 import {
-  SearchableSelect,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from '@/shared/components/ui/select'
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select'
 import { useCustomers } from '@/features/customers/hooks/useCustomers'
 import type { CustomerRow, SortField } from '@/features/customers/types'
 
@@ -76,19 +75,8 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<10 | 25 | 50>(10)
   const [customerGroupId, setCustomerGroupId] = useState('')
-  const [groups, setGroups] = useState<{ id: string; code: string; name: string }[]>([])
   const [sort, setSort] = useState<SortField>('code')
   const [order, setOrder] = useState<'asc' | 'desc'>('asc')
-
-  // Filter choices — loaded once; a failure leaves the group filter empty.
-  useEffect(() => {
-    void apiFetch('/api/customer-groups')
-      .then(res => (res.ok ? res.json() : { data: [] }))
-      .then((json: { data?: { id: string; code: string; name: string }[] }) =>
-        setGroups(json.data ?? []),
-      )
-      .catch(() => {})
-  }, [])
 
   const { data, total, totalPages, isLoading, isError } = useCustomers({
     q,
@@ -160,7 +148,8 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
             'placeholder:text-[#8a94a3] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20 focus:border-[#0f6d5f] transition-colors',
           )}
         />
-        <SearchableSelect
+        <AsyncSearchableSelect<{ id: string; code: string; name: string }>
+          endpoint="/api/customer-groups"
           value={customerGroupId || ALL_GROUPS}
           onValueChange={value => {
             setCustomerGroupId(value === ALL_GROUPS ? '' : value)
@@ -168,10 +157,8 @@ export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
           }}
           ariaLabel="Filter grup pelanggan"
           searchPlaceholder="Cari grup…"
-          options={[
-            { value: ALL_GROUPS, label: 'Semua grup' },
-            ...groups.map(g => ({ value: g.id, label: `${g.code} · ${g.name}` })),
-          ]}
+          leadingOptions={[{ value: ALL_GROUPS, label: 'Semua grup' }]}
+          mapOption={g => ({ value: g.id, label: `${g.code} · ${g.name}` })}
           className="h-9 min-h-0 w-52 rounded-[8px] text-[13px]"
         />
       </div>

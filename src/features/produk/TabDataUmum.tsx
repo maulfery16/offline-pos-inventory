@@ -1,38 +1,34 @@
 'use client';
+import { useState } from 'react';
 import { Controller, Control, FieldErrors } from 'react-hook-form';
 import { Input } from '@/shared/components/ui/input';
 import {
-  SearchableSelect,
-} from '@/shared/components/ui/select';
+  AsyncSearchableSelect,
+} from '@/shared/components/ui/async-searchable-select';
+import type { SearchableSelectOption } from '@/shared/components/ui/select';
 import { cn } from '@/shared/utils';
 import { ITEM_TYPE_OPTIONS } from '@/shared/constants/itemType';
 import type { ProductFormValues } from './schemas';
-import { QuickAddOption, type CreatedOption, type OptionKind } from './QuickAddOption';
+import { QuickAddOption } from './QuickAddOption';
 
 const ITEM_TYPES = ITEM_TYPE_OPTIONS;
 const NONE = '__none__';
 
-interface Option {
-  id: string;
-  name: string;
-}
-
 interface TabDataUmumProps {
   control: Control<ProductFormValues>;
   errors: FieldErrors<ProductFormValues>;
-  categories: Option[];
-  brands: Option[];
-  /** Opsi baru ditambahkan ke state parent agar dropdown memuat data terbaru. */
-  onOptionCreated: (_kind: OptionKind, _option: CreatedOption) => void;
+  selectedCategoryOption?: SearchableSelectOption | null;
+  selectedBrandOption?: SearchableSelectOption | null;
 }
 
 export function TabDataUmum({
   control,
   errors,
-  categories,
-  brands,
-  onOptionCreated,
+  selectedCategoryOption = null,
+  selectedBrandOption = null,
 }: TabDataUmumProps) {
+  const [extraCategories, setExtraCategories] = useState<SearchableSelectOption[]>([]);
+  const [extraBrands, setExtraBrands] = useState<SearchableSelectOption[]>([]);
   return (
     <div className="grid gap-5">
       {/* Tipe Item */}
@@ -149,24 +145,28 @@ export function TabDataUmum({
             render={({ field: f }) => (
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
-                  <SearchableSelect
+                  <AsyncSearchableSelect<{ id: string; name: string }>
                     id="produk-jenis"
+                    endpoint="/api/categories"
                     value={f.value ?? NONE}
                     onValueChange={v => f.onChange(v === NONE ? null : v)}
                     placeholder="-- Pilih Jenis --"
                     searchPlaceholder="Cari jenis…"
                     emptyMessage="Jenis tidak ditemukan."
-                    options={[
-                      { value: NONE, label: '-- Pilih Jenis --' },
-                      ...categories.map(c => ({ value: c.id, label: c.name })),
-                    ]}
+                    leadingOptions={[{ value: NONE, label: '-- Pilih Jenis --' }]}
+                    selectedOption={selectedCategoryOption}
+                    extraOptions={extraCategories}
+                    mapOption={c => ({ value: c.id, label: c.name })}
                   />
                 </div>
                 <QuickAddOption
                   kind="category"
                   onCreated={option => {
                     f.onChange(option.id);
-                    onOptionCreated('category', option);
+                    setExtraCategories(prev => [
+                      ...prev,
+                      { value: option.id, label: option.name ?? option.code ?? '' },
+                    ]);
                   }}
                 />
               </div>
@@ -181,24 +181,28 @@ export function TabDataUmum({
             render={({ field: f }) => (
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
-                  <SearchableSelect
+                  <AsyncSearchableSelect<{ id: string; name: string }>
                     id="produk-merek"
+                    endpoint="/api/brands"
                     value={f.value ?? NONE}
                     onValueChange={v => f.onChange(v === NONE ? null : v)}
                     placeholder="-- Pilih Merek --"
                     searchPlaceholder="Cari merek…"
                     emptyMessage="Merek tidak ditemukan."
-                    options={[
-                      { value: NONE, label: '-- Pilih Merek --' },
-                      ...brands.map(b => ({ value: b.id, label: b.name })),
-                    ]}
+                    leadingOptions={[{ value: NONE, label: '-- Pilih Merek --' }]}
+                    selectedOption={selectedBrandOption}
+                    extraOptions={extraBrands}
+                    mapOption={b => ({ value: b.id, label: b.name })}
                   />
                 </div>
                 <QuickAddOption
                   kind="brand"
                   onCreated={option => {
                     f.onChange(option.id);
-                    onOptionCreated('brand', option);
+                    setExtraBrands(prev => [
+                      ...prev,
+                      { value: option.id, label: option.name ?? option.code ?? '' },
+                    ]);
                   }}
                 />
               </div>

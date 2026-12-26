@@ -91,7 +91,7 @@ test('kasir sale via REST, shift closes, and held cart survives reload', async (
   await context.close();
 });
 
-test('admin login uses selected branch and reports/shift page loads', async ({ browser }) => {
+test('admin login uses selected branch, manages cashiers, and is blocked from analytics/settings', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
   const stamp = Date.now();
@@ -105,14 +105,19 @@ test('admin login uses selected branch and reports/shift page loads', async ({ b
   await expect(page).toHaveURL(/\/inventaris$/);
 
   await page.goto('/laporan');
-  await expect(page.getByText('Rekonsiliasi tutup kasir')).toBeVisible();
-  await expect(page.getByText('Kontribusi laba per produk')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Tren penjualan vs laba kotor' })).toBeVisible();
-  await expect(page.getByText('Penjualan per cabang')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Ekspor CSV/ })).toBeVisible();
-
+  await expect(page).toHaveURL(/\/inventaris$/);
   await page.goto('/riwayat-transaksi');
-  await expect(page.getByRole('heading', { name: 'Riwayat transaksi', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/inventaris$/);
+  await page.goto('/pengaturan/audit');
+  await expect(page).toHaveURL(/\/inventaris$/);
+
+  await page.goto('/akun/pengguna');
+  await expect(page.getByRole('heading', { name: 'Daftar Pengguna' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Filter role pengguna' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Tambah Kasir' })).toBeVisible();
+  await page.goto('/akun/keamanan');
+  await expect(page.getByRole('heading', { name: 'PIN Otorisasi Admin/Owner' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ganti Kata Sandi' })).toBeVisible();
 
   await page.goto('/inventaris/opname');
   await expect(page.getByText('Indomie Goreng').first()).toBeVisible({ timeout: 25_000 });
@@ -120,9 +125,11 @@ test('admin login uses selected branch and reports/shift page loads', async ({ b
   await page.getByLabel('Scan barcode opname').press('Enter');
   await expect(page.getByPlaceholder('Cari barang, SKU, atau batch…')).toHaveValue('SKU-001');
 
-  await page.goto('/pengaturan/audit');
-  await expect(page.getByRole('heading', { name: 'Audit log', exact: true })).toBeVisible();
-  await expect(page.getByText('auth.login').first()).toBeVisible();
+  await page.goto('/produk');
+  await page.getByLabel('Filter jenis').click();
+  await page.getByPlaceholder('Cari jenis…').fill('MAKANAN');
+  await expect(page.getByRole('option', { name: 'MAKANAN INSTAN' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   const health = await page.request.get('/api/health');
   expect(health.status()).toBe(200);
@@ -436,12 +443,15 @@ test('WebUSB printer profile/test-print and global barcode scanner work', async 
   await enterPinAndSubmit(page, '1234');
   await expect(page).toHaveURL(/\/kasir$/);
   await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Printer terhubung' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Printer terhubung' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Printer terhubung' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Printer terhubung' }).click();
+  await page.getByRole('button', { name: 'Pengaturan printer' }).click();
   const printerDialog = page.getByRole('dialog', { name: 'Pengaturan printer' });
-  await printerDialog.locator('#printer-paper').selectOption('80');
-  await printerDialog.locator('#printer-codepage').selectOption('CP1252');
+  await printerDialog.locator('#printer-paper').click();
+  await page.getByRole('option', { name: '80 mm (48 karakter)' }).click();
+  await printerDialog.locator('#printer-codepage').click();
+  await page.getByRole('option', { name: 'Windows-1252 (CP1252)' }).click();
   await printerDialog.getByRole('button', { name: 'Test print' }).click();
   await page.waitForFunction(() => (window as unknown as { __usbWrites?: unknown[] }).__usbWrites?.length);
   const writes = await page.evaluate(() => (window as unknown as { __usbWrites: Array<{ endpoint: number; bytes: number[] }> }).__usbWrites);
@@ -454,7 +464,7 @@ test('WebUSB printer profile/test-print and global barcode scanner work', async 
   const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
   await expect(product).toBeVisible({ timeout: 25_000 });
   await page.getByRole('heading', { name: 'Pindai & pilih barang' }).click();
-  await page.keyboard.type('SKU-001', { delay: 10 });
+  await page.keyboard.type('8992388011565', { delay: 10 });
   await page.keyboard.press('Enter');
   await expect(page.getByText(/Keranjang ·/)).toContainText('1');
   await expect(page.getByText('Indomie Goreng').first()).toBeVisible();

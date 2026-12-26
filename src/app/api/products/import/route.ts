@@ -23,8 +23,12 @@ export async function POST(request: NextRequest) {
     const auth = await authenticateRole(request, ['admin']);
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
+    }
+    if (!branchId) {
+      return NextResponse.json({ error: 'Missing branch context' }, { status: 401 });
     }
 
     const formData = await request.formData();
@@ -184,11 +188,21 @@ export async function POST(request: NextRequest) {
         // Look this up before the barcode checks: a re-import must ignore the
         // product's own existing conversions, otherwise it deletes them and
         // then skips recreating them.
-        const existing = await tx.product.findFirst({
-          where: { tenantId, sku: kodeItem, deletedAt: null },
+        const existingBySku = await tx.product.findFirst({
+          where: { tenantId, sku: kodeItem },
+          select: { id: true, deletedAt: true, autoUpdatePrice: true, margin: true },
         });
+        if (existingBySku?.deletedAt) {
+          errors.push({ row: baseRows[0].rowNum, kodeItem, reason: 'SKU_INACTIVE' });
+          skipped++;
+          continue;
+        }
+        const existing = existingBySku
+          ? { id: existingBySku.id, deletedAt: null }
+          : null;
 
         // Barcode uniqueness check for base barcode
+        const productBarcodes = new Set<string>();
         if (barcodeBase) {
           if (importBarcodes.has(barcodeBase)) {
             errors.push({ row: baseRows[0].rowNum, kodeItem, reason: 'DUPLICATE_BARCODE' });
@@ -211,7 +225,70 @@ export async function POST(request: NextRequest) {
             skipped++;
             continue;
           }
-          importBarcodes.add(barcodeBase);
+          productBarcodes.add(barcodeBase);
+        }
+
+        // Validate every conversion row before changing the product or its old rows.
+        const parsedConversions: Array<{
+          unit: string;
+          factor: number;
+          barcode: string | null;
+          unitCost: number;
+          price: number;
+        }> = [];
+        let hasConversionError = false;
+        for (const convRow of conversionRows) {
+          const satuanKonv = getCol(convRow.row, 'Satuan');
+          const konversi = parseInt(getCol(convRow.row, 'Konversi')) || 2;
+          const barcodeKonv = getCol(convRow.row, 'Barcode') || null;
+          const hargaPokokKonv = parseFloat(String(getCol(convRow.row, 'Harga Pokok', 'harga pokok')).replace(/[^0-9.-]/g, '')) || 0;
+          const hargaJualKonv = parseFloat(String(getCol(convRow.row, 'Harga Jual', 'harga jual')).replace(/[^0-9.-]/g, '')) || 0;
+
+          if (!satuanKonv) {
+            errors.push({ row: convRow.rowNum, kodeItem, reason: 'MISSING_UNIT' });
+            hasConversionError = true;
+            continue;
+          }
+          if (barcodeKonv) {
+            if (productBarcodes.has(barcodeKonv) || importBarcodes.has(barcodeKonv)) {
+              errors.push({ row: convRow.rowNum, kodeItem, reason: 'DUPLICATE_BARCODE' });
+              hasConversionError = true;
+              continue;
+            }
+            const existingConvBarcode = await tx.unitConversion.findFirst({
+              where: {
+                tenantId,
+                barcode: barcodeKonv,
+                deletedAt: null,
+                ...(existing ? { NOT: { productId: existing.id } } : {}),
+              },
+            });
+            const existingProductBarcode = await tx.product.findFirst({
+              where: {
+                tenantId,
+                deletedAt: null,
+                ...(existing ? { NOT: { id: existing.id } } : {}),
+                OR: [{ baseBarcode: barcodeKonv }, { barcode: barcodeKonv }],
+              },
+            });
+            if (existingConvBarcode || existingProductBarcode) {
+              errors.push({ row: convRow.rowNum, kodeItem, reason: 'DUPLICATE_BARCODE' });
+              hasConversionError = true;
+              continue;
+            }
+            productBarcodes.add(barcodeKonv);
+          }
+          parsedConversions.push({
+            unit: satuanKonv,
+            factor: konversi,
+            barcode: barcodeKonv,
+            unitCost: hargaPokokKonv,
+            price: hargaJualKonv,
+          });
+        }
+        if (hasConversionError) {
+          skipped++;
+          continue;
         }
 
         // Auto-create Category
@@ -269,28 +346,24 @@ export async function POST(request: NextRequest) {
               name: namaItem,
               itemType: tipeItem,
               note: keterangan || null,
-              baseCost: hargaPokokBase,
               baseBarcode: barcodeBase,
               rack: rak || null,
-              priceScheme: importedPriceScheme,
-              basePrice: hargaJualBase,
               baseUnitId,
               categoryId,
               brandId,
-              defaultPrice: hargaJualBase,
               unitId: baseUnitId,
               ...(trackExpiry !== undefined ? { trackExpiry } : {}),
             },
           });
           productId = existing.id;
-          // Soft-delete existing conversions
+          // Master conversions are tenant-wide; refresh them on re-import.
           await tx.unitConversion.updateMany({
             where: { productId, deletedAt: null },
             data: { deletedAt: new Date() },
           });
-          // Soft-delete existing price tiers
+          // Soft-delete only this branch's price tiers
           await tx.priceTier.updateMany({
-            where: { productId, deletedAt: null },
+            where: { productId, branchId, deletedAt: null },
             data: { deletedAt: new Date() },
           });
           updated++;
@@ -320,11 +393,31 @@ export async function POST(request: NextRequest) {
           created++;
         }
 
+        await tx.productBranch.upsert({
+          where: { tenantId_branchId_productId: { tenantId, branchId, productId } },
+          update: {
+            baseCost: hargaPokokBase,
+            basePrice: hargaJualBase,
+            priceScheme: importedPriceScheme,
+          },
+          create: {
+            tenantId,
+            branchId,
+            productId,
+            baseCost: hargaPokokBase,
+            basePrice: hargaJualBase,
+            priceScheme: importedPriceScheme,
+            margin: Number(existingBySku?.margin ?? 0),
+            autoUpdatePrice: existingBySku?.autoUpdatePrice ?? false,
+          },
+        });
+
         // Add base price tier if hargaJualBase > 0 and baseUnitId exists
         if (hargaJualBase > 0 && baseUnitId) {
           await tx.priceTier.create({
             data: {
               productId,
+              branchId,
               unitId: baseUnitId,
               priceScheme: importedPriceScheme,
               price: hargaJualBase,
@@ -332,69 +425,36 @@ export async function POST(request: NextRequest) {
           });
         }
 
-        // Process conversion rows
-        for (const convRow of conversionRows) {
-          const satuanKonv = getCol(convRow.row, 'Satuan');
-          const konversi = parseInt(getCol(convRow.row, 'Konversi')) || 2;
-          const barcodeKonv = getCol(convRow.row, 'Barcode') || null;
-          const hargaPokokKonv = parseFloat(String(getCol(convRow.row, 'Harga Pokok', 'harga pokok')).replace(/[^0-9.-]/g, '')) || 0;
-          const hargaJualKonv = parseFloat(String(getCol(convRow.row, 'Harga Jual', 'harga jual')).replace(/[^0-9.-]/g, '')) || 0;
-
-          if (!satuanKonv) continue;
-
-          // Check barcode uniqueness for conversion row
-          if (barcodeKonv) {
-            if (importBarcodes.has(barcodeKonv)) {
-              errors.push({ row: convRow.rowNum, kodeItem, reason: 'DUPLICATE_BARCODE' });
-              skipped++;
-              continue;
-            }
-            const existingConvBarcode = await tx.unitConversion.findFirst({
-              where: {
-                tenantId,
-                barcode: barcodeKonv,
-                deletedAt: null,
-                // Ignore this product's own old rows (they are replaced below).
-                NOT: { productId },
-              },
-            });
-            const existingProductBarcode = await tx.product.findFirst({
-              where: { tenantId, baseBarcode: barcodeKonv, deletedAt: null },
-            });
-            if (existingConvBarcode || existingProductBarcode) {
-              errors.push({ row: convRow.rowNum, kodeItem, reason: 'DUPLICATE_BARCODE' });
-              skipped++;
-              continue;
-            }
-            importBarcodes.add(barcodeKonv);
-          }
-
+        // Process validated conversion rows
+        for (const conv of parsedConversions) {
           // Auto-create conversion unit (cached across rows)
-          const convUnitId = await ensureUnit(satuanKonv, satuanKonv);
+          const convUnitId = await ensureUnit(conv.unit, conv.unit);
 
           await tx.unitConversion.create({
             data: {
               tenantId,
               productId,
               unitId: convUnitId,
-              conversionFactor: konversi,
-              barcode: barcodeKonv,
-              unitCost: hargaPokokKonv,
+              conversionFactor: conv.factor,
+              barcode: conv.barcode,
+              unitCost: conv.unitCost,
             },
           });
 
           // Add price tier for conversion unit if hargaJualKonv > 0
-          if (hargaJualKonv > 0) {
+          if (conv.price > 0) {
             await tx.priceTier.create({
               data: {
                 productId,
+                branchId,
                 unitId: convUnitId,
                 priceScheme: 'BY_UNIT',
-                price: hargaJualKonv,
+                price: conv.price,
               },
             });
           }
         }
+        for (const code of productBarcodes) importBarcodes.add(code);
       }
     }, { maxWait: 10_000, timeout: 120_000 });
 

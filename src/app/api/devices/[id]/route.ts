@@ -14,16 +14,21 @@ export async function DELETE(
 ) {
   const { id } = await params;
   try {
-    const auth = await authenticateRole(request, ['admin', 'owner']);
+    const auth = await authenticateRole(request, ['owner']);
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
     // Ensure device belongs to this tenant before revoking
     const device = await prisma.device.findFirst({
-      where: { id, tenantId },
+      where: {
+        id,
+        tenantId,
+        ...(auth.payload.role !== 'owner' && branchId ? { branchId } : {}),
+      },
     });
 
     if (!device) {

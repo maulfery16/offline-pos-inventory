@@ -86,13 +86,26 @@ export async function authenticateRequest(request: NextRequest): Promise<AuthRes
     return { ok: false, response: unauthorized() };
   }
 
-  const device = await prisma.device.findFirst({
-    where: { id: payload.deviceId, tenantId: payload.tenantId, isRevoked: false },
-    select: { id: true },
-  });
-  if (!device) {
+  const [device, activeUser] = await Promise.all([
+    prisma.device.findFirst({
+      where: { id: payload.deviceId, tenantId: payload.tenantId, isRevoked: false },
+      select: { id: true },
+    }),
+    payload.userId
+      ? prisma.user.findFirst({
+          where: {
+            id: payload.userId,
+            tenantId: payload.tenantId,
+            isActive: true,
+            deletedAt: null,
+          },
+          select: { id: true },
+        })
+      : Promise.resolve(true),
+  ]);
+  if (!device || !activeUser) {
     // 401 (not 403) so the client clears the token and re-registers.
-    return { ok: false, response: unauthorized('Device revoked or not registered') };
+    return { ok: false, response: unauthorized('Device revoked, user inactive, or not registered') };
   }
   touchDeviceLastSeen(device.id, payload.tenantId);
 
@@ -106,25 +119,42 @@ export async function authenticateRequest(request: NextRequest): Promise<AuthRes
 export async function authenticateSession(
   request: NextRequest,
   roles?: UserRole[],
+  options?: { graceSeconds?: number },
 ): Promise<AuthResult> {
   const authHeader = request.headers.get('authorization');
   const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
   const cookieToken = request.cookies.get(SESSION_COOKIE)?.value;
+  const verifyOptions = options?.graceSeconds ? { clockTolerance: options.graceSeconds } : undefined;
   let payload: JWTPayload | null = null;
   if (cookieToken) {
-    try { payload = await verifyJWT(cookieToken); } catch { /* fallback */ }
+    try { payload = await verifyJWT(cookieToken, verifyOptions); } catch { /* fallback */ }
   }
   if (!payload && bearerToken) {
-    try { payload = await verifyJWT(bearerToken); } catch { payload = null; }
+    try { payload = await verifyJWT(bearerToken, verifyOptions); } catch { payload = null; }
   }
   if (!payload || payload.role === 'approval') {
     return { ok: false, response: unauthorized() };
   }
-  const device = await prisma.device.findFirst({
-    where: { id: payload.deviceId, tenantId: payload.tenantId, isRevoked: false },
-    select: { id: true },
-  });
-  if (!device) return { ok: false, response: unauthorized('Device revoked or not registered') };
+  const [device, activeUser] = await Promise.all([
+    prisma.device.findFirst({
+      where: { id: payload.deviceId, tenantId: payload.tenantId, isRevoked: false },
+      select: { id: true },
+    }),
+    payload.userId
+      ? prisma.user.findFirst({
+          where: {
+            id: payload.userId,
+            tenantId: payload.tenantId,
+            isActive: true,
+            deletedAt: null,
+          },
+          select: { id: true },
+        })
+      : Promise.resolve(true),
+  ]);
+  if (!device || !activeUser) {
+    return { ok: false, response: unauthorized('Device revoked, user inactive, or not registered') };
+  }
   touchDeviceLastSeen(device.id, payload.tenantId);
   if (roles && roles.length > 0) {
     const role = payload.role;
