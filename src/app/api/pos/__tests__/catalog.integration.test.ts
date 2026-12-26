@@ -125,6 +125,17 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('POS catalog integration', (
       },
     });
     deletedProductId = deletedProduct.id;
+    await prisma.product.create({
+      data: {
+        tenantId,
+        sku: `LEG-${suffix}`,
+        name: 'Legacy Price Product',
+        itemType: 'INV',
+        defaultPrice: 9000,
+        basePrice: 0,
+        baseCost: 0,
+      },
+    });
     await prisma.unitConversion.create({
       data: {
         tenantId,
@@ -232,6 +243,10 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('POS catalog integration', (
     const batchNumbers = json.batches.map((b: { batchNumber: string }) => b.batchNumber);
     expect(batchNumbers).toEqual(['CAT-BATCH']);
     expect(product.barcode).toBeNull();
+    const legacyProduct = json.products.find(
+      (p: { sku: string }) => p.sku === `LEG-${suffix}`,
+    );
+    expect(legacyProduct).toMatchObject({ basePrice: 9000, defaultPrice: 9000 });
     expect(json.units).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: boxUnitId, code: expect.any(String) })]),
     );

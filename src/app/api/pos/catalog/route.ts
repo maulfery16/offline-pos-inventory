@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { requireActiveDevice } from '@/core/auth/requireRole';
+import { effectiveBasePrice } from '@/features/pos/priceResolver';
 import { logError } from '@/core/observability/logger';
 
 // GET /api/pos/catalog — all master data needed by the POS screen in one call.
@@ -102,7 +103,7 @@ export async function GET(request: NextRequest) {
         sku: p.sku,
         name: p.name,
         itemType: p.itemType,
-        basePrice: Number(p.basePrice),
+        basePrice: effectiveBasePrice(p.basePrice, p.defaultPrice),
         defaultPrice: Number(p.defaultPrice),
         baseCost: Number(p.baseCost),
         priceScheme: p.priceScheme,

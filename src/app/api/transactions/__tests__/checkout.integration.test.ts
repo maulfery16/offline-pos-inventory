@@ -209,6 +209,45 @@ describe.skipIf(!runDb)('REST checkout integration', () => {
     expect(movement).toMatchObject({ qtyDelta: -1, referenceNumber: `RCP-${id.slice(0, 8).toUpperCase()}` });
   });
 
+  it('accepts legacy defaultPrice when basePrice is still zero', async () => {
+    const product = await prisma.product.create({
+      data: {
+        tenantId: fx.tenantId,
+        sku: `LEGP-${Date.now()}`,
+        name: 'Legacy Price Product',
+        itemType: 'INV',
+        defaultPrice: 1000,
+        basePrice: 0,
+        baseCost: 500,
+      },
+    });
+    await prisma.inventoryBatch.create({
+      data: {
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        productId: product.id,
+        batchNumber: `LEGP-${Date.now()}`,
+        receivedDate: new Date(),
+        unitCost: 500,
+        initialQty: 5,
+        currentQty: 5,
+      },
+    });
+    const id = randomUUID();
+    const res = await transactionsPost(
+      saleRequest({
+        id,
+        paymentMethod: 'tunai',
+        cashReceived: 1000,
+        expectedTotal: 1000,
+        items: [{ productId: product.id, unitId: null, quantity: 1, sellingPrice: 1000 }],
+      }),
+    );
+    const json = await res.json();
+    expect(res.status, JSON.stringify(json)).toBe(201);
+    expect(json.totalAmount).toBe(1000);
+  });
+
   it('same transaction id replays without deducting stock twice', async () => {
     const { product, batch } = await createProductWithBatch({
       sku: `IDEM-${Date.now()}`,

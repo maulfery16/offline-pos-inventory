@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveSellingPrice, type PriceTierRule } from './priceResolver';
+import { effectiveBasePrice, resolveSellingPrice, type PriceTierRule } from './priceResolver';
 
 const BASE_UNIT = 'unit-base';
 const DUS_UNIT = 'unit-dus';
@@ -32,6 +32,13 @@ const resolve = (input: {
   });
 
 describe('resolveSellingPrice', () => {
+  it('uses legacy defaultPrice when basePrice is still zero', () => {
+    expect(effectiveBasePrice(0, 15000)).toBe(15000);
+    expect(effectiveBasePrice('0', '15000')).toBe(15000);
+    expect(effectiveBasePrice(12000, 15000)).toBe(12000);
+    expect(effectiveBasePrice(0, 0)).toBe(0);
+  });
+
   it('SINGLE selalu memakai harga dasar', () => {
     expect(resolve({ scheme: 'SINGLE', tiers: [tier({ price: 999 })] })).toBe(5000);
   });

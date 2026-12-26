@@ -440,8 +440,10 @@ test('WebUSB printer profile/test-print and global barcode scanner work', async 
 
   await page.getByRole('button', { name: 'Printer terhubung' }).click();
   const printerDialog = page.getByRole('dialog', { name: 'Pengaturan printer' });
-  await printerDialog.locator('#printer-paper').selectOption('80');
-  await printerDialog.locator('#printer-codepage').selectOption('CP1252');
+  await printerDialog.locator('#printer-paper').click();
+  await page.getByRole('option', { name: '80 mm (48 karakter)' }).click();
+  await printerDialog.locator('#printer-codepage').click();
+  await page.getByRole('option', { name: 'Windows-1252 (CP1252)' }).click();
   await printerDialog.getByRole('button', { name: 'Test print' }).click();
   await page.waitForFunction(() => (window as unknown as { __usbWrites?: unknown[] }).__usbWrites?.length);
   const writes = await page.evaluate(() => (window as unknown as { __usbWrites: Array<{ endpoint: number; bytes: number[] }> }).__usbWrites);

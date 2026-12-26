@@ -517,7 +517,19 @@ async function main() {
 
     const product = await prisma.product.upsert({
       where: { tenantId_sku: { tenantId: tenant.id, sku: p.sku } },
-      update: { name: p.name, defaultPrice: p.defaultPrice, reorderPoint: p.reorderPoint, unitId, categoryId, brandId },
+      update: {
+        name: p.name,
+        defaultPrice: p.defaultPrice,
+        basePrice: p.defaultPrice,
+        barcode: p.barcode ?? undefined,
+        baseBarcode: p.barcode ?? null,
+        unitId,
+        baseUnitId: unitId,
+        itemType: 'INV',
+        reorderPoint: p.reorderPoint,
+        categoryId,
+        brandId,
+      },
       create: {
         tenantId: tenant.id,
         sku: p.sku,

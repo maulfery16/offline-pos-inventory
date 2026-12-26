@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { applyFefoDeduction } from '@/features/inventory/fefoDeduction';
 import { recordMovement } from '@/features/inventory/movements';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
-import { resolveSellingPrice, type PriceTierRule } from '@/features/pos/priceResolver';
+import { effectiveBasePrice, resolveSellingPrice, type PriceTierRule } from '@/features/pos/priceResolver';
 import { isValidRoundingAmount } from '@/features/transactions/rounding';
 import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 import { verifyJWT } from '@/core/auth';
@@ -262,6 +262,7 @@ export async function applyOnlineTransaction(
         baseUnitId: true,
         baseCost: true,
         basePrice: true,
+        defaultPrice: true,
         priceScheme: true,
       },
     });
@@ -334,7 +335,7 @@ export async function applyOnlineTransaction(
       const clientPrice = Number(item.sellingPrice);
       const expectedPrice = resolveSellingPrice({
         scheme: product.priceScheme ?? 'SINGLE',
-        basePrice: Number(product.basePrice ?? 0),
+        basePrice: effectiveBasePrice(product.basePrice, product.defaultPrice),
         unitId: unitId ?? product.baseUnitId ?? '',
         quantity,
         customerGroupId,

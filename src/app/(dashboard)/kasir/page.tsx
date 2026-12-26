@@ -9,7 +9,6 @@ import { apiFetch, getSessionInfo, getTenantInfo } from '@/core/auth/client';
 import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
 import { formatIDR } from '@/shared/utils';
 import { useCartStore, cartKey, type CartItem } from '@/features/pos/store';
-import { resolveSellingPrice } from '@/features/pos/priceResolver';
 import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 import { v4 as uuidv4 } from 'uuid';
 import { checkProductExpiry } from '@/features/inventory/expiryGuard';
@@ -22,6 +21,7 @@ import { usePrinter } from '@/features/pos/hooks/usePrinter';
 import { scanFeedback } from '@/features/pos/hardware/feedback';
 import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
 import { resolveBarcode } from '@/features/pos/barcodeResolver';
+import { effectiveBasePrice, resolveSellingPrice } from '@/features/pos/priceResolver';
 import { SearchableSelect, Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/components/ui/select';
 
 type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
@@ -267,7 +267,7 @@ export default function KasirPage() {
     const allBlocked = allProductBatches.length > 0 && productBatches.length === 0;
     const itemType = p.itemType ?? ITEM_TYPE.INV;
     const isNonStock = itemType === ITEM_TYPE.SRV || itemType === ITEM_TYPE.NON_INV;
-    const basePrice = Number(p.basePrice ?? p.defaultPrice ?? 0);
+    const basePrice = effectiveBasePrice(p.basePrice, p.defaultPrice);
     const priceScheme = p.priceScheme ?? 'SINGLE';
     const baseUnitId = p.baseUnitId ?? null;
     const displayUnitId = unitOptionsFor(p.id, baseUnitId)[0].unitId;
@@ -320,7 +320,7 @@ export default function KasirPage() {
         {
           id: product.id,
           priceScheme: product.priceScheme,
-          basePrice: Number(product.basePrice ?? product.defaultPrice ?? 0),
+          basePrice: effectiveBasePrice(product.basePrice, product.defaultPrice),
         },
         item.unitId,
         item.quantity,
@@ -1632,27 +1632,40 @@ export default function KasirPage() {
               </p>
               <div className="grid gap-1">
                 <label htmlFor="printer-paper" className="text-xs font-medium text-[#5a6675]">Lebar kertas</label>
-                <select
-                  id="printer-paper"
-                  value={printerProfile.paperWidth}
-                  onChange={(e) => setPrinterProfile({ ...printerProfile, paperWidth: Number(e.target.value) === 80 ? 80 : 58 })}
-                  className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] px-3 text-sm focus:outline-none focus:border-[#0f6d5f]"
+                <Select
+                  value={String(printerProfile.paperWidth)}
+                  onValueChange={(value) =>
+                    setPrinterProfile({ ...printerProfile, paperWidth: Number(value) === 80 ? 80 : 58 })
+                  }
                 >
-                  <option value={58}>58 mm (32 karakter)</option>
-                  <option value={80}>80 mm (48 karakter)</option>
-                </select>
+                  <SelectTrigger id="printer-paper" className="min-h-[42px] text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="58">58 mm (32 karakter)</SelectItem>
+                    <SelectItem value="80">80 mm (48 karakter)</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="grid gap-1">
                 <label htmlFor="printer-codepage" className="text-xs font-medium text-[#5a6675]">Code page</label>
-                <select
-                  id="printer-codepage"
+                <Select
                   value={printerProfile.codepage}
-                  onChange={(e) => setPrinterProfile({ ...printerProfile, codepage: e.target.value === 'CP1252' ? 'CP1252' : 'CP437' })}
-                  className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] px-3 text-sm focus:outline-none focus:border-[#0f6d5f]"
+                  onValueChange={(value) =>
+                    setPrinterProfile({
+                      ...printerProfile,
+                      codepage: value === 'CP1252' ? 'CP1252' : 'CP437',
+                    })
+                  }
                 >
-                  <option value="CP437">CP437 (default ESC/POS)</option>
-                  <option value="CP1252">Windows-1252 (CP1252)</option>
-                </select>
+                  <SelectTrigger id="printer-codepage" className="min-h-[42px] text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="CP437">CP437 (default ESC/POS)</SelectItem>
+                    <SelectItem value="CP1252">Windows-1252 (CP1252)</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
