@@ -20,6 +20,8 @@ import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { toast } from 'sonner';
 import { usePrinter } from '@/features/pos/hooks/usePrinter';
 import { scanFeedback } from '@/features/pos/hardware/feedback';
+import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
+import { resolveBarcode } from '@/features/pos/barcodeResolver';
 import { SearchableSelect, Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/components/ui/select';
 
 type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
@@ -36,6 +38,7 @@ interface Product {
   priceScheme: string;
   baseUnitId: string | null;
   baseBarcode: string | null;
+  barcode: string | null;
   itemType: string;
   batch: string;
   days: number;
@@ -277,6 +280,7 @@ export default function KasirPage() {
       priceScheme,
       baseUnitId,
       baseBarcode: p.baseBarcode ?? null,
+      barcode: p.barcode ?? null,
       itemType,
       batch: nearestBatch?.batchNumber || '—',
       days: daysToExpiry,
@@ -374,17 +378,21 @@ export default function KasirPage() {
   }, [cartItems, storeAddItem, unitOptionsFor, priceFor, scheduleScanFocus]);
 
   // One gate for every way of adding to the cart: scan, suggestion, or card.
-  const addWithExpiryCheck = useCallback(async (product: Product, unitId?: string) => {
-    if (product.blocked) return;
+  const addWithExpiryCheck = useCallback((product: Product, unitId?: string): boolean => {
+    if (product.blocked) {
+      setExpiryBlockedMessage('Produk tidak dapat dijual — semua batch telah kedaluwarsa atau diblokir');
+      return false;
+    }
     const result = checkProductExpiry(product.id, allBatches, product.itemType);
     if (result.status === 'blocked') {
       setExpiryBlockedMessage(result.message);
-      return;
+      return false;
     }
     if (result.status === 'warning') {
       toast.warning(result.message);
     }
     addToCart(product, unitId);
+    return true;
   }, [addToCart, allBatches]);
 
   const scanCode = scanInput.trim();
@@ -392,50 +400,24 @@ export default function KasirPage() {
     ? products.filter((p) =>
         p.name.toLowerCase().includes(scanInput.toLowerCase()) ||
         p.sku.toLowerCase().includes(scanCode.toLowerCase()) ||
-        (p.baseBarcode ?? '') === scanCode
+        (p.baseBarcode ?? '') === scanCode ||
+        (p.barcode ?? '') === scanCode
       )
     : products;
   const suggestions = scanInput.length >= 2 ? visibleProducts.slice(0, 5) : [];
 
-  const scanIndex = useMemo(() => {
-    const skuMap = new Map<string, Product>();
-    const barcodeMap = new Map<string, Product>();
-    for (const product of products) {
-      const sku = product.sku.trim();
-      if (sku) {
-        skuMap.set(sku, product);
-        skuMap.set(sku.toLowerCase(), product);
-      }
-      if (product.baseBarcode) barcodeMap.set(product.baseBarcode.trim(), product);
-    }
-    const conversionMap = new Map<string, { productId: string; unitId: string }>();
-    for (const conversion of unitConversions) {
-      if (conversion.barcode) {
-        conversionMap.set(conversion.barcode.trim(), {
-          productId: conversion.productId,
-          unitId: conversion.unitId,
-        });
-      }
-    }
-    return { skuMap, barcodeMap, conversionMap };
-  }, [products, unitConversions]);
-
-  const processScanCode = useCallback(async (rawCode: string): Promise<boolean> => {
-    const code = rawCode.trim();
-    if (!code) return false;
-    const bySku = scanIndex.skuMap.get(code) ?? scanIndex.skuMap.get(code.toLowerCase());
-    const byBarcode = bySku ? undefined : scanIndex.barcodeMap.get(code);
-    const conversion = !bySku && !byBarcode ? scanIndex.conversionMap.get(code) : undefined;
-    const exactMatch =
-      bySku ??
-      byBarcode ??
-      (conversion ? products.find((p) => p.id === conversion.productId) : undefined);
-    if (exactMatch) {
-      await addWithExpiryCheck(exactMatch, conversion?.unitId);
+  const processScanCode = useCallback((rawCode: string): boolean => {
+    const match = resolveBarcode(rawCode, products, unitConversions);
+    if (match) {
+      const added = addWithExpiryCheck(match.product, match.unitId ?? undefined);
       setScanInput('');
-      setScanError('');
-      scanFeedback(true);
-      return true;
+      if (added) {
+        setScanError('');
+        scanFeedback(true);
+      } else {
+        scanFeedback(false);
+      }
+      return added;
     }
     setScanError('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
     scanFeedback(false);
@@ -443,43 +425,16 @@ export default function KasirPage() {
     setTimeout(() => setShaking(true), 10);
     setTimeout(() => setShaking(false), 500);
     return false;
-  }, [scanIndex, products, addWithExpiryCheck]);
+  }, [products, unitConversions, addWithExpiryCheck]);
+
+  useKeyboardScanner(processScanCode);
 
   const handleScanKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      void processScanCode(scanInput);
+      processScanCode(scanInput);
     }
   };
-
-  // Keyboard-emulation scanner works anywhere on the POS page, not only when
-  // the scan input has focus. Rapid keystrokes ending with Enter are treated as
-  // one barcode; dialogs and real inputs are left alone.
-  useEffect(() => {
-    let buffer = '';
-    let lastAt = 0;
-    const onGlobalKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (document.querySelector('[role="dialog"][aria-modal="true"]:not(#nav-drawer), [role="alertdialog"][aria-modal="true"]')) return;
-      const now = Date.now();
-      if (now - lastAt > 120) buffer = '';
-      lastAt = now;
-      if (e.key === 'Enter') {
-        if (buffer.length >= 3) {
-          e.preventDefault();
-          void processScanCode(buffer);
-        }
-        buffer = '';
-        return;
-      }
-      if (e.key.length === 1) buffer += e.key;
-    };
-    window.addEventListener('keydown', onGlobalKeyDown);
-    return () => window.removeEventListener('keydown', onGlobalKeyDown);
-  }, [processScanCode]);
 
   const setLineQty = useCallback((key: string, qty: number) => {
     const item = cartItems.find((i) => cartKey(i.productId, i.unitId) === key);
@@ -649,7 +604,7 @@ export default function KasirPage() {
     const receiptData = {
       storeName,
       branchName,
-      receiptRef: saved.id,
+      receiptRef: saved.receiptNumber,
       transactionDate: savedDate,
       items: cartItems.map(i => ({
         name: i.name,
@@ -764,7 +719,7 @@ export default function KasirPage() {
     printReceipt({
       storeName,
       branchName,
-      receiptRef: row.id,
+      receiptRef: row.receiptNumber,
       transactionDate: new Date(row.transactionDate),
       items: row.items,
       subtotal: subtotalValue,
@@ -811,17 +766,26 @@ export default function KasirPage() {
   // Keyboard shortcuts: F4 = Hold, F9 = Pay
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't fire if focus is inside an input/textarea/select
+      if (
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"]:not(#nav-drawer), [role="alertdialog"][aria-modal="true"]',
+        )
+      ) {
+        return;
+      }
       const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'F4') {
         e.preventDefault();
         holdTransaction();
+        return;
       }
       if (e.key === 'F9') {
         e.preventDefault();
         processPayment();
+        return;
       }
+      // Don't fire shortcuts while typing in inputs/textarea/select.
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -958,6 +922,7 @@ export default function KasirPage() {
               <input
                 ref={scanInputRef}
                 type="search"
+                data-scan-input="true"
                 value={scanInput}
                 onChange={(e) => { setScanInput(e.target.value); setScanError(''); }}
                 onKeyDown={handleScanKeyDown}

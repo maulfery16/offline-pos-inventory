@@ -454,7 +454,7 @@ test('WebUSB printer profile/test-print and global barcode scanner work', async 
   const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
   await expect(product).toBeVisible({ timeout: 25_000 });
   await page.getByRole('heading', { name: 'Pindai & pilih barang' }).click();
-  await page.keyboard.type('SKU-001', { delay: 10 });
+  await page.keyboard.type('8992388011565', { delay: 10 });
   await page.keyboard.press('Enter');
   await expect(page.getByText(/Keranjang ·/)).toContainText('1');
   await expect(page.getByText('Indomie Goreng').first()).toBeVisible();

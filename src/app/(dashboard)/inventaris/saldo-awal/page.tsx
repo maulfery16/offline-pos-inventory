@@ -9,6 +9,8 @@ import {
 import { toast } from 'sonner';
 
 import { useInventoryProducts } from '@/features/inventory/hooks/useInventoryProducts';
+import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
+import { resolveBarcode } from '@/features/pos/barcodeResolver';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { cn, formatDate, formatIDR } from '@/shared/utils';
@@ -63,7 +65,7 @@ const newRow = (): OpeningRow => ({
 
 export default function SaldoAwalPage() {
   const router = useRouter();
-  const { products, units, error: stockError, refetch: refetchStock } = useInventoryProducts();
+  const { products, units, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -105,10 +107,32 @@ export default function SaldoAwalPage() {
   }, [units, stockProducts]);
   const productOptions = useMemo(
     () => stockProducts
-      .map((product) => ({ value: product.id, label: `${product.name} · ${product.sku}` }))
+      .map((product) => ({
+        value: product.id,
+        label: `${product.name} · ${product.sku}`,
+        keywords: [product.baseBarcode, product.barcode].filter(Boolean).join(' '),
+      }))
       .sort((a, b) => a.label.localeCompare(b.label, 'id')),
     [stockProducts],
   );
+
+  useKeyboardScanner((rawCode) => {
+    const match = resolveBarcode(rawCode, stockProducts, unitConversions);
+    if (!match) {
+      toast.error('Barcode tidak ditemukan.');
+      return;
+    }
+    setRows((prev) => {
+      const emptyIndex = prev.findIndex((row) => !row.productId);
+      if (emptyIndex >= 0) {
+        return prev.map((row, index) =>
+          index === emptyIndex ? { ...row, productId: match.product.id } : row,
+        );
+      }
+      return [...prev, { ...newRow(), productId: match.product.id }];
+    });
+    toast.success(`${match.product.name} ditambahkan ke baris saldo awal.`);
+  }, { captureInputs: true, minLength: 4 });
 
   const loadHistory = useCallback(async (targetPage = 1, targetSize = historyPageSize) => {
     setHistoryError(false);

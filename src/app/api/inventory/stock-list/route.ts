@@ -55,7 +55,10 @@ export async function GET(request: NextRequest) {
 
     const batchAgg = Prisma.sql`
       SELECT b."productId",
-        COALESCE(SUM(b."currentQty") FILTER (WHERE NOT b."isBlocked"), 0)::int AS available,
+        COALESCE(SUM(b."currentQty") FILTER (
+          WHERE NOT b."isBlocked"
+            AND (b."expiryDate" IS NULL OR b."expiryDate"::date >= (NOW() AT TIME ZONE 'Asia/Jakarta')::date)
+        ), 0)::int AS available,
         MIN(b."expiryDate") FILTER (WHERE NOT b."isBlocked" AND b."currentQty" > 0) AS nearest_expiry
       FROM inventory_batches b
       WHERE b."tenantId" = ${tenantId}::uuid

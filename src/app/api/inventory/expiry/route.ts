@@ -81,13 +81,11 @@ export async function GET(request: NextRequest) {
         limit: searchParams.get('blockedLimit') ?? '10',
       }),
     );
-    const now = new Date();
-
     const baseCte = Prisma.sql`
       WITH expiry_rows AS (
         SELECT b.id, b."productId", p.name AS "productName", p.sku, b."batchNumber",
           b."expiryDate", b."currentQty", b."unitCost", b."isBlocked",
-          FLOOR(EXTRACT(EPOCH FROM (date_trunc('day', b."expiryDate") - date_trunc('day', ${now}::timestamp))) / 86400)::int AS days_left
+          (b."expiryDate"::date - (NOW() AT TIME ZONE 'Asia/Jakarta')::date)::int AS days_left
         FROM inventory_batches b
         JOIN products p ON p.id = b."productId"
         WHERE b."tenantId" = ${tenantId}::uuid
@@ -95,6 +93,7 @@ export async function GET(request: NextRequest) {
           AND b."deletedAt" IS NULL
           AND p."deletedAt" IS NULL
           AND b."expiryDate" IS NOT NULL
+          AND b."currentQty" > 0
       )
     `;
     const rangeWhere =
@@ -151,6 +150,7 @@ export async function GET(request: NextRequest) {
           AND b."deletedAt" IS NULL
           AND p."deletedAt" IS NULL
           AND b."isBlocked" = true
+          AND b."currentQty" > 0
         ORDER BY p.name ASC, b."batchNumber" ASC NULLS LAST, b.id ASC
         LIMIT ${blockedLimit} OFFSET ${blockedSkip}
       `,
@@ -161,6 +161,7 @@ export async function GET(request: NextRequest) {
           deletedAt: null,
           product: { deletedAt: null },
           isBlocked: true,
+          currentQty: { gt: 0 },
         },
       }),
     ]);

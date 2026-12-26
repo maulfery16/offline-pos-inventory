@@ -13,6 +13,7 @@ export interface InventoryProduct {
   reorderPoint: number;
   baseUnitId: string | null;
   baseBarcode: string | null;
+  barcode: string | null;
   priceScheme: string;
   basePrice: number;
   defaultPrice: number;

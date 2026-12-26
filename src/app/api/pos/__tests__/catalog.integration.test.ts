@@ -177,6 +177,17 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('POS catalog integration', (
           initialQty: 1,
           currentQty: 1,
         },
+        {
+          tenantId,
+          branchId,
+          productId: product.id,
+          batchNumber: 'CAT-EMPTY',
+          receivedDate: new Date(),
+          expiryDate: null,
+          unitCost: 6000,
+          initialQty: 5,
+          currentQty: 0,
+        },
       ],
     });
     // Keep deleted group referenced by no active customer; delete-customer group check not needed.
@@ -220,6 +231,7 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('POS catalog integration', (
 
     const batchNumbers = json.batches.map((b: { batchNumber: string }) => b.batchNumber);
     expect(batchNumbers).toEqual(['CAT-BATCH']);
+    expect(product.barcode).toBeNull();
     expect(json.units).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: boxUnitId, code: expect.any(String) })]),
     );

@@ -23,6 +23,7 @@ import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving
 import { FieldError } from '@/shared/components/forms/FieldError';
 import { fieldBorder } from '@/shared/components/forms/fieldBorder';
 import { QuickAddOption } from '@/features/produk/QuickAddOption';
+import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
 
 /** Sentinel so the "no supplier selected" option can live in the Radix Select. */
 const NONE = '__none__';
@@ -234,26 +235,25 @@ export default function BarangMasukPage() {
     };
   }, []);
 
-  const handleScan = useCallback(async (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    const sku = scanInput.trim();
-    if (!sku) return;
+  const processScan = useCallback(async (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code) return;
 
     // Helper: add line from a product record
-    const addLine = (product: LineMeta) => {
+    const addLine = (product: LineMeta, unitId?: string | null) => {
       const idx = linesMeta.findIndex(m => m.sku === product.sku);
       if (idx !== -1) {
         toast.info(`SKU ${product.sku} sudah ada di baris ${idx + 1}. Ubah qty langsung di baris.`);
         setScanInput('');
         return;
       }
-      const baseUnit = product.units[0];
+      const selectedUnit =
+        (unitId ? product.units.find(u => u.unitId === unitId) : undefined) ?? product.units[0];
       append({
-        unitId: baseUnit.unitId,
+        unitId: selectedUnit.unitId,
         qty: 1,
         bonusQty: 0,
-        cost: baseUnit.unitCost,
+        cost: selectedUnit.unitCost,
         discount: 0,
         batch: `B${new Date().getFullYear()}-${String(rowSeq).padStart(3, '0')}`,
         expiry: '',
@@ -263,18 +263,21 @@ export default function BarangMasukPage() {
       setScanInput('');
     };
 
-    let productId: string | null = null;
+    let lookup: { productId: string; unitId?: string | null } | null = null;
     try {
-      const res = await apiFetch(`/api/products?search=${encodeURIComponent(sku)}&limit=10`);
+      const res = await apiFetch(`/api/products/lookup?code=${encodeURIComponent(code)}`);
       if (res.ok) {
-        const json = await res.json() as { data: Array<{ id: string; sku: string }> };
-        productId = (json.data ?? []).find(p => p.sku === sku)?.id ?? null;
+        lookup = await res.json() as { productId: string; unitId?: string | null };
+      } else if (res.status !== 404) {
+        throw new Error(`lookup ${res.status}`);
       }
     } catch (error) {
-      console.error('Error while fetching products from API:', error);
+      console.error('Error while looking up product:', error);
+      toast.error('Gagal mencari produk. Periksa koneksi lalu coba lagi.');
+      return;
     }
 
-    if (!productId) {
+    if (!lookup) {
       toast.error(
         <span>
           Produk tidak ditemukan.{' '}
@@ -287,13 +290,15 @@ export default function BarangMasukPage() {
       return;
     }
 
-    const product = await fetchReceivingProduct(productId);
+    const product = await fetchReceivingProduct(lookup.productId);
     if (!product) {
       toast.error('Gagal memuat HPP dan satuan produk. Periksa koneksi lalu coba lagi.');
       return;
     }
-    addLine(product);
-  }, [scanInput, linesMeta, rowSeq, append, fetchReceivingProduct]);
+    addLine(product, lookup.unitId);
+  }, [linesMeta, rowSeq, append, fetchReceivingProduct]);
+
+  useKeyboardScanner((code) => { void processScan(code); }, { captureInputs: true, minLength: 4 });
 
   // ─── Remove ──────────────────────────────────────────────────────────────────
   const handleRemoveLine = useCallback((index: number) => {
@@ -702,9 +707,15 @@ export default function BarangMasukPage() {
                   <input
                     id="scan-input"
                     type="search"
+                    data-scan-input="true"
                     value={scanInput}
                     onChange={e => setScanInput(e.target.value)}
-                    onKeyDown={handleScan}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void processScan(scanInput);
+                      }
+                    }}
                     placeholder="Ketik atau pindai barcode, lalu Enter…"
                     className="w-full min-h-[44px] pl-9 pr-3 text-[15px] border border-[#cbd2dc] rounded-[10px] bg-white focus:outline-none focus:border-[#0f6d5f] focus:ring-2 focus:ring-[#0f6d5f]/10"
                   />
@@ -993,7 +1004,7 @@ export default function BarangMasukPage() {
           <div className="p-5 grid gap-3">
             <DialogTitle className="m-0 text-lg font-bold">Konfirmasi penerimaan barang</DialogTitle>
             <DialogDescription className="m-0 text-[13px] text-[#5a6675]">
-              Data akan disimpan dan dikirim ke cloud saat koneksi tersedia.
+              Data akan disimpan ke server sebagai penerimaan barang.
             </DialogDescription>
             <ul className="grid gap-2 list-none m-0 p-0 text-[13px]">
               {[

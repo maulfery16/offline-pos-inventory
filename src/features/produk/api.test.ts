@@ -289,6 +289,23 @@ describe('POST /api/products', () => {
     expect(await res.json()).toEqual({ field: 'sku', code: 'DUPLICATE_SKU' });
   });
 
+  it('returns 409 SKU_INACTIVE when the SKU belongs to a soft-deleted product', async () => {
+    h.state.products.push({
+      id: 'p-inactive',
+      tenantId: TENANT,
+      sku: 'SKU-001',
+      deletedAt: new Date(),
+    });
+
+    const res = await createProduct(
+      jsonRequest('http://localhost/api/products', 'POST', basePayload),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body).toMatchObject({ field: 'sku', code: 'SKU_INACTIVE', productId: 'p-inactive' });
+  });
+
   it('returns 409 when two conversion rows use the same unit', async () => {
     const res = await createProduct(
       jsonRequest('http://localhost/api/products', 'POST', {
@@ -365,6 +382,25 @@ describe('PATCH /api/products/[id]', () => {
       priceScheme: 'BY_UNIT',
       price: 9000,
     });
+  });
+
+  it('returns 409 SKU_INACTIVE when renaming to a soft-deleted product SKU', async () => {
+    h.state.products.push(
+      { id: PRODUCT_ID, tenantId: TENANT, sku: 'SKU-OLD', itemType: 'INV', baseUnitId: UNIT_A, deletedAt: null },
+      { id: 'p-inactive', tenantId: TENANT, sku: 'SKU-NEW', deletedAt: new Date() },
+    );
+
+    const res = await patchProduct(
+      jsonRequest(`http://localhost/api/products/${PRODUCT_ID}`, 'PATCH', {
+        ...basePayload,
+        sku: 'SKU-NEW',
+      }),
+      { params: Promise.resolve({ id: PRODUCT_ID }) },
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body).toMatchObject({ field: 'sku', code: 'SKU_INACTIVE', productId: 'p-inactive' });
   });
 });
 

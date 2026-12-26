@@ -14,7 +14,7 @@ export type ExpiryCheckResult =
 
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 
-function wibDay(date: Date): string {
+export function wibDay(date: Date): string {
   const ms = date.getTime();
   if (!Number.isFinite(ms)) return '';
   // +07:00 can overflow JS's maximum Date; saturate to a far-future day.

@@ -22,7 +22,10 @@ export async function GET(request: NextRequest) {
     const [lowRows, expiringCount] = await Promise.all([
       prisma.$queryRaw<Array<{ count: number }>>`
         WITH batch_agg AS (
-          SELECT "productId", COALESCE(SUM("currentQty") FILTER (WHERE NOT "isBlocked"), 0)::int AS qty
+          SELECT "productId", COALESCE(SUM("currentQty") FILTER (
+            WHERE NOT "isBlocked"
+              AND ("expiryDate" IS NULL OR "expiryDate"::date >= (NOW() AT TIME ZONE 'Asia/Jakarta')::date)
+          ), 0)::int AS qty
           FROM inventory_batches
           WHERE "tenantId" = ${tenantId}::uuid
             AND "branchId" = ${branchId}::uuid

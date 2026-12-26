@@ -499,8 +499,8 @@ describe.skipIf(!run)('production must-fix integration', () => {
         sku: `MDS-${stamp}`,
         name: `Manual Discount Service ${stamp}`,
         itemType: 'SRV',
-        defaultPrice: 1000,
-        basePrice: 1000,
+        defaultPrice: 1025,
+        basePrice: 1025,
         baseCost: 0,
         priceScheme: 'SINGLE',
       },
@@ -530,8 +530,8 @@ describe.skipIf(!run)('production must-fix integration', () => {
             manualDiscountAmount: 300,
             roundingAmount: 50,
             discountApproval: approval,
-            expectedTotal: 1750,
-            items: [{ productId: product.id, unitId: null, quantity: 2, sellingPrice: 1000 }],
+            expectedTotal: 1800,
+            items: [{ productId: product.id, unitId: null, quantity: 2, sellingPrice: 1025 }],
           }),
         }),
       );
@@ -558,7 +558,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     const okRes = await makeSale(okTx, pinJson.approvalToken);
     expect(okRes.status).toBe(201);
     const saved = await prisma.transaction.findUnique({ where: { id: okTx } });
-    expect(Number(saved?.totalAmount)).toBe(1750);
+    expect(Number(saved?.totalAmount)).toBe(1800);
     expect(Number(saved?.manualDiscountAmount)).toBe(300);
     expect(Number(saved?.roundingAmount)).toBe(50);
     expect(saved?.discountApprovedBy).toBe(fx.adminId);
@@ -568,7 +568,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     const recentJson = await recent.json();
     const row = recentJson.data.find((item: { id: string }) => item.id === okTx);
     expect(row?.paymentReference).toBe('QRIS-123');
-    expect(row?.cashReceived).toBe(1750);
+    expect(row?.cashReceived).toBe(1800);
   });
 
   it('voids a posted sale, restores batch stock, and excludes it from profit', async () => {

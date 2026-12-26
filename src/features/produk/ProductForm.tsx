@@ -266,9 +266,9 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
               });
 
         if (res.status === 409) {
-          const err = (await res.json()) as { field?: string; code?: string };
+          const err = (await res.json()) as { field?: string; code?: string; error?: string };
           if (err.field === 'sku') {
-            setError('sku', { message: 'Kode item sudah digunakan' });
+            setError('sku', { message: err.error ?? 'Kode item sudah digunakan' });
           } else if (err.field === 'barcode') {
             setError('baseBarcode', { message: 'Barcode sudah digunakan' });
           } else {

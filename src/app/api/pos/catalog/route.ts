@@ -32,6 +32,7 @@ export async function GET(request: NextRequest) {
           priceScheme: true,
           baseUnitId: true,
           baseBarcode: true,
+          barcode: true,
           reorderPoint: true,
           trackExpiry: true,
           unitConversions: {
@@ -63,6 +64,7 @@ export async function GET(request: NextRequest) {
           tenantId,
           branchId,
           deletedAt: null,
+          currentQty: { gt: 0 },
           product: { deletedAt: null },
         },
         orderBy: [{ expiryDate: 'asc' }, { receivedDate: 'asc' }],
@@ -106,6 +108,7 @@ export async function GET(request: NextRequest) {
         priceScheme: p.priceScheme,
         baseUnitId: p.baseUnitId,
         baseBarcode: p.baseBarcode,
+        barcode: p.barcode,
         reorderPoint: p.reorderPoint,
         trackExpiry: p.trackExpiry,
         unitConversions: p.unitConversions.map((c) => ({

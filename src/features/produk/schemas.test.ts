@@ -8,6 +8,7 @@ import { productDataUmumSchema, unitConversionRowSchema, productFormSchema } fro
 
 const UNIT_A = '11111111-1111-4111-8111-111111111111';
 const UNIT_B = '22222222-2222-4222-8222-222222222222';
+const UNIT_C = '44444444-4444-4444-8444-444444444444';
 
 const validForm = {
   itemType: 'INV' as const,
@@ -89,6 +90,26 @@ describe('unitConversionRowSchema — conversionFactor boundaries', () => {
 describe('productFormSchema', () => {
   it('accepts the full form', () => {
     expect(productFormSchema.safeParse(validForm).success).toBe(true);
+  });
+
+  it('rejects duplicate barcodes inside one product', () => {
+    const baseVsConversion = productFormSchema.safeParse({
+      ...validForm,
+      baseBarcode: '8991234567890',
+      conversions: [
+        { unitId: UNIT_B, conversionFactor: 12, barcode: '8991234567890', unitCost: 60000 },
+      ],
+    });
+    expect(baseVsConversion.success).toBe(false);
+
+    const twoConversions = productFormSchema.safeParse({
+      ...validForm,
+      conversions: [
+        { unitId: UNIT_B, conversionFactor: 12, barcode: '8991234567890', unitCost: 60000 },
+        { unitId: UNIT_C, conversionFactor: 24, barcode: ' 8991234567890 ', unitCost: 120000 },
+      ],
+    });
+    expect(twoConversions.success).toBe(false);
   });
 
   it('blocks submit when a conversion reuses the base unit', () => {

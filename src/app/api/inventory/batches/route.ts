@@ -24,6 +24,8 @@ interface BatchRow {
   expiryDate: Date | null;
   currentQty: number;
   isBlocked: boolean;
+  baseBarcode: string | null;
+  barcode: string | null;
 }
 
 // GET /api/inventory/batches — paginated branch batches for operational screens.
@@ -62,7 +64,7 @@ export async function GET(request: NextRequest) {
       SELECT 'batch:' || b.id AS key, b.id AS "batchId", p.id AS "productId",
         p.name AS "productName", p.sku, p."baseUnitId" AS "unitId", u.code AS "unitCode",
         p."categoryId", p.rack, b."batchNumber", b."expiryDate",
-        b."currentQty", b."isBlocked"
+        b."currentQty", b."isBlocked", p."baseBarcode", p."barcode"
       FROM inventory_batches b
       JOIN products p ON p.id = b."productId"
       LEFT JOIN units u ON u.id = p."baseUnitId"
@@ -78,7 +80,16 @@ export async function GET(request: NextRequest) {
     if (rack) emptyConditions.push(Prisma.sql`p.rack = ${rack}`);
     if (search) {
       emptyConditions.push(
-        Prisma.sql`(p.name ILIKE ${pattern} OR p.sku ILIKE ${pattern})`,
+        Prisma.sql`(
+          p.name ILIKE ${pattern}
+          OR p.sku ILIKE ${pattern}
+          OR p."baseBarcode" ILIKE ${pattern}
+          OR p.barcode ILIKE ${pattern}
+          OR EXISTS (
+            SELECT 1 FROM unit_conversions uc
+            WHERE uc."productId" = p.id AND uc."deletedAt" IS NULL AND uc.barcode ILIKE ${pattern}
+          )
+        )`,
       );
     }
 
@@ -88,7 +99,7 @@ export async function GET(request: NextRequest) {
           SELECT 'new:' || p.id AS key, NULL AS "batchId", p.id AS "productId",
             p.name AS "productName", p.sku, p."baseUnitId" AS "unitId", u.code AS "unitCode",
             p."categoryId", p.rack, NULL AS "batchNumber", NULL AS "expiryDate",
-            0 AS "currentQty", false AS "isBlocked"
+            0 AS "currentQty", false AS "isBlocked", p."baseBarcode", p.barcode
           FROM products p
           LEFT JOIN units u ON u.id = p."baseUnitId"
           WHERE ${Prisma.join(emptyConditions, ' AND ')}
@@ -105,7 +116,17 @@ export async function GET(request: NextRequest) {
     const outerConditions: Prisma.Sql[] = [];
     if (search) {
       outerConditions.push(
-        Prisma.sql`(r."productName" ILIKE ${pattern} OR r.sku ILIKE ${pattern} OR r."batchNumber" ILIKE ${pattern})`,
+        Prisma.sql`(
+          r."productName" ILIKE ${pattern}
+          OR r.sku ILIKE ${pattern}
+          OR r."batchNumber" ILIKE ${pattern}
+          OR r."baseBarcode" ILIKE ${pattern}
+          OR r.barcode ILIKE ${pattern}
+          OR EXISTS (
+            SELECT 1 FROM unit_conversions uc
+            WHERE uc."productId" = r."productId" AND uc."deletedAt" IS NULL AND uc.barcode ILIKE ${pattern}
+          )
+        )`,
       );
     }
     if (categoryId) outerConditions.push(Prisma.sql`r."categoryId" = ${categoryId}::uuid`);

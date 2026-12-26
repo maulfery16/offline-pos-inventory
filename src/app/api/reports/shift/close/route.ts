@@ -40,30 +40,36 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const summary = await getOpenShiftSummary(prisma, tenantId, branchId, deviceId);
-    const totals = summarizeShift(summary.transactions);
-    const cashSales = totals.expectedCash;
-    const expectedCash =
-      Math.round((cashSales + summary.openingCash + summary.cashIn - summary.cashOut) * 100) / 100;
-    const variance = Math.round((cashAmount - expectedCash) * 100) / 100;
-    const resolvedStatus = Math.abs(variance) < 0.005 ? 'ok' : 'review';
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        SELECT pg_advisory_xact_lock(hashtext(${`shift:${tenantId}:${branchId}:${deviceId}`}))
+      `;
+      const summary = await getOpenShiftSummary(tx, tenantId, branchId, deviceId);
+      const totals = summarizeShift(summary.transactions);
+      const cashSales = totals.expectedCash;
+      const expectedCash =
+        Math.round((cashSales + summary.openingCash + summary.cashIn - summary.cashOut) * 100) / 100;
+      const variance = Math.round((cashAmount - expectedCash) * 100) / 100;
+      const resolvedStatus = Math.abs(variance) < 0.005 ? 'ok' : 'review';
 
-    const shiftReport = await prisma.shiftReport.create({
-      data: {
-        tenantId,
-        branchId,
-        expectedCash,
-        physicalCash: cashAmount,
-        variance,
-        openingCash: summary.openingCash,
-        cashIn: summary.cashIn,
-        cashOut: summary.cashOut,
-        status: resolvedStatus,
-        note: typeof note === 'string' && note.trim() ? note.trim() : null,
-        closedByDeviceId: deviceId,
-        transactionCount: totals.transactionCount,
-        totalRevenue: totals.totalRevenue,
-      },
+      const shiftReport = await tx.shiftReport.create({
+        data: {
+          tenantId,
+          branchId,
+          expectedCash,
+          physicalCash: cashAmount,
+          variance,
+          openingCash: summary.openingCash,
+          cashIn: summary.cashIn,
+          cashOut: summary.cashOut,
+          status: resolvedStatus,
+          note: typeof note === 'string' && note.trim() ? note.trim() : null,
+          closedByDeviceId: deviceId,
+          transactionCount: totals.transactionCount,
+          totalRevenue: totals.totalRevenue,
+        },
+      });
+      return { shiftReport, expectedCash, variance, resolvedStatus, totals, summary };
     });
 
     await writeAudit({
@@ -74,25 +80,25 @@ export async function POST(request: NextRequest) {
       role: auth.payload.role,
       action: 'shift.close',
       entityType: 'shift_report',
-      entityId: shiftReport.id,
-      metadata: { expectedCash, physicalCash: cashAmount, variance, status: resolvedStatus },
+      entityId: result.shiftReport.id,
+      metadata: { expectedCash: result.expectedCash, physicalCash: cashAmount, variance: result.variance, status: result.resolvedStatus },
       request,
     });
 
     return NextResponse.json({
       success: true,
-      shiftReportId: shiftReport.id,
-      closedAt: shiftReport.closedAt,
-      expectedCash,
+      shiftReportId: result.shiftReport.id,
+      closedAt: result.shiftReport.closedAt,
+      expectedCash: result.expectedCash,
       physicalCash: cashAmount,
-      variance,
-      openingCash: summary.openingCash,
-      cashIn: summary.cashIn,
-      cashOut: summary.cashOut,
-      transactionCount: totals.transactionCount,
-      totalRevenue: totals.totalRevenue,
-      paymentBreakdown: totals.paymentBreakdown,
-      status: resolvedStatus,
+      variance: result.variance,
+      openingCash: result.summary.openingCash,
+      cashIn: result.summary.cashIn,
+      cashOut: result.summary.cashOut,
+      transactionCount: result.totals.transactionCount,
+      totalRevenue: result.totals.totalRevenue,
+      paymentBreakdown: result.totals.paymentBreakdown,
+      status: result.resolvedStatus,
     });
   } catch (error) {
     logError('[POST /api/reports/shift/close]', error);

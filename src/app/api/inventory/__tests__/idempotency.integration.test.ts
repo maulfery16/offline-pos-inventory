@@ -298,6 +298,49 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
     expect(voidedCredit?.status).toBe('void');
   });
 
+  it('voids a stock-out once when two void requests arrive together', async () => {
+    const batch = await prisma.inventoryBatch.create({
+      data: {
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        productId: fx.productC,
+        batchNumber: `VC-${Date.now()}`,
+        receivedDate: new Date('2026-12-01T00:00:00.000Z'),
+        unitCost: 500,
+        initialQty: 10,
+        currentQty: 10,
+      },
+    });
+    const requestId = randomUUID();
+    const out = await call(stockOutPost as never, '/api/inventory/stock-out', {
+      requestId,
+      outDate: today,
+      reason: 'damaged',
+      rows: [{ batchId: batch.id, qty: 2 }],
+    });
+    expect(out.status).toBe(201);
+    const doc = await prisma.stockOut.findUnique({
+      where: { tenantId_requestId: { tenantId: fx.tenantId, requestId } },
+      select: { id: true },
+    });
+    expect(doc).not.toBeNull();
+
+    const results = await Promise.all([
+      call(stockOutVoid as never, `/api/inventory/stock-out/${doc!.id}/void`, { reason: 'test' }, doc!.id),
+      call(stockOutVoid as never, `/api/inventory/stock-out/${doc!.id}/void`, { reason: 'test' }, doc!.id),
+    ]);
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    const after = await prisma.inventoryBatch.findUnique({ where: { id: batch.id }, select: { currentQty: true } });
+    expect(after?.currentQty).toBe(10);
+    const voidMovements = await prisma.stockMovement.count({
+      where: { referenceId: doc!.id, type: 'stock_out_void' },
+    });
+    expect(voidMovements).toBe(1);
+    await prisma.stockMovement.deleteMany({ where: { referenceId: doc!.id } });
+    await prisma.stockOut.delete({ where: { id: doc!.id } });
+    await prisma.inventoryBatch.delete({ where: { id: batch.id } });
+  });
+
   it('replays inbound, records the user, and rejects a duplicate invoice', async () => {
     const requestId = randomUUID();
     const invoiceNumber = `INV-${Date.now()}`;

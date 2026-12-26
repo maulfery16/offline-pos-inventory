@@ -15,8 +15,65 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parse } from 'csv-parse/sync';
 
 const prisma = new PrismaClient();
+
+function parseCsv(filename) {
+  const filePath = path.join(process.cwd(), 'prisma', 'wilayah', filename);
+  if (!existsSync(filePath)) throw new Error(`File CSV wilayah tidak ditemukan: ${filePath}`);
+  return parse(readFileSync(filePath, 'utf-8'), {
+    columns: true,
+    skip_empty_lines: true,
+    cast: (value, context) => {
+      if (
+        context.column === 'id' ||
+        (typeof context.column === 'string' && context.column.endsWith('_id'))
+      ) {
+        return String(value);
+      }
+      return value;
+    },
+  });
+}
+
+async function seedWilayah() {
+  if ((await prisma.provinsi.count()) > 0) {
+    console.log('  Wilayah sudah ada, dilewati');
+    return;
+  }
+  const provinces = parseCsv('provinces.csv');
+  await prisma.provinsi.createMany({
+    data: provinces.map((p) => ({ id: p.id, name: p.name })),
+    skipDuplicates: true,
+  });
+  const regencies = parseCsv('regencies.csv');
+  await prisma.kabupaten.createMany({
+    data: regencies.map((r) => ({ id: r.id, provinsiId: r.province_id, name: r.name })),
+    skipDuplicates: true,
+  });
+  const districts = parseCsv('districts.csv');
+  await prisma.kecamatan.createMany({
+    data: districts.map((d) => ({ id: d.id, kabupatenId: d.regency_id, name: d.name })),
+    skipDuplicates: true,
+  });
+  const villages = parseCsv('villages.csv');
+  for (let i = 0; i < villages.length; i += 500) {
+    await prisma.kelurahan.createMany({
+      data: villages.slice(i, i + 500).map((v) => ({
+        id: v.id,
+        kecamatanId: v.district_id,
+        name: v.name,
+      })),
+      skipDuplicates: true,
+    });
+  }
+  console.log(
+    `  Wilayah: ${provinces.length} provinsi, ${regencies.length} kabupaten, ${districts.length} kecamatan, ${villages.length} kelurahan`,
+  );
+}
 
 async function main() {
   console.log('Seeding production database (RBBL)...');
@@ -47,6 +104,8 @@ async function main() {
     create: { tenantId: tenant.id, name: 'Rumah Beku Bu Lilim', code: 'BGBGN', address: 'Jalan Bagbagan, Palabuhanratu' },
   });
   console.log('  Branch: ' + branch.name);
+
+  await seedWilayah();
 
   // TenantAdmin
   const adminPasswordHash = await bcrypt.hash(adminPassword, 12);

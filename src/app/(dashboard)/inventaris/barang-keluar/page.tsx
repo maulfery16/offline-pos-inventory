@@ -9,6 +9,7 @@ import {
 import { toast } from 'sonner';
 
 import { useInventoryBatches } from '@/features/inventory/hooks/useInventoryBatches';
+import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { cn, formatDate } from '@/shared/utils';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
@@ -149,6 +150,11 @@ export default function BarangKeluarPage() {
     }, 350);
     return () => clearTimeout(timer);
   }, [search]);
+
+  useKeyboardScanner((code) => {
+    setSearch(code);
+    setPage(1);
+  }, { captureInputs: true, minLength: 4 });
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -641,6 +647,7 @@ export default function BarangKeluarPage() {
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a94a3]" aria-hidden="true" />
             <input
               type="search"
+              data-scan-input="true"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Cari barang, SKU, atau batch…"

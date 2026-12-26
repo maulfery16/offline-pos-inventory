@@ -148,12 +148,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: refError }, { status: 400 });
     }
 
-    // SKU uniqueness check
+    // SKU uniqueness check includes soft-deleted rows because the DB unique key covers them.
     const existingBySku = await prisma.product.findFirst({
-      where: { tenantId, sku, deletedAt: null },
-      select: { id: true },
+      where: { tenantId, sku },
+      select: { id: true, deletedAt: true },
     });
     if (existingBySku) {
+      if (existingBySku.deletedAt) {
+        return NextResponse.json(
+          {
+            field: 'sku',
+            code: 'SKU_INACTIVE',
+            error: 'Kode item sudah dipakai produk nonaktif. Aktifkan kembali produk lama.',
+            productId: existingBySku.id,
+          },
+          { status: 409 },
+        );
+      }
       return NextResponse.json({ field: 'sku', code: 'DUPLICATE_SKU' }, { status: 409 });
     }
 
@@ -252,6 +263,17 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     );
   } catch (error: unknown) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: unknown }).code === 'P2002'
+    ) {
+      return NextResponse.json(
+        { field: 'sku', code: 'DUPLICATE_SKU', error: 'Kode item sudah digunakan' },
+        { status: 409 },
+      );
+    }
     logError('[POST /api/products]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

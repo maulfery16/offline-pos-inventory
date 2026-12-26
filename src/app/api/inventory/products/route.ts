@@ -31,6 +31,7 @@ export async function GET(request: NextRequest) {
           reorderPoint: true,
           baseUnitId: true,
           baseBarcode: true,
+          barcode: true,
           priceScheme: true,
           basePrice: true,
           defaultPrice: true,

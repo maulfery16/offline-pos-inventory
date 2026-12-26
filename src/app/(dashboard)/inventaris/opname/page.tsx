@@ -27,6 +27,8 @@ import {
 } from '@/features/inventory/opname';
 import { buildOpnameCsv, buildOpnameSheetHtml } from '@/features/inventory/opnameSheet';
 import { scanFeedback } from '@/features/pos/hardware/feedback';
+import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
+import { resolveBarcode } from '@/features/pos/barcodeResolver';
 
 interface CountRow {
   key: string;
@@ -269,24 +271,19 @@ export default function StokOpnamePage() {
   const knownRowList = useMemo(() => Object.values(knownRows), [knownRows]);
 
   const handleOpnameScan = (rawCode: string) => {
-    const code = rawCode.trim();
-    if (!code) return;
-    const lower = code.toLowerCase();
-    const direct = products.find(
-      (product) => product.sku.toLowerCase() === lower || (product.baseBarcode ?? '') === code,
-    );
-    const conversion = direct ? undefined : unitConversions.find((c) => c.barcode === code);
-    const product = direct ?? (conversion ? products.find((p) => p.id === conversion.productId) : undefined);
-    if (product) {
-      setSearch(product.sku);
+    const match = resolveBarcode(rawCode, products, unitConversions);
+    if (match) {
+      setSearch(match.product.sku);
       setScanBarcode('');
       scanFeedback(true);
-      toast.success(`${product.name} ditampilkan.`);
+      toast.success(`${match.product.name} ditampilkan.`);
     } else {
       scanFeedback(false);
       toast.error('Barcode tidak ditemukan.');
     }
   };
+
+  useKeyboardScanner(handleOpnameScan, { captureInputs: true, minLength: 4 });
 
   const categoryNameById = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
@@ -739,6 +736,7 @@ export default function StokOpnamePage() {
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a94a3]" aria-hidden="true" />
               <input
                 type="search"
+                data-scan-ignore="true"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Cari barang, SKU, atau batch…"
@@ -749,6 +747,7 @@ export default function StokOpnamePage() {
               <ScanBarcode className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a94a3]" aria-hidden="true" />
               <input
                 type="text"
+                data-scan-input="true"
                 value={scanBarcode}
                 onChange={(event) => setScanBarcode(event.target.value)}
                 onKeyDown={(event) => {

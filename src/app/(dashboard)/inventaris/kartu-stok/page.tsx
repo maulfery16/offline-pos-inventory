@@ -7,6 +7,9 @@ import { ArrowLeft, BookOpen, Download, Loader2 } from 'lucide-react';
 
 import { useInventoryProducts } from '@/features/inventory/hooks/useInventoryProducts';
 import { useCategories } from '@/features/categories/hooks/useCategories';
+import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
+import { resolveBarcode } from '@/features/pos/barcodeResolver';
+import { toast } from 'sonner';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { cn, formatDateTime } from '@/shared/utils';
 import { escapeCsvCell } from '@/shared/utils/csv';
@@ -42,7 +45,7 @@ interface CardData {
 
 export default function KartuStokPage() {
   const router = useRouter();
-  const { products, error: stockError, refetch: refetchStock } = useInventoryProducts();
+  const { products, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
   const { categories } = useCategories();
 
   const [isAdmin, setIsAdmin] = useState(false);
@@ -78,10 +81,24 @@ export default function KartuStokPage() {
         .map((product) => ({
           value: product.id,
           label: `${product.name} · ${product.sku}`,
+          keywords: [product.baseBarcode, product.barcode].filter(Boolean).join(' '),
         }))
         .sort((a, b) => a.label.localeCompare(b.label, 'id')),
     [products],
   );
+
+  useKeyboardScanner((rawCode) => {
+    const stockProducts = products.filter(
+      (product) => product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV,
+    );
+    const match = resolveBarcode(rawCode, stockProducts, unitConversions);
+    if (!match) {
+      toast.error('Barcode tidak ditemukan.');
+      return;
+    }
+    setProductId(match.product.id);
+    toast.success(`${match.product.name} ditampilkan.`);
+  }, { captureInputs: true, minLength: 4 });
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

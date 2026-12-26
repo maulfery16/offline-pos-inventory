@@ -110,6 +110,12 @@ export async function POST(request: NextRequest) {
         { status: 403 },
       );
     }
+    if (user.role !== 'owner' && user.branchId && user.branchId !== branchId) {
+      return NextResponse.json(
+        { error: 'Akun ini tidak terdaftar untuk cabang perangkat ini.' },
+        { status: 403 },
+      );
+    }
 
     let sessionBranchId = branchId;
     if (requestedBranchId && requestedBranchId !== branchId) {

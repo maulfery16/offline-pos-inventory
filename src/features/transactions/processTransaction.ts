@@ -3,6 +3,7 @@ import { applyFefoDeduction } from '@/features/inventory/fefoDeduction';
 import { recordMovement } from '@/features/inventory/movements';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { resolveSellingPrice, type PriceTierRule } from '@/features/pos/priceResolver';
+import { isValidRoundingAmount } from '@/features/transactions/rounding';
 import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 import { verifyJWT } from '@/core/auth';
 
@@ -224,11 +225,14 @@ export async function applyOnlineTransaction(
   }
 
   const uniqueProductIds = Array.from(new Set(itemProductIds));
-  const transactionDate = new Date();
   let result: OnlineTransactionResult | null = null;
 
   try {
     await prisma.$transaction(async (prismaTx: Prisma.TransactionClient) => {
+    await prismaTx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtext(${`shift:${tenantId}:${branchId}:${deviceId}`}))
+    `;
+    const transactionDate = new Date();
     const existing = await prismaTx.transaction.findUnique({ where: { id: input.id } });
     if (existing) {
       result = existingResultFor(existing, tenantId, branchId);
@@ -418,11 +422,11 @@ export async function applyOnlineTransaction(
       throw new TransactionServiceError(400, 'INVALID_DISCOUNT', 'Diskon manual melebihi total transaksi');
     }
 
+    const grossAfterDiscount = Math.max(0, subtotal - groupDiscount - manualDiscount);
     const rounding = roundMoney(rawRounding);
-    if (Math.abs(rounding) > 100) {
+    if (!isValidRoundingAmount(grossAfterDiscount, rounding)) {
       throw new TransactionServiceError(400, 'INVALID_ROUNDING', 'Pembulatan pembayaran tidak valid');
     }
-    const grossAfterDiscount = Math.max(0, subtotal - groupDiscount - manualDiscount);
     const serverTotal = roundMoney(grossAfterDiscount + rounding);
     if (serverTotal < 0) {
       throw new TransactionServiceError(400, 'INVALID_TOTAL', 'Total transaksi tidak valid');

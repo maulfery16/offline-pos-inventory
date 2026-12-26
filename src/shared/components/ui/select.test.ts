@@ -21,4 +21,11 @@ describe('filterSelectOptions', () => {
   it('returns an empty list when nothing matches', () => {
     expect(filterSelectOptions(options, 'zzz')).toEqual([]);
   });
+
+  it('matches optional barcode keywords without showing them in the label', () => {
+    const withBarcode = [
+      { value: '1', label: 'Indomie Goreng · SKU-001', keywords: '8992388011565' },
+    ];
+    expect(filterSelectOptions(withBarcode, '8992388011565').map((o) => o.value)).toEqual(['1']);
+  });
 });
