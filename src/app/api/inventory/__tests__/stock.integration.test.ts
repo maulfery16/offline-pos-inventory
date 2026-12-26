@@ -9,6 +9,7 @@ import { GET as productsGet } from '../products/route';
 import { GET as movementsGet } from '../movements/route';
 import { GET as summaryGet } from '../summary/route';
 import { GET as reportGet } from '../../reports/inventory/route';
+import { GET as expiryGet } from '../expiry/route';
 
 const run = process.env.RUN_DB_TESTS === '1';
 const secret = new TextEncoder().encode(process.env.JWT_SECRET ?? '');
@@ -343,6 +344,28 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
     expect(json.rows).toHaveLength(1);
     expect(json.pagination).toMatchObject({ page: 1, limit: 1, total: 1, totalPages: 1 });
     expect(json.summary).toMatchObject({ productCount: 1, inQty: 4, outQty: 1 });
+  });
+
+  it('paginated expiry batches include bucket summary and blocked list', async () => {
+    const res = await expiryGet(
+      new NextRequest('http://localhost/api/inventory/expiry?page=1&limit=1&range=all&sort=fefo', {
+        headers: headersFor({ tenantId, branchId, deviceId }, token),
+      }),
+    );
+    const json = await res.json();
+    expect(res.status, JSON.stringify(json)).toBe(200);
+    expect(json.data).toHaveLength(1);
+    expect(json.pagination).toMatchObject({ page: 1, limit: 1, total: 2, totalPages: 2 });
+    expect(json.summary.totalBatches).toBe(2);
+    expect(json.blockedBatches).toHaveLength(1);
+
+    const nearRes = await expiryGet(
+      new NextRequest('http://localhost/api/inventory/expiry?range=30&sort=fefo', {
+        headers: headersFor({ tenantId, branchId, deviceId }, token),
+      }),
+    );
+    const nearJson = await nearRes.json();
+    expect(nearJson.pagination.total).toBe(1);
   });
 
   it('summary endpoint matches stock summary', async () => {

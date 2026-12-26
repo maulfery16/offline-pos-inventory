@@ -3,11 +3,14 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { ShieldAlert, ArrowDownNarrowWide, Lock, Bell, Calculator, History } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 import { cn } from '@/shared/utils';
-import { useInventoryStock } from '@/features/inventory/hooks/useInventoryStock';
+import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
 import { apiFetch, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
+
 interface Batch {
   id: string;
   sku: string;
@@ -20,14 +23,41 @@ interface Batch {
   blocked: boolean;
   action: string | null;
 }
+
+interface ExpiryApiBatch {
+  id: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  batchNumber: string | null;
+  expiryDate: string;
+  currentQty: number;
+  unitCost: number;
+  isBlocked: boolean;
+}
+
+type BucketKey = 'expired' | '7' | '14' | '30' | 'later';
+type BucketSummary = { count: number; qty: number; value: number };
+
+interface ExpiryResponse {
+  data: ExpiryApiBatch[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+  summary: { totalBatches: number; buckets: Record<BucketKey, BucketSummary> };
+  blockedBatches: Array<{
+    id: string;
+    productName: string;
+    batchNumber: string | null;
+    currentQty: number;
+  }>;
+}
+
 const daysLeftAt = (iso: string, now: number) =>
   Math.round((new Date(iso + 'T00:00:00').getTime() - now) / 86400000);
 type Range = '7' | '14' | '30' | 'all';
 type Sort = 'fefo' | 'latest' | 'value';
+
 export default function KedaluwarsaPage() {
   const router = useRouter();
-  const { stock, isLoading, error, refetch } = useInventoryStock();
-  const rawBatches = stock?.batches ?? [];
 
   // Branch name from device registration — all batches on this device belong
   // to the same branch, so a single lookup is sufficient.
@@ -41,34 +71,71 @@ export default function KedaluwarsaPage() {
   }, []);
   const daysLeft = (iso: string) => daysLeftAt(iso, now);
 
-  const batches: Batch[] = rawBatches.filter((b) => b.expiryDate != null).map(b => ({
+  const [range, setRange] = useState<Range>('30');
+  const [sort, setSort] = useState<Sort>('fefo');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const [data, setData] = useState<ExpiryResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const [pendingBlock, setPendingBlock] = useState<Set<string>>(new Set());
+  const [log, setLog] = useState<string[]>([]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [range, sort]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setIsLoading(true);
+    setError(null);
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(pageSize),
+      range,
+      sort,
+    });
+    apiFetch(`/api/inventory/expiry?${params.toString()}`, { signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error('Gagal memuat data kedaluwarsa');
+        return res.json() as Promise<ExpiryResponse>;
+      })
+      .then((json) => setData(json))
+      .catch((err) => {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Gagal memuat data kedaluwarsa');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+    return () => controller.abort();
+  }, [page, pageSize, range, sort, tick]);
+
+  const refetch = () => setTick((value) => value + 1);
+
+  const batches: Batch[] = (data?.data ?? []).map((b) => ({
     id: b.id,
-    sku: b.productSku ?? b.productId,
+    sku: b.sku,
     name: b.productName ?? b.batchNumber ?? 'Produk',
     batch: b.batchNumber ?? '',
-    expiry: new Date(b.expiryDate as string).toISOString().split('T')[0],
+    expiry: new Date(b.expiryDate).toISOString().split('T')[0],
     branch: branchName,
     qty: b.currentQty,
     cost: b.unitCost,
     blocked: b.isBlocked,
     action: b.isBlocked ? 'blocked' : null,
   }));
-  const [range, setRange] = useState<Range>('30');
-  const [sort, setSort] = useState<Sort>('fefo');
-  const [pendingBlock, setPendingBlock] = useState<Set<string>>(new Set());
-  const [log, setLog] = useState<string[]>([]);
-  const bucketDefs = [
-    { key: 'expired', label: 'Kedaluwarsa', tone: 'danger', test: (d: number) => d < 0 },
-    { key: '7', label: '≤7 hari', tone: 'danger', test: (d: number) => d >= 0 && d <= 7 },
-    { key: '14', label: '8–14 hari', tone: 'warn', test: (d: number) => d > 7 && d <= 14 },
-    { key: '30', label: '15–30 hari', tone: 'warn', test: (d: number) => d > 14 && d <= 30 },
-    { key: 'later', label: '>30 hari', tone: 'calm', test: (d: number) => d > 30 },
+  const sortedBatches = batches;
+  const pagination = data?.pagination ?? { page: 1, limit: pageSize, total: 0, totalPages: 1 };
+  const summary = data?.summary;
+  const bucketDefs: Array<{ key: BucketKey; label: string; tone: 'danger' | 'warn' | 'calm' }> = [
+    { key: 'expired', label: 'Kedaluwarsa', tone: 'danger' },
+    { key: '7', label: '≤7 hari', tone: 'danger' },
+    { key: '14', label: '8–14 hari', tone: 'warn' },
+    { key: '30', label: '15–30 hari', tone: 'warn' },
+    { key: 'later', label: '>30 hari', tone: 'calm' },
   ];
-  const inRange = (batch: Batch) => {
-    if (range === 'all') return true;
-    const days = daysLeft(batch.expiry);
-    return days <= Number(range);
-  };
   const getStatus = (batch: Batch) => {
     const days = daysLeft(batch.expiry);
     if (batch.blocked) return { chip: 'bg-[#101828] text-white', text: 'Diblokir' };
@@ -78,11 +145,6 @@ export default function KedaluwarsaPage() {
     if (days <= 30) return { chip: 'bg-[#fdf0da] text-[#8a5300]', text: 'Perhatian' };
     return { chip: 'bg-[#e3f4e9] text-[#136b3f]', text: 'Normal' };
   };
-  const sortedBatches = batches.filter(inRange).sort((a, b) => {
-    if (sort === 'latest') return daysLeft(b.expiry) - daysLeft(a.expiry);
-    if (sort === 'value') return (b.qty * b.cost) - (a.qty * a.cost);
-    return daysLeft(a.expiry) - daysLeft(b.expiry);
-  });
   const setBatchBlocked = async (id: string, blocked: boolean) => {
     if (pendingBlock.has(id)) return;
     const batch = batches.find((b) => b.id === id);
@@ -94,10 +156,11 @@ export default function KedaluwarsaPage() {
         body: JSON.stringify({ blocked }),
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? 'Gagal mengubah status blokir');
+        const errorData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errorData.error ?? 'Gagal mengubah status blokir');
       }
-      await refetch();
+      refetch();
+      notifyInventoryChanged();
       if (batch) {
         setLog((prev) => [
           `${batch.name} batch ${batch.batch} ${blocked ? 'diblokir' : 'dibuka kembali'}.`,
@@ -122,28 +185,24 @@ export default function KedaluwarsaPage() {
     // The write-off form owns supplier returns; send the batch there.
     router.push(`/inventaris/barang-keluar?batch=${encodeURIComponent(id)}&reason=return_supplier`);
   };
-  const chartData = [
-    { label: 'Kedaluwarsa', tone: 'danger', count: batches.filter((b) => daysLeft(b.expiry) < 0).length },
-    { label: '≤7 hari', tone: 'danger', count: batches.filter((b) => { const d = daysLeft(b.expiry); return d >= 0 && d <= 7; }).length },
-    { label: '8–14 hari', tone: 'warn', count: batches.filter((b) => { const d = daysLeft(b.expiry); return d > 7 && d <= 14; }).length },
-    { label: '15–30 hari', tone: 'warn', count: batches.filter((b) => { const d = daysLeft(b.expiry); return d > 14 && d <= 30; }).length },
-    { label: '>30 hari', tone: 'calm', count: batches.filter((b) => daysLeft(b.expiry) > 30).length },
-  ];
+  const chartData = bucketDefs.map((bucket) => ({
+    label: bucket.label,
+    tone: bucket.tone,
+    count: summary?.buckets[bucket.key]?.count ?? 0,
+  }));
   const maxCount = Math.max(1, ...chartData.map((d) => d.count));
-  const blockedList = rawBatches
-    .filter((b) => b.isBlocked)
-    .map((b) => ({
-      id: b.id,
-      name: b.productName ?? b.batchNumber ?? 'Produk',
-      batch: b.batchNumber ?? '',
-      qty: b.currentQty,
-    }));
+  const blockedList = (data?.blockedBatches ?? []).map((b) => ({
+    id: b.id,
+    name: b.productName ?? b.batchNumber ?? 'Produk',
+    batch: b.batchNumber ?? '',
+    qty: b.currentQty,
+  }));
   return (
     <div className="grid gap-6">
       {error && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
           <span>{error}</span>
-          <button type="button" onClick={() => void refetch()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
+          <button type="button" onClick={refetch} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
         </div>
       )}
 
@@ -151,8 +210,7 @@ export default function KedaluwarsaPage() {
       <section className="grid gap-3">
         <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
           {bucketDefs.map((bucket) => {
-            const rows = batches.filter((b) => bucket.test(daysLeft(b.expiry)));
-            const value = rows.reduce((sum, b) => sum + b.qty * b.cost, 0);
+            const bucketSummary = summary?.buckets[bucket.key] ?? { count: 0, qty: 0, value: 0 };
             return (
               <button
                 key={bucket.key}
@@ -176,12 +234,12 @@ export default function KedaluwarsaPage() {
                     bucket.tone === 'warn' ? 'bg-[#fdf0da] text-[#8a5300]' :
                     'bg-[#e3f4e9] text-[#136b3f]'
                   )}>
-                    {rows.length} batch
+                    {bucketSummary.count} batch
                   </span>
                 </span>
-                <span className="text-2xl font-bold tabular-nums">{formatIDR(value)}</span>
+                <span className="text-2xl font-bold tabular-nums">{formatIDR(bucketSummary.value)}</span>
                 <span className={cn('text-xs', bucket.tone === 'danger' ? 'text-[#a52b22]' : 'text-[#5a6675]')}>
-                  {rows.reduce((sum, b) => sum + b.qty, 0)} unit pada {rows.length} batch
+                  {bucketSummary.qty} unit pada {bucketSummary.count} batch
                 </span>
               </button>
             );
@@ -198,7 +256,7 @@ export default function KedaluwarsaPage() {
           <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
             <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
               <h2 className="m-0 text-[15px] font-semibold">Sebaran batch per rentang kedaluwarsa</h2>
-              <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e3f4e9] text-[#136b3f]">{batches.length} batch terdaftar</span>
+              <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e3f4e9] text-[#136b3f]">{summary?.totalBatches ?? 0} batch terdaftar</span>
             </div>
             <div className="p-4 lg:p-5">
               <div
@@ -226,7 +284,7 @@ export default function KedaluwarsaPage() {
           <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
             <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
               <h2 className="m-0 text-[15px] font-semibold">Batch menurut urutan FEFO</h2>
-              <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">{sortedBatches.length} batch</span>
+              <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">{pagination.total} batch</span>
             </div>
             <div className="p-4 lg:p-5 grid gap-4">
               <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -281,7 +339,7 @@ export default function KedaluwarsaPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {isLoading && (
+                    {isLoading && sortedBatches.length === 0 && (
                       <tr><td colSpan={9} className="p-8 text-center text-sm text-[#5a6675]">Memuat data batch…</td></tr>
                     )}
                     {sortedBatches.map((batch) => {
@@ -340,10 +398,21 @@ export default function KedaluwarsaPage() {
                   </tbody>
                 </table>
               </div>
-              {sortedBatches.length === 0 && (
+              {!isLoading && sortedBatches.length === 0 && (
                 <p className="p-6 text-center text-sm text-[#5a6675]">Tidak ada batch pada rentang ini. Coba perluas rentang kedaluwarsa.</p>
               )}
             </div>
+            <TablePagination
+              page={pagination.page}
+              pageSize={pageSize}
+              total={pagination.total}
+              totalPages={pagination.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           </section>
         </div>
         {/* Sidebar */}
