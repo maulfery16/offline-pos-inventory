@@ -36,16 +36,39 @@ export async function PATCH(
       );
     }
 
-    let body: { isActive?: unknown; name?: unknown; pin?: unknown };
+    let body: {
+      isActive?: unknown;
+      name?: unknown;
+      pin?: unknown;
+      email?: unknown;
+      password?: unknown;
+    };
     try {
       body = await request.json();
     } catch {
       return NextResponse.json({ error: 'Format permintaan tidak valid' }, { status: 400 });
     }
-    const { isActive, name, pin } = body;
+    const { isActive, name, pin, email, password } = body;
+
+    if ((email !== undefined || password !== undefined) && existing.role !== 'admin') {
+      return NextResponse.json(
+        { error: 'Email dan kata sandi hanya untuk akun admin' },
+        { status: 400 },
+      );
+    }
 
     if (existing.role === 'owner' && auth.payload.role !== 'owner') {
       return NextResponse.json({ error: 'Hanya owner yang dapat mengubah akun owner' }, { status: 403 });
+    }
+    if (
+      existing.role !== 'kasir' &&
+      auth.payload.role !== 'owner' &&
+      auth.payload.userId !== existing.id
+    ) {
+      return NextResponse.json(
+        { error: 'Hanya owner yang dapat mengubah akun admin' },
+        { status: 403 },
+      );
     }
     if (isActive === false && auth.payload.userId === existing.id) {
       return NextResponse.json({ error: 'Tidak dapat menonaktifkan akun sendiri' }, { status: 400 });
@@ -66,7 +89,13 @@ export async function PATCH(
       }
     }
 
-    const data: { isActive?: boolean; name?: string; pinHash?: string } = {};
+    const data: {
+      isActive?: boolean;
+      name?: string;
+      pinHash?: string;
+      email?: string;
+      passwordHash?: string;
+    } = {};
     if (typeof isActive === 'boolean') data.isActive = isActive;
     if (typeof name === 'string' && name.trim()) data.name = name.trim();
     if (pin !== undefined) {
@@ -75,6 +104,29 @@ export async function PATCH(
       }
       data.pinHash = await bcrypt.hash(pin, 10);
     }
+    if (email !== undefined) {
+      const normalized = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+        return NextResponse.json({ error: 'Email admin tidak valid' }, { status: 400 });
+      }
+      const conflict = await prisma.user.findFirst({
+        where: { tenantId, email: normalized, NOT: { id } },
+        select: { id: true },
+      });
+      if (conflict) {
+        return NextResponse.json({ error: 'Email sudah digunakan' }, { status: 409 });
+      }
+      data.email = normalized;
+    }
+    if (password !== undefined) {
+      if (typeof password !== 'string' || password.length < 8) {
+        return NextResponse.json(
+          { error: 'Kata sandi admin minimal 8 karakter' },
+          { status: 400 },
+        );
+      }
+      data.passwordHash = await bcrypt.hash(password, 12);
+    }
     if (Object.keys(data).length === 0) {
       return NextResponse.json({ error: 'Tidak ada perubahan' }, { status: 400 });
     }
@@ -82,7 +134,15 @@ export async function PATCH(
     const updated = await prisma.user.update({
       where: { id },
       data,
-      select: { id: true, name: true, role: true, branchId: true, isActive: true, createdAt: true },
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        email: true,
+        branchId: true,
+        isActive: true,
+        createdAt: true,
+      },
     });
 
     await writeAudit({
@@ -91,7 +151,12 @@ export async function PATCH(
       userId: auth.payload.userId,
       userName: auth.payload.userName,
       role: auth.payload.role,
-      action: pin !== undefined ? 'user.reset_pin' : 'user.update',
+      action:
+        password !== undefined
+          ? 'user.reset_password'
+          : pin !== undefined
+            ? 'user.reset_pin'
+            : 'user.update',
       entityType: 'user',
       entityId: id,
       metadata: {

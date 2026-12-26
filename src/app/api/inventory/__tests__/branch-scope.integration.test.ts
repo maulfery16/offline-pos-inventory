@@ -318,6 +318,123 @@ describe.skipIf(!run)('branch scope integration', () => {
     expect(ownUpdate.status).toBe(200);
   });
 
+  it('allows owner to create/update admins while admins cannot manage other admins', async () => {
+    const adminEmail = `newadmin-${suffix}@test.local`.toLowerCase();
+    const adminHeaders = headersFor(fx.branch1Id, fx.device1Id, fx.admin1Token);
+    const ownerHeaders = headersFor(fx.branch1Id, fx.device1Id, fx.ownerToken);
+
+    const denied = await usersPost(
+      new NextRequest('http://localhost/api/users', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          name: 'Denied Admin',
+          role: 'admin',
+          email: `denied-${suffix}@test.local`,
+          password: 'adminpass1',
+          pin: '2468',
+          branchId: fx.branch1Id,
+        }),
+      }),
+    );
+    expect(denied.status).toBe(403);
+
+    const createdRes = await usersPost(
+      new NextRequest('http://localhost/api/users', {
+        method: 'POST',
+        headers: ownerHeaders,
+        body: JSON.stringify({
+          name: 'New Admin',
+          role: 'admin',
+          email: adminEmail,
+          password: 'adminpass1',
+          pin: '2468',
+          branchId: fx.branch1Id,
+        }),
+      }),
+    );
+    expect(createdRes.status).toBe(201);
+    const created = (await createdRes.json()).data as { id: string; role: string; email: string };
+    expect(created.role).toBe('admin');
+    expect(created.email).toBe(adminEmail);
+
+    const stored = await prisma.user.findUnique({
+      where: { id: created.id },
+      select: { passwordHash: true, pinHash: true },
+    });
+    expect(stored?.passwordHash).toBeTruthy();
+    expect(await bcrypt.compare('adminpass1', stored!.passwordHash!)).toBe(true);
+
+    const duplicate = await usersPost(
+      new NextRequest('http://localhost/api/users', {
+        method: 'POST',
+        headers: ownerHeaders,
+        body: JSON.stringify({
+          name: 'Duplicate Admin',
+          role: 'admin',
+          email: adminEmail,
+          password: 'adminpass1',
+          pin: '2468',
+          branchId: fx.branch1Id,
+        }),
+      }),
+    );
+    expect(duplicate.status).toBe(409);
+
+    const adminPatchByAdmin = await userPatch(
+      new NextRequest(`http://localhost/api/users/${created.id}`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ name: 'Hacked Admin' }),
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    );
+    expect(adminPatchByAdmin.status).toBe(403);
+
+    const newAdminToken = await signToken({
+      tenantId: fx.tenantId,
+      branchId: fx.branch1Id,
+      deviceId: fx.device1Id,
+      role: 'admin',
+      userId: created.id,
+      userName: 'New Admin',
+    });
+    const selfPin = await userPatch(
+      new NextRequest(`http://localhost/api/users/${created.id}`, {
+        method: 'PATCH',
+        headers: headersFor(fx.branch1Id, fx.device1Id, newAdminToken),
+        body: JSON.stringify({ pin: '1357' }),
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    );
+    expect(selfPin.status).toBe(200);
+
+    const resetPassword = await userPatch(
+      new NextRequest(`http://localhost/api/users/${created.id}`, {
+        method: 'PATCH',
+        headers: ownerHeaders,
+        body: JSON.stringify({ password: 'adminpass2' }),
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    );
+    expect(resetPassword.status).toBe(200);
+    const updated = await prisma.user.findUnique({
+      where: { id: created.id },
+      select: { passwordHash: true },
+    });
+    expect(await bcrypt.compare('adminpass2', updated!.passwordHash!)).toBe(true);
+
+    const deactivate = await userPatch(
+      new NextRequest(`http://localhost/api/users/${created.id}`, {
+        method: 'PATCH',
+        headers: ownerHeaders,
+        body: JSON.stringify({ isActive: false }),
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    );
+    expect(deactivate.status).toBe(200);
+  });
+
   it('scopes device list and revocation to admin own branch', async () => {
     const adminList = await devicesGet(
       new NextRequest('http://localhost/api/devices', {

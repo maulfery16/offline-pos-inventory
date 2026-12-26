@@ -46,6 +46,7 @@ export async function GET(request: NextRequest) {
           id: true,
           name: true,
           role: true,
+          email: true,
           branchId: true,
           isActive: true,
           createdAt: true,
@@ -54,8 +55,20 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
+    const branchIds = [...new Set(users.map((u) => u.branchId).filter(Boolean))] as string[];
+    const branches = branchIds.length
+      ? await prisma.branch.findMany({
+          where: { tenantId, id: { in: branchIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const branchNames = new Map(branches.map((b) => [b.id, b.name]));
+
     return NextResponse.json({
-      data: users,
+      data: users.map((u) => ({
+        ...u,
+        branchName: u.branchId ? branchNames.get(u.branchId) ?? null : null,
+      })),
       pagination: buildPagination(page, limit, total),
     });
   } catch (error) {
@@ -76,7 +89,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    let body: { name?: unknown; pin?: unknown; branchId?: unknown };
+    let body: {
+      name?: unknown;
+      pin?: unknown;
+      branchId?: unknown;
+      role?: unknown;
+      email?: unknown;
+      password?: unknown;
+    };
     try {
       body = await request.json();
     } catch {
@@ -84,18 +104,28 @@ export async function POST(request: NextRequest) {
     }
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const pin = typeof body.pin === 'string' ? body.pin : '';
+    const role = body.role === undefined ? 'kasir' : body.role;
 
+    if (role !== 'kasir' && role !== 'admin') {
+      return NextResponse.json({ error: 'Role pengguna tidak valid' }, { status: 400 });
+    }
     if (!name) {
-      return NextResponse.json({ error: 'Nama kasir wajib diisi' }, { status: 400 });
+      return NextResponse.json({ error: 'Nama wajib diisi' }, { status: 400 });
     }
     if (!/^\d{4,6}$/.test(pin)) {
       return NextResponse.json({ error: 'PIN harus berupa angka 4–6 digit' }, { status: 400 });
+    }
+    if (role === 'admin' && auth.payload.role !== 'owner') {
+      return NextResponse.json(
+        { error: 'Hanya owner yang dapat membuat akun admin' },
+        { status: 403 },
+      );
     }
 
     const requestedBranch = typeof body.branchId === 'string' ? body.branchId : null;
     if (requestedBranch && requestedBranch !== jwtBranchId && auth.payload.role !== 'owner') {
       return NextResponse.json(
-        { error: 'Hanya owner yang dapat membuat kasir untuk cabang lain' },
+        { error: 'Hanya owner yang dapat membuat pengguna untuk cabang lain' },
         { status: 403 },
       );
     }
@@ -111,17 +141,51 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Branch not found or unauthorized' }, { status: 403 });
     }
 
+    let email: string | null = null;
+    let passwordHash: string | null = null;
+    if (role === 'admin') {
+      email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return NextResponse.json({ error: 'Email admin tidak valid' }, { status: 400 });
+      }
+      if (password.length < 8) {
+        return NextResponse.json(
+          { error: 'Kata sandi admin minimal 8 karakter' },
+          { status: 400 },
+        );
+      }
+      const existingEmail = await prisma.user.findFirst({
+        where: { tenantId, email },
+        select: { id: true },
+      });
+      if (existingEmail) {
+        return NextResponse.json({ error: 'Email sudah digunakan' }, { status: 409 });
+      }
+      passwordHash = await bcrypt.hash(password, 12);
+    }
+
     const pinHash = await bcrypt.hash(pin, 10);
     const user = await prisma.user.create({
       data: {
         tenantId,
         branchId,
         name,
+        email,
         pinHash,
-        role: 'kasir',
+        passwordHash,
+        role,
         isActive: true,
       },
-      select: { id: true, name: true, role: true, branchId: true, isActive: true, createdAt: true },
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        email: true,
+        branchId: true,
+        isActive: true,
+        createdAt: true,
+      },
     });
 
     await writeAudit({
