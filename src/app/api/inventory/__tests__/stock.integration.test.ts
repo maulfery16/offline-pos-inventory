@@ -358,6 +358,16 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
     expect(json.pagination).toMatchObject({ page: 1, limit: 1, total: 2, totalPages: 2 });
     expect(json.summary.totalBatches).toBe(2);
     expect(json.blockedBatches).toHaveLength(1);
+    expect(json.blockedPagination).toMatchObject({ page: 1, limit: 10, total: 1, totalPages: 1 });
+
+    const blockedEmptyRes = await expiryGet(
+      new NextRequest('http://localhost/api/inventory/expiry?blockedPage=2&blockedLimit=1', {
+        headers: headersFor({ tenantId, branchId, deviceId }, token),
+      }),
+    );
+    const blockedEmptyJson = await blockedEmptyRes.json();
+    expect(blockedEmptyJson.blockedBatches).toHaveLength(0);
+    expect(blockedEmptyJson.blockedPagination).toMatchObject({ total: 1, totalPages: 1 });
 
     const nearRes = await expiryGet(
       new NextRequest('http://localhost/api/inventory/expiry?range=30&sort=fefo', {

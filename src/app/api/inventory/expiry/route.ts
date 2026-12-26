@@ -71,6 +71,16 @@ export async function GET(request: NextRequest) {
     const rangeDays = RANGE_DAYS[range];
     const rawSort = searchParams.get('sort') ?? 'fefo';
     const sort = rawSort === 'latest' || rawSort === 'value' ? rawSort : 'fefo';
+    const {
+      page: blockedPage,
+      limit: blockedLimit,
+      skip: blockedSkip,
+    } = parsePagination(
+      new URLSearchParams({
+        page: searchParams.get('blockedPage') ?? '1',
+        limit: searchParams.get('blockedLimit') ?? '10',
+      }),
+    );
     const now = new Date();
 
     const baseCte = Prisma.sql`
@@ -98,7 +108,7 @@ export async function GET(request: NextRequest) {
           ? Prisma.sql`ORDER BY ("currentQty" * "unitCost") DESC, "expiryDate" ASC, id ASC`
           : Prisma.sql`ORDER BY "expiryDate" ASC, id ASC`;
 
-    const [rows, countRows, bucketRows, blockedRows] = await Promise.all([
+    const [rows, countRows, bucketRows, blockedRows, blockedTotal] = await Promise.all([
       prisma.$queryRaw<ExpiryRow[]>`
         ${baseCte}
         SELECT id, "productId", "productName", sku, "batchNumber", "expiryDate",
@@ -142,7 +152,17 @@ export async function GET(request: NextRequest) {
           AND p."deletedAt" IS NULL
           AND b."isBlocked" = true
         ORDER BY p.name ASC, b."batchNumber" ASC NULLS LAST, b.id ASC
+        LIMIT ${blockedLimit} OFFSET ${blockedSkip}
       `,
+      prisma.inventoryBatch.count({
+        where: {
+          tenantId,
+          branchId,
+          deletedAt: null,
+          product: { deletedAt: null },
+          isBlocked: true,
+        },
+      }),
     ]);
 
     const total = countRows[0]?.total ?? 0;
@@ -188,6 +208,7 @@ export async function GET(request: NextRequest) {
         },
       },
       blockedBatches: blockedRows,
+      blockedPagination: buildPagination(blockedPage, blockedLimit, blockedTotal),
     });
   } catch (error) {
     logError('[GET /api/inventory/expiry]', error);

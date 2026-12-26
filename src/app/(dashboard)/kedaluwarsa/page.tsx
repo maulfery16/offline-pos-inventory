@@ -49,6 +49,7 @@ interface ExpiryResponse {
     batchNumber: string | null;
     currentQty: number;
   }>;
+  blockedPagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
 const daysLeftAt = (iso: string, now: number) =>
@@ -75,6 +76,8 @@ export default function KedaluwarsaPage() {
   const [sort, setSort] = useState<Sort>('fefo');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
+  const [blockedPage, setBlockedPage] = useState(1);
+  const [blockedPageSize, setBlockedPageSize] = useState<PageSize>(10);
   const [data, setData] = useState<ExpiryResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -95,13 +98,20 @@ export default function KedaluwarsaPage() {
       limit: String(pageSize),
       range,
       sort,
+      blockedPage: String(blockedPage),
+      blockedLimit: String(blockedPageSize),
     });
     apiFetch(`/api/inventory/expiry?${params.toString()}`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error('Gagal memuat data kedaluwarsa');
         return res.json() as Promise<ExpiryResponse>;
       })
-      .then((json) => setData(json))
+      .then((json) => {
+        setData(json);
+        if (json.blockedPagination.page > json.blockedPagination.totalPages) {
+          setBlockedPage(json.blockedPagination.totalPages);
+        }
+      })
       .catch((err) => {
         if (err instanceof Error && err.name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'Gagal memuat data kedaluwarsa');
@@ -110,7 +120,7 @@ export default function KedaluwarsaPage() {
         if (!controller.signal.aborted) setIsLoading(false);
       });
     return () => controller.abort();
-  }, [page, pageSize, range, sort, tick]);
+  }, [page, pageSize, range, sort, blockedPage, blockedPageSize, tick]);
 
   const refetch = () => setTick((value) => value + 1);
 
@@ -128,6 +138,12 @@ export default function KedaluwarsaPage() {
   }));
   const sortedBatches = batches;
   const pagination = data?.pagination ?? { page: 1, limit: pageSize, total: 0, totalPages: 1 };
+  const blockedPagination = data?.blockedPagination ?? {
+    page: 1,
+    limit: blockedPageSize,
+    total: 0,
+    totalPages: 1,
+  };
   const summary = data?.summary;
   const bucketDefs: Array<{ key: BucketKey; label: string; tone: 'danger' | 'warn' | 'calm' }> = [
     { key: 'expired', label: 'Kedaluwarsa', tone: 'danger' },
@@ -440,7 +456,7 @@ export default function KedaluwarsaPage() {
           <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
             <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
               <h2 className="m-0 text-[15px] font-semibold">Diblokir dari kasir</h2>
-              <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#101828] text-white">{blockedList.length} SKU</span>
+              <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#101828] text-white">{blockedPagination.total} SKU</span>
             </div>
             <div className="p-4 lg:p-5">
               {blockedList.length === 0 ? (
@@ -466,6 +482,19 @@ export default function KedaluwarsaPage() {
                 </ul>
               )}
             </div>
+            {blockedPagination.total > 0 && (
+              <TablePagination
+                page={blockedPagination.page}
+                pageSize={blockedPageSize}
+                total={blockedPagination.total}
+                totalPages={blockedPagination.totalPages}
+                onPageChange={setBlockedPage}
+                onPageSizeChange={(size) => {
+                  setBlockedPageSize(size);
+                  setBlockedPage(1);
+                }}
+              />
+            )}
           </section>
           <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
             <div className="p-4 lg:p-5 border-b border-[#e2e6ec]">
