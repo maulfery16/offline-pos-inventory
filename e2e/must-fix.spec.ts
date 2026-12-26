@@ -112,8 +112,14 @@ test('admin login uses selected branch and reports/shift page loads', async ({ b
   await expect(page.getByText('Penjualan per cabang')).toBeVisible();
   await expect(page.getByRole('button', { name: /Ekspor CSV/ })).toBeVisible();
 
+  let txRequests = 0;
+  page.on('request', (req) => {
+    if (req.url().includes('/api/transactions')) txRequests++;
+  });
   await page.goto('/riwayat-transaksi');
   await expect(page.getByRole('heading', { name: 'Riwayat transaksi', exact: true })).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(txRequests).toBeLessThanOrEqual(2);
 
   await page.goto('/inventaris/opname');
   await expect(page.getByText('Indomie Goreng').first()).toBeVisible({ timeout: 25_000 });

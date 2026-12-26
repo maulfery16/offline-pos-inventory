@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import { getSessionToken, getDeviceToken, getSessionInfo, decodeSessionToken } from './client';
 import type { JWTPayload } from './types';
 
@@ -12,9 +13,11 @@ import type { JWTPayload } from './types';
  * Server routes must use verifyJWT() from core/auth/index.ts instead.
  */
 export function useAuthPayload(): JWTPayload | null {
-  const info = getSessionInfo();
-  if (info) return info as JWTPayload;
-  const raw = getSessionToken() ?? getDeviceToken();
-  if (!raw) return null;
-  return decodeSessionToken<JWTPayload>(raw);
+  return useMemo(() => {
+    const info = getSessionInfo();
+    if (info) return info as JWTPayload;
+    const raw = getSessionToken() ?? getDeviceToken();
+    if (!raw) return null;
+    return decodeSessionToken<JWTPayload>(raw);
+  }, []);
 }
