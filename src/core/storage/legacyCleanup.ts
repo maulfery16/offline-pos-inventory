@@ -18,7 +18,14 @@ export async function clearLegacyOfflineState(
 
   try {
     for (const key of LEGACY_OFFLINE_KEYS) window.localStorage.removeItem(key);
-    if (options.clearHeldCart) window.localStorage.removeItem('pos.heldTransactions');
+    if (options.clearHeldCart) {
+      for (let i = window.localStorage.length - 1; i >= 0; i--) {
+        const key = window.localStorage.key(i);
+        if (key === 'pos.heldTransactions' || key?.startsWith('pos.heldTransactions:')) {
+          window.localStorage.removeItem(key);
+        }
+      }
+    }
   } catch {
     // Storage unavailable/private mode — nothing else to clean.
   }

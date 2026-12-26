@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/core/db/prisma';
-import { authenticateRole, requireActiveDevice } from '@/core/auth/requireRole';
+import { authenticateRequest, authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
 import { writeAudit } from '@/core/audit/logAudit';
 
@@ -14,8 +14,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // tenantId is injected by middleware from the verified JWT — never read from body.
 export async function GET(request: NextRequest) {
   try {
-    const denied = await requireActiveDevice(request);
-    if (denied) return denied;
+    const auth = await authenticateRequest(request);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
@@ -23,17 +23,14 @@ export async function GET(request: NextRequest) {
     }
 
     const role = request.nextUrl.searchParams.get('role') ?? undefined;
+    const isOwner = auth.payload.role === 'owner';
 
     const users = await prisma.user.findMany({
       where: {
         tenantId,
         deletedAt: null,
         ...(role ? { role } : {}),
-        // Cashier list is scoped to this device's branch; legacy unassigned
-        // rows stay visible so existing stores keep working after migration.
-        ...(role === 'kasir' && branchId
-          ? { OR: [{ branchId }, { branchId: null }] }
-          : {}),
+        ...(!isOwner && branchId ? { branchId } : {}),
       },
       select: {
         id: true,
@@ -82,6 +79,12 @@ export async function POST(request: NextRequest) {
     }
 
     const requestedBranch = typeof body.branchId === 'string' ? body.branchId : null;
+    if (requestedBranch && requestedBranch !== jwtBranchId && auth.payload.role !== 'owner') {
+      return NextResponse.json(
+        { error: 'Hanya owner yang dapat membuat kasir untuk cabang lain' },
+        { status: 403 },
+      );
+    }
     const branchId = requestedBranch || jwtBranchId;
     if (!branchId || !UUID_RE.test(branchId)) {
       return NextResponse.json({ error: 'Cabang tidak valid' }, { status: 400 });

@@ -42,6 +42,7 @@ model Tenant {
   stockTransfers   StockTransfer[]
   openingStocks    OpeningStock[]
   supplierCredits  SupplierCredit[]
+  productBranches ProductBranch[]
 
   @@map("tenants")
 }
@@ -68,6 +69,8 @@ model Branch {
   transfersTo      StockTransfer[] @relation("TransferDestination")
   openingStocks    OpeningStock[]
   supplierCredits  SupplierCredit[]
+  productBranches ProductBranch[]
+  priceTiers      PriceTier[]
 
   @@unique([tenantId, code])
   @@map("branches")
@@ -394,6 +397,7 @@ model Product {
   transactionItems TransactionItem[]
   unitConversions  UnitConversion[]
   priceTiers       PriceTier[]
+  branchProducts   ProductBranch[]
 
   @@unique([tenantId, sku])
   @@index([tenantId, baseBarcode])
@@ -429,6 +433,7 @@ model PriceTier {
   id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   productId       String         @db.Uuid
   unitId          String         @db.Uuid
+  branchId        String?        @db.Uuid
   priceScheme     String         @db.VarChar(20)
   qtyFrom         Int?
   qtyTo           Int?
@@ -439,10 +444,34 @@ model PriceTier {
   deletedAt       DateTime?
   product         Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
   unit            Unit           @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  branch          Branch?        @relation(fields: [branchId], references: [id], onDelete: SetNull)
   customerGroup   CustomerGroup? @relation(fields: [customerGroupId], references: [id], onDelete: SetNull)
 
   @@index([productId, priceScheme])
+  @@index([productId, branchId, priceScheme])
   @@map("price_tiers")
+}
+
+// Harga jual, HPP, skema harga, dan margin per cabang. Master produk tetap tenant-wide.
+model ProductBranch {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String   @db.Uuid
+  branchId        String   @db.Uuid
+  productId       String   @db.Uuid
+  baseCost        Decimal  @default(0) @db.Decimal(12, 2)
+  basePrice       Decimal  @default(0) @db.Decimal(12, 2)
+  priceScheme     String   @default("SINGLE") @db.VarChar(20)
+  margin          Decimal  @default(0) @db.Decimal(5, 2)
+  autoUpdatePrice Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch          Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  product         Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, branchId, productId])
+  @@index([tenantId, productId])
+  @@map("product_branches")
 }
 
 // -----------------------------------------------------------------------------

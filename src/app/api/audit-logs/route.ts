@@ -12,6 +12,7 @@ export async function GET(request: NextRequest) {
     const auth = await authenticateRole(request, ['admin', 'owner']);
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
@@ -19,10 +20,21 @@ export async function GET(request: NextRequest) {
     const rawLimit = parseInt(searchParams.get('limit') ?? '100', 10);
     const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, rawLimit)) : 100;
     const action = searchParams.get('action')?.trim();
+    const scopeBranch =
+      auth.payload.role === 'owner' ? searchParams.get('branchId') : branchId;
+    if (
+      auth.payload.role === 'owner' &&
+      scopeBranch &&
+      scopeBranch !== 'all' &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(scopeBranch)
+    ) {
+      return NextResponse.json({ error: 'Cabang tidak valid' }, { status: 400 });
+    }
 
     const logs = await prisma.auditLog.findMany({
       where: {
         tenantId,
+        ...(scopeBranch && scopeBranch !== 'all' ? { branchId: scopeBranch } : {}),
         ...(action ? { action: { contains: action, mode: 'insensitive' } } : {}),
       },
       orderBy: { createdAt: 'desc' },

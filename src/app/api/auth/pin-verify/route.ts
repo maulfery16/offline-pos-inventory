@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid PIN' }, { status: 401 });
     }
     await clearRateLimit(limitKey);
-    if (user.role !== 'owner' && user.branchId && user.branchId !== branchId) {
+    if (user.role !== 'owner' && user.branchId !== branchId) {
       return NextResponse.json(
         { error: 'Akun ini tidak terdaftar untuk cabang perangkat ini.' },
         { status: 403 },

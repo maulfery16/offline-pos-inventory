@@ -2,7 +2,8 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { applyFefoDeduction } from '@/features/inventory/fefoDeduction';
 import { recordMovement } from '@/features/inventory/movements';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
-import { effectiveBasePrice, resolveSellingPrice, type PriceTierRule } from '@/features/pos/priceResolver';
+import { resolveSellingPrice, type PriceTierRule } from '@/features/pos/priceResolver';
+import { resolveBranchPricing, selectPriceTiers } from '@/features/produk/branchPricing';
 import { isValidRoundingAmount } from '@/features/transactions/rounding';
 import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 import { verifyJWT } from '@/core/auth';
@@ -264,6 +265,19 @@ export async function applyOnlineTransaction(
         basePrice: true,
         defaultPrice: true,
         priceScheme: true,
+        margin: true,
+        autoUpdatePrice: true,
+        branchProducts: {
+          where: { branchId },
+          take: 1,
+          select: {
+            baseCost: true,
+            basePrice: true,
+            priceScheme: true,
+            margin: true,
+            autoUpdatePrice: true,
+          },
+        },
       },
     });
     const productById = new Map(products.map((p) => [p.id, p]));
@@ -284,6 +298,7 @@ export async function applyOnlineTransaction(
         select: {
           productId: true,
           unitId: true,
+          branchId: true,
           priceScheme: true,
           qtyFrom: true,
           qtyTo: true,
@@ -296,17 +311,25 @@ export async function applyOnlineTransaction(
       conversionRows.map((c) => [`${c.productId}|${c.unitId}`, c.conversionFactor]),
     );
     const tiersByProduct = new Map<string, PriceTierRule[]>();
+    const tiersByProductBranch = new Map<string, typeof tierRows>();
     for (const tier of tierRows) {
-      const list = tiersByProduct.get(tier.productId) ?? [];
-      list.push({
-        unitId: tier.unitId,
-        priceScheme: tier.priceScheme,
-        qtyFrom: tier.qtyFrom,
-        qtyTo: tier.qtyTo,
-        customerGroupId: tier.customerGroupId,
-        price: Number(tier.price),
-      });
-      tiersByProduct.set(tier.productId, list);
+      const pKey = tier.productId;
+      const list = tiersByProductBranch.get(pKey) ?? [];
+      list.push(tier);
+      tiersByProductBranch.set(pKey, list);
+    }
+    for (const [productId, allTiers] of tiersByProductBranch) {
+      tiersByProduct.set(
+        productId,
+        selectPriceTiers(allTiers, branchId).map((tier) => ({
+          unitId: tier.unitId,
+          priceScheme: tier.priceScheme,
+          qtyFrom: tier.qtyFrom,
+          qtyTo: tier.qtyTo,
+          customerGroupId: tier.customerGroupId,
+          price: Number(tier.price),
+        })),
+      );
     }
 
     const customerGroupId = customer?.customerGroup?.id ?? null;
@@ -333,9 +356,10 @@ export async function applyOnlineTransaction(
 
       const quantity = Number(item.quantity);
       const clientPrice = Number(item.sellingPrice);
+      const pricing = resolveBranchPricing(product, product.branchProducts?.[0]);
       const expectedPrice = resolveSellingPrice({
-        scheme: product.priceScheme ?? 'SINGLE',
-        basePrice: effectiveBasePrice(product.basePrice, product.defaultPrice),
+        scheme: pricing.priceScheme,
+        basePrice: pricing.basePrice,
         unitId: unitId ?? product.baseUnitId ?? '',
         quantity,
         customerGroupId,
@@ -399,6 +423,7 @@ export async function applyOnlineTransaction(
         approval.role !== 'approval' ||
         approval.action !== 'manual_discount' ||
         approval.tenantId !== tenantId ||
+        approval.branchId !== branchId ||
         approval.deviceId !== deviceId ||
         !approval.userId
       ) {
@@ -408,9 +433,9 @@ export async function applyOnlineTransaction(
         where: {
           id: approval.userId,
           tenantId,
-          role: { in: ['admin', 'owner'] },
           isActive: true,
           deletedAt: null,
+          OR: [{ role: 'owner' }, { role: 'admin', branchId }],
         },
         select: { id: true },
       });

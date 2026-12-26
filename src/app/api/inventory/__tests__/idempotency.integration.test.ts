@@ -32,6 +32,7 @@ interface Fixture {
   supplierId: string;
   token: string;
   ownerToken: string;
+  owner2Token: string;
   kasirToken: string;
   adminName: string;
   adminEmail: string;
@@ -56,6 +57,7 @@ async function call(
   body: unknown,
   id = 'unused',
   token = fx.token,
+  branchId = fx.branchId,
 ) {
   const request = new NextRequest(`http://localhost${path}`, {
     method: 'POST',
@@ -63,7 +65,7 @@ async function call(
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
       'x-tenant-id': fx.tenantId,
-      'x-branch-id': fx.branchId,
+      'x-branch-id': branchId,
       'x-device-id': fx.deviceId,
     },
     body: JSON.stringify(body),
@@ -149,9 +151,18 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
         trackExpiry: false,
         defaultPrice: 1000,
         basePrice: 1000,
-        baseCost: 500,
+        baseCost: 300,
         baseUnitId: unit.id,
         unitId: unit.id,
+      },
+    });
+    await prisma.productBranch.create({
+      data: {
+        tenantId: device.tenantId,
+        branchId: branch2.id,
+        productId: productE.id,
+        baseCost: 900,
+        basePrice: 1000,
       },
     });
 
@@ -198,6 +209,19 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
       .setExpirationTime('1h')
       .sign(new TextEncoder().encode(process.env.JWT_SECRET));
 
+    const owner2Token = await new SignJWT({
+      tenantId: device.tenantId,
+      branchId: branch2.id,
+      deviceId: device.id,
+      role: 'owner',
+      userId: owner?.id,
+      userName: owner?.name,
+    })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(new TextEncoder().encode(process.env.JWT_SECRET));
+
     const kasirToken = await new SignJWT({
       tenantId: device.tenantId,
       branchId: device.branchId,
@@ -219,6 +243,7 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
       supplierId: supplier.id,
       token,
       ownerToken,
+      owner2Token,
       kasirToken,
       adminName: admin.name,
       adminEmail: admin.email ?? '',
@@ -372,6 +397,33 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
     const batches = await prisma.inventoryBatch.findMany({ where: { productId: fx.productE } });
     expect(batches).toHaveLength(1);
     expect(batches[0].currentQty).toBe(2);
+    const branch1Pricing = await prisma.productBranch.findUnique({
+      where: {
+        tenantId_branchId_productId: {
+          tenantId: fx.tenantId,
+          branchId: fx.branchId,
+          productId: fx.productE,
+        },
+      },
+      select: { baseCost: true },
+    });
+    const branch2Pricing = await prisma.productBranch.findUnique({
+      where: {
+        tenantId_branchId_productId: {
+          tenantId: fx.tenantId,
+          branchId: fx.branch2Id,
+          productId: fx.productE,
+        },
+      },
+      select: { baseCost: true },
+    });
+    const masterPricing = await prisma.product.findUnique({
+      where: { id: fx.productE },
+      select: { baseCost: true },
+    });
+    expect(Number(branch1Pricing?.baseCost)).toBe(500);
+    expect(Number(branch2Pricing?.baseCost)).toBe(900);
+    expect(Number(masterPricing?.baseCost)).toBe(300);
 
     const duplicate = await call(inboundPost as never, '/api/inbound', {
       ...body,
@@ -439,7 +491,15 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
     expect(source?.currentQty).toBe(7);
     expect(destination?.currentQty).toBe(3);
 
-    const voided = await call(transferVoid as never, `/api/inventory/transfer/${doc!.id}/void`, { reason: 'test' }, doc!.id, fx.ownerToken);
+    // Void is allowed from the destination branch too (owner switched branch).
+    const voided = await call(
+      transferVoid as never,
+      `/api/inventory/transfer/${doc!.id}/void`,
+      { reason: 'test' },
+      doc!.id,
+      fx.owner2Token,
+      fx.branch2Id,
+    );
     const voidedAgain = await call(transferVoid as never, `/api/inventory/transfer/${doc!.id}/void`, { reason: 'test' }, doc!.id, fx.ownerToken);
     expect(voided.status).toBe(200);
     expect(voidedAgain.status).toBe(200);
@@ -449,6 +509,15 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
   });
 
   it('replays an opening stock and voids it idempotently', async () => {
+    await prisma.productBranch.create({
+      data: {
+        tenantId: fx.tenantId,
+        branchId: fx.branch2Id,
+        productId: fx.productC,
+        baseCost: 2000,
+        basePrice: 4000,
+      },
+    });
     const requestId = randomUUID();
     const body = {
       requestId,
@@ -469,7 +538,30 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
       where: { id: fx.productC },
       select: { baseCost: true },
     });
-    expect(Number(productC?.baseCost)).toBe(1000);
+    expect(Number(productC?.baseCost)).toBe(500);
+    const branchPricing = await prisma.productBranch.findUnique({
+      where: {
+        tenantId_branchId_productId: {
+          tenantId: fx.tenantId,
+          branchId: fx.branchId,
+          productId: fx.productC,
+        },
+      },
+      select: { baseCost: true },
+    });
+    expect(Number(branchPricing?.baseCost)).toBe(1000);
+    const otherBranchPricing = await prisma.productBranch.findUnique({
+      where: {
+        tenantId_branchId_productId: {
+          tenantId: fx.tenantId,
+          branchId: fx.branch2Id,
+          productId: fx.productC,
+        },
+      },
+      select: { baseCost: true, basePrice: true },
+    });
+    expect(Number(otherBranchPricing?.baseCost)).toBe(2000);
+    expect(Number(otherBranchPricing?.basePrice)).toBe(4000);
 
     const doc = await prisma.openingStock.findUnique({
       where: { tenantId_requestId: { tenantId: fx.tenantId, requestId } },

@@ -13,7 +13,7 @@ export async function PATCH(
 ) {
   const { id } = await params;
   try {
-    const denied = await requireRole(request, ['admin', 'owner']);
+    const denied = await requireRole(request, ['owner']);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {

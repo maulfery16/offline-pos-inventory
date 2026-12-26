@@ -126,6 +126,7 @@ export default function CabangPage() {
   }
 
   if (!auth) return null;
+  const isOwner = auth.role === 'owner';
 
   return (
     <div className="grid gap-6">
@@ -135,28 +136,30 @@ export default function CabangPage() {
           <div>
             <h2 className="text-[15px] font-semibold text-[#182230]">Cabang</h2>
             <p className="mt-0.5 text-[12px] text-[#5a6675]">
-              Kelola semua cabang toko Anda.
+              {isOwner ? 'Kelola semua cabang toko Anda.' : 'Cabang perangkat ini.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowForm((v) => !v)}
-            className={cn(
-              'shrink-0 inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2',
-              showForm
-                ? 'bg-[#e2f2ee] text-[#0f6d5f]'
-                : 'bg-[#0f6d5f] text-white hover:bg-[#0a5a4e]',
-            )}
-          >
-            {showForm ? (
-              <><ChevronUp className="h-3.5 w-3.5" /><span>Tutup</span></>
-            ) : (
-              <><PlusCircle className="h-3.5 w-3.5" /><span>Tambah Cabang</span></>
-            )}
-          </button>
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => setShowForm((v) => !v)}
+              className={cn(
+                'shrink-0 inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2',
+                showForm
+                  ? 'bg-[#e2f2ee] text-[#0f6d5f]'
+                  : 'bg-[#0f6d5f] text-white hover:bg-[#0a5a4e]',
+              )}
+            >
+              {showForm ? (
+                <><ChevronUp className="h-3.5 w-3.5" /><span>Tutup</span></>
+              ) : (
+                <><PlusCircle className="h-3.5 w-3.5" /><span>Tambah Cabang</span></>
+              )}
+            </button>
+          )}
         </div>
         {/* Inline add form */}
-        {showForm && (
+        {isOwner && showForm && (
           <form
             onSubmit={onSubmit}
             className="border-b border-[#e2e6ec] bg-[#f8fafc] px-5 py-4"
@@ -229,13 +232,15 @@ export default function CabangPage() {
           ) : branches.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-16">
               <span className="text-[13px] text-[#5a6675]">Belum ada cabang.</span>
-              <button
-                type="button"
-                onClick={() => setShowForm(true)}
-                className="text-[13px] font-medium text-[#0f6d5f] hover:underline"
-              >
-                Tambah cabang pertama →
-              </button>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => setShowForm(true)}
+                  className="text-[13px] font-medium text-[#0f6d5f] hover:underline"
+                >
+                  Tambah cabang pertama →
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -279,20 +284,22 @@ export default function CabangPage() {
                         </td>
                         <td className="pl-3 pr-5 py-3">
                           <div className="flex items-center justify-end">
-                            <button
-                              type="button"
-                              title="Edit cabang"
-                              onClick={() => editingId === b.id ? setEditingId(null) : startEdit(b)}
-                              className={cn(
-                                'inline-flex items-center justify-center w-8 h-8 rounded-[8px] border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]',
-                                editingId === b.id
-                                  ? 'border-[#c3e8e2] bg-[#e2f2ee] text-[#0f6d5f]'
-                                  : 'border-[#e2e6ec] text-[#5a6675] hover:bg-[#f0f4f8] hover:text-[#182230] hover:border-[#cbd2dc]',
-                              )}
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              <span className="sr-only">{editingId === b.id ? 'Tutup edit' : `Edit ${b.name}`}</span>
-                            </button>
+                            {isOwner && (
+                              <button
+                                type="button"
+                                title="Edit cabang"
+                                onClick={() => editingId === b.id ? setEditingId(null) : startEdit(b)}
+                                className={cn(
+                                  'inline-flex items-center justify-center w-8 h-8 rounded-[8px] border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]',
+                                  editingId === b.id
+                                    ? 'border-[#c3e8e2] bg-[#e2f2ee] text-[#0f6d5f]'
+                                    : 'border-[#e2e6ec] text-[#5a6675] hover:bg-[#f0f4f8] hover:text-[#182230] hover:border-[#cbd2dc]',
+                                )}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span className="sr-only">{editingId === b.id ? 'Tutup edit' : `Edit ${b.name}`}</span>
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

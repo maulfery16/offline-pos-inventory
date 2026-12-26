@@ -152,7 +152,18 @@ export async function POST(request: NextRequest) {
         const productIds = Array.from(new Set(rows.map((row) => row.productId)));
         const products = await tx.product.findMany({
           where: { id: { in: productIds }, tenantId, deletedAt: null },
-          select: { id: true, name: true, sku: true, baseCost: true, itemType: true },
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            baseCost: true,
+            itemType: true,
+            branchProducts: {
+              where: { branchId },
+              take: 1,
+              select: { baseCost: true },
+            },
+          },
         });
         const productById = new Map(products.map((product) => [product.id, product]));
 
@@ -295,6 +306,9 @@ export async function POST(request: NextRequest) {
           // No system batch: only a positive find creates stock. A zero find is
           // not a batch, so it is not written.
           if (row.physicalQty === 0) continue;
+          const branchBaseCost = Number(
+            product.branchProducts?.[0]?.baseCost ?? product.baseCost,
+          );
 
           const created = await tx.inventoryBatch.create({
             data: {
@@ -304,7 +318,7 @@ export async function POST(request: NextRequest) {
               batchNumber: row.batchNumber?.trim() || `OPN-${documentNumber}`,
               receivedDate: countedAt,
               expiryDate: row.expiryDate ? new Date(`${row.expiryDate}T00:00:00.000Z`) : null,
-              unitCost: Number(product.baseCost),
+              unitCost: branchBaseCost,
               initialQty: 0,
               currentQty: row.physicalQty,
             },
@@ -319,7 +333,7 @@ export async function POST(request: NextRequest) {
             batchNumber: created.batchNumber,
             type: 'opname',
             qtyDelta: row.physicalQty,
-            unitCost: Number(product.baseCost),
+            unitCost: branchBaseCost,
             referenceType: 'opname',
             referenceId: opname.id,
             referenceNumber: documentNumber,

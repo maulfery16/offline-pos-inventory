@@ -19,6 +19,7 @@ export async function PATCH(
     const auth = await authenticateRole(request, ['admin', 'owner']);
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -27,6 +28,12 @@ export async function PATCH(
     });
     if (!existing) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+    if (auth.payload.role !== 'owner' && existing.branchId !== branchId) {
+      return NextResponse.json(
+        { error: 'Tidak boleh mengubah user cabang lain' },
+        { status: 403 },
+      );
     }
 
     let body: { isActive?: unknown; name?: unknown; pin?: unknown };

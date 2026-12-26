@@ -4,18 +4,43 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
-import { requireRole } from '@/core/auth/requireRole';
+import { authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
-// GET /api/reports/shift?limit=20
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// GET /api/reports/shift?limit=20&branchId=all
 export async function GET(request: NextRequest) {
   try {
-    const denied = await requireRole(request, ['admin', 'owner']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin', 'owner']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const branchId = request.headers.get('x-branch-id');
 
     if (!tenantId || !branchId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
+    }
+
+    const requestedBranch = request.nextUrl.searchParams.get('branchId');
+    let scopeBranch: string | null = branchId;
+    if (requestedBranch === 'all') {
+      if (auth.payload.role !== 'owner') {
+        return NextResponse.json({ error: 'Hanya owner dapat melihat semua cabang' }, { status: 403 });
+      }
+      scopeBranch = null;
+    } else if (requestedBranch && requestedBranch !== branchId) {
+      if (auth.payload.role !== 'owner') {
+        return NextResponse.json({ error: 'Tidak boleh melihat cabang lain' }, { status: 403 });
+      }
+      if (!UUID_RE.test(requestedBranch)) {
+        return NextResponse.json({ error: 'Cabang tidak valid' }, { status: 400 });
+      }
+      const branch = await prisma.branch.findFirst({
+        where: { id: requestedBranch, tenantId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!branch) return NextResponse.json({ error: 'Cabang tidak ditemukan' }, { status: 404 });
+      scopeBranch = requestedBranch;
     }
 
     const limit = Math.min(
@@ -24,7 +49,7 @@ export async function GET(request: NextRequest) {
     );
 
     const shifts = await prisma.shiftReport.findMany({
-      where: { tenantId, branchId },
+      where: { tenantId, ...(scopeBranch ? { branchId: scopeBranch } : {}) },
       orderBy: { closedAt: 'desc' },
       take: limit,
       select: {

@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { requireActiveDevice } from '@/core/auth/requireRole';
+import { resolveBranchPricing } from '@/features/produk/branchPricing';
 import { logError } from '@/core/observability/logger';
 import { computeInventorySummary } from '@/features/inventory/stock';
 
@@ -38,6 +39,19 @@ export async function GET(request: NextRequest) {
           basePrice: true,
           defaultPrice: true,
           baseCost: true,
+          margin: true,
+          autoUpdatePrice: true,
+          branchProducts: {
+            where: { branchId },
+            take: 1,
+            select: {
+              baseCost: true,
+              basePrice: true,
+              priceScheme: true,
+              margin: true,
+              autoUpdatePrice: true,
+            },
+          },
         },
       }),
       prisma.inventoryBatch.findMany({
@@ -78,23 +92,26 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    const mappedProducts = products.map((p) => ({
-      id: p.id,
-      sku: p.sku,
-      name: p.name,
-      itemType: p.itemType,
-      trackExpiry: p.trackExpiry,
-      categoryId: p.categoryId,
-      rack: p.rack,
-      reorderPoint: p.reorderPoint,
-      baseUnitId: p.baseUnitId,
-      baseBarcode: p.baseBarcode,
-      barcode: p.barcode,
-      priceScheme: p.priceScheme,
-      basePrice: Number(p.basePrice),
-      defaultPrice: Number(p.defaultPrice),
-      baseCost: Number(p.baseCost),
-    }));
+    const mappedProducts = products.map(({ branchProducts, ...p }) => {
+      const pricing = resolveBranchPricing(p, branchProducts?.[0]);
+      return {
+        id: p.id,
+        sku: p.sku,
+        name: p.name,
+        itemType: p.itemType,
+        trackExpiry: p.trackExpiry,
+        categoryId: p.categoryId,
+        rack: p.rack,
+        reorderPoint: p.reorderPoint,
+        baseUnitId: p.baseUnitId,
+        baseBarcode: p.baseBarcode,
+        barcode: p.barcode,
+        priceScheme: pricing.priceScheme,
+        basePrice: pricing.basePrice,
+        defaultPrice: pricing.defaultPrice,
+        baseCost: pricing.baseCost,
+      };
+    });
     const mappedBatches = batches.map((b) => ({
       id: b.id,
       productId: b.productId,

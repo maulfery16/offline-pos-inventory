@@ -12,6 +12,7 @@ import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { isRequestIdConflict } from '@/features/inventory/idempotency';
 import { roundMoney } from '@/features/inventory/receiving';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
+import { resolveBranchPricing } from '@/features/produk/branchPricing';
 import { logError } from '@/core/observability/logger';
 import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
@@ -142,8 +143,23 @@ export async function POST(request: NextRequest) {
             sku: true,
             itemType: true,
             trackExpiry: true,
+            baseCost: true,
+            basePrice: true,
+            defaultPrice: true,
+            priceScheme: true,
             autoUpdatePrice: true,
             margin: true,
+            branchProducts: {
+              where: { branchId },
+              take: 1,
+              select: {
+                baseCost: true,
+                basePrice: true,
+                priceScheme: true,
+                margin: true,
+                autoUpdatePrice: true,
+              },
+            },
           },
         });
         const productById = new Map(products.map((product) => [product.id, product]));
@@ -231,12 +247,12 @@ export async function POST(request: NextRequest) {
           totalCost += row.qty * row.unitCost;
         }
 
-        // Opening stock sets the product HPP to the current weighted average of
-        // its batches, matching what purchasing does for the master item.
+        // Opening stock sets this branch's HPP to the weighted average of this
+        // branch's batches only.
         for (const productId of productIds) {
           const product = productById.get(productId)!;
           const batches = await tx.inventoryBatch.findMany({
-            where: { tenantId, productId, deletedAt: null },
+            where: { tenantId, branchId, productId, deletedAt: null },
             select: { currentQty: true, unitCost: true },
           });
           const stockQty = batches.reduce(
@@ -249,27 +265,29 @@ export async function POST(request: NextRequest) {
             0,
           );
           const baseCost = roundMoney(stockValue / stockQty);
-          const priceData = product.autoUpdatePrice
-            ? {
-                basePrice: sellingPriceFromMargin(baseCost, Number(product.margin)),
-                defaultPrice: sellingPriceFromMargin(baseCost, Number(product.margin)),
-              }
-            : {};
-          await tx.product.update({
-            where: { id: productId },
-            data: { baseCost, ...priceData },
+          const pricing = resolveBranchPricing(product, product.branchProducts?.[0]);
+          const newBasePrice = pricing.autoUpdatePrice
+            ? sellingPriceFromMargin(baseCost, pricing.margin)
+            : undefined;
+          await tx.productBranch.upsert({
+            where: {
+              tenantId_branchId_productId: { tenantId, branchId, productId },
+            },
+            update: {
+              baseCost,
+              ...(newBasePrice !== undefined ? { basePrice: newBasePrice } : {}),
+            },
+            create: {
+              tenantId,
+              branchId,
+              productId,
+              baseCost,
+              basePrice: newBasePrice ?? pricing.basePrice,
+              priceScheme: pricing.priceScheme,
+              margin: pricing.margin,
+              autoUpdatePrice: pricing.autoUpdatePrice,
+            },
           });
-
-          const conversions = await tx.unitConversion.findMany({
-            where: { tenantId, productId, deletedAt: null },
-            select: { id: true, conversionFactor: true },
-          });
-          for (const conversion of conversions) {
-            await tx.unitConversion.update({
-              where: { id: conversion.id },
-              data: { unitCost: roundMoney(baseCost * conversion.conversionFactor) },
-            });
-          }
         }
 
         return { documentNumber, totalQty, totalCost, rows: rows.length };

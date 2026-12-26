@@ -23,8 +23,12 @@ export async function POST(request: NextRequest) {
     const auth = await authenticateRole(request, ['admin']);
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
+    }
+    if (!branchId) {
+      return NextResponse.json({ error: 'Missing branch context' }, { status: 401 });
     }
 
     const formData = await request.formData();
@@ -186,7 +190,7 @@ export async function POST(request: NextRequest) {
         // then skips recreating them.
         const existingBySku = await tx.product.findFirst({
           where: { tenantId, sku: kodeItem },
-          select: { id: true, deletedAt: true },
+          select: { id: true, deletedAt: true, autoUpdatePrice: true, margin: true },
         });
         if (existingBySku?.deletedAt) {
           errors.push({ row: baseRows[0].rowNum, kodeItem, reason: 'SKU_INACTIVE' });
@@ -342,28 +346,24 @@ export async function POST(request: NextRequest) {
               name: namaItem,
               itemType: tipeItem,
               note: keterangan || null,
-              baseCost: hargaPokokBase,
               baseBarcode: barcodeBase,
               rack: rak || null,
-              priceScheme: importedPriceScheme,
-              basePrice: hargaJualBase,
               baseUnitId,
               categoryId,
               brandId,
-              defaultPrice: hargaJualBase,
               unitId: baseUnitId,
               ...(trackExpiry !== undefined ? { trackExpiry } : {}),
             },
           });
           productId = existing.id;
-          // Soft-delete existing conversions
+          // Master conversions are tenant-wide; refresh them on re-import.
           await tx.unitConversion.updateMany({
             where: { productId, deletedAt: null },
             data: { deletedAt: new Date() },
           });
-          // Soft-delete existing price tiers
+          // Soft-delete only this branch's price tiers
           await tx.priceTier.updateMany({
-            where: { productId, deletedAt: null },
+            where: { productId, branchId, deletedAt: null },
             data: { deletedAt: new Date() },
           });
           updated++;
@@ -393,11 +393,31 @@ export async function POST(request: NextRequest) {
           created++;
         }
 
+        await tx.productBranch.upsert({
+          where: { tenantId_branchId_productId: { tenantId, branchId, productId } },
+          update: {
+            baseCost: hargaPokokBase,
+            basePrice: hargaJualBase,
+            priceScheme: importedPriceScheme,
+          },
+          create: {
+            tenantId,
+            branchId,
+            productId,
+            baseCost: hargaPokokBase,
+            basePrice: hargaJualBase,
+            priceScheme: importedPriceScheme,
+            margin: Number(existingBySku?.margin ?? 0),
+            autoUpdatePrice: existingBySku?.autoUpdatePrice ?? false,
+          },
+        });
+
         // Add base price tier if hargaJualBase > 0 and baseUnitId exists
         if (hargaJualBase > 0 && baseUnitId) {
           await tx.priceTier.create({
             data: {
               productId,
+              branchId,
               unitId: baseUnitId,
               priceScheme: importedPriceScheme,
               price: hargaJualBase,
@@ -426,6 +446,7 @@ export async function POST(request: NextRequest) {
             await tx.priceTier.create({
               data: {
                 productId,
+                branchId,
                 unitId: convUnitId,
                 priceScheme: 'BY_UNIT',
                 price: conv.price,

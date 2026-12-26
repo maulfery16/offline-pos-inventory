@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { requireActiveDevice } from '@/core/auth/requireRole';
+import { resolveBranchPricing } from '@/features/produk/branchPricing';
 import { logError } from '@/core/observability/logger';
 
 // GET /api/inventory/products — lightweight product/unit reference without batches.
@@ -12,6 +13,7 @@ export async function GET(request: NextRequest) {
     const denied = await requireActiveDevice(request);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
@@ -36,6 +38,19 @@ export async function GET(request: NextRequest) {
           basePrice: true,
           defaultPrice: true,
           baseCost: true,
+          margin: true,
+          autoUpdatePrice: true,
+          branchProducts: {
+            where: branchId ? { branchId } : { branchId: '00000000-0000-0000-0000-000000000000' },
+            take: 1,
+            select: {
+              baseCost: true,
+              basePrice: true,
+              priceScheme: true,
+              margin: true,
+              autoUpdatePrice: true,
+            },
+          },
         },
       }),
       prisma.unit.findMany({
@@ -57,11 +72,9 @@ export async function GET(request: NextRequest) {
     ]);
 
     return NextResponse.json({
-      products: products.map((product) => ({
+      products: products.map(({ branchProducts, ...product }) => ({
         ...product,
-        basePrice: Number(product.basePrice),
-        defaultPrice: Number(product.defaultPrice),
-        baseCost: Number(product.baseCost),
+        ...resolveBranchPricing(product, branchProducts?.[0]),
       })),
       units,
       unitConversions,

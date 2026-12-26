@@ -4,20 +4,29 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 
-import { requireActiveDevice, requireRole } from '@/core/auth/requireRole';
+import { authenticateRequest, requireRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
 // GET /api/branches — list all active branches for the authenticated tenant
 export async function GET(request: NextRequest) {
   try {
-    const denied = await requireActiveDevice(request);
-    if (denied) return denied;
+    const auth = await authenticateRequest(request);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
+    const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
+    const ownBranchOnly =
+      auth.payload.role !== 'owner' &&
+      auth.payload.role !== 'device' &&
+      Boolean(branchId);
 
     const branches = await prisma.branch.findMany({
-      where: { tenantId, deletedAt: null },
+      where: {
+        tenantId,
+        deletedAt: null,
+        ...(ownBranchOnly ? { id: branchId! } : {}),
+      },
       orderBy: { createdAt: 'asc' },
       select: { id: true, name: true, code: true, address: true, createdAt: true },
     });
@@ -32,7 +41,7 @@ export async function GET(request: NextRequest) {
 // POST /api/branches — create a new branch for the authenticated tenant
 export async function POST(request: NextRequest) {
   try {
-    const denied = await requireRole(request, ['admin', 'owner']);
+    const denied = await requireRole(request, ['owner']);
     if (denied) return denied;
     const tenantId = request.headers.get('x-tenant-id');
     if (!tenantId) {

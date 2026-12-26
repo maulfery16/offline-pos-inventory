@@ -113,7 +113,9 @@ export default function LaporanPage() {
 
   const fetchShiftHistory = () => {
     setIsLoadingShifts(true);
-    apiFetch('/api/reports/shift?limit=20')
+    const scopeQuery =
+      sessionInfo?.role === 'owner' && branchScope === 'all' ? '&branchId=all' : '';
+    apiFetch(`/api/reports/shift?limit=20${scopeQuery}`)
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data?.data) setShiftHistory(data.data); })
       .catch(() => {})
@@ -143,7 +145,7 @@ export default function LaporanPage() {
   useEffect(() => {
     fetchShiftHistory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [branchScope]);
 
   // Derived values from API response
   const totalRevenue = reportData?.totalRevenue ?? 0;

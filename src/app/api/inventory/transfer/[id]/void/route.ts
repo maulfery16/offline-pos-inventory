@@ -74,11 +74,15 @@ export async function POST(
       async (tx) => {
         await tx.$queryRaw`
           SELECT id FROM stock_transfers
-          WHERE id = ${id}::uuid AND "tenantId" = ${tenantId}::uuid AND "branchId" = ${branchId}::uuid
+          WHERE id = ${id}::uuid AND "tenantId" = ${tenantId}::uuid
           FOR UPDATE
         `;
         const doc = await tx.stockTransfer.findFirst({
-          where: { id: id, tenantId, branchId },
+          where: {
+            id,
+            tenantId,
+            OR: [{ branchId }, { toBranchId: branchId }],
+          },
           select: {
             id: true,
             documentNumber: true,

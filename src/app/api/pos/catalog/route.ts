@@ -4,7 +4,11 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { requireActiveDevice } from '@/core/auth/requireRole';
-import { effectiveBasePrice } from '@/features/pos/priceResolver';
+import {
+  resolveBranchPricing,
+  selectPriceTiers,
+  unitConversionCost,
+} from '@/features/produk/branchPricing';
 import { logError } from '@/core/observability/logger';
 
 // GET /api/pos/catalog — all master data needed by the POS screen in one call.
@@ -36,6 +40,17 @@ export async function GET(request: NextRequest) {
           barcode: true,
           reorderPoint: true,
           trackExpiry: true,
+          branchProducts: {
+            where: { branchId },
+            take: 1,
+            select: {
+              baseCost: true,
+              basePrice: true,
+              priceScheme: true,
+              margin: true,
+              autoUpdatePrice: true,
+            },
+          },
           unitConversions: {
             where: { deletedAt: null },
             orderBy: { conversionFactor: 'asc' },
@@ -51,6 +66,7 @@ export async function GET(request: NextRequest) {
             orderBy: { createdAt: 'asc' },
             select: {
               unitId: true,
+              branchId: true,
               priceScheme: true,
               qtyFrom: true,
               qtyTo: true,
@@ -98,35 +114,42 @@ export async function GET(request: NextRequest) {
     ]);
 
     return NextResponse.json({
-      products: products.map((p) => ({
-        id: p.id,
-        sku: p.sku,
-        name: p.name,
-        itemType: p.itemType,
-        basePrice: effectiveBasePrice(p.basePrice, p.defaultPrice),
-        defaultPrice: Number(p.defaultPrice),
-        baseCost: Number(p.baseCost),
-        priceScheme: p.priceScheme,
-        baseUnitId: p.baseUnitId,
-        baseBarcode: p.baseBarcode,
-        barcode: p.barcode,
-        reorderPoint: p.reorderPoint,
-        trackExpiry: p.trackExpiry,
-        unitConversions: p.unitConversions.map((c) => ({
-          unitId: c.unitId,
-          conversionFactor: c.conversionFactor,
-          barcode: c.barcode,
-          unitCost: Number(c.unitCost),
-        })),
-        priceTiers: p.priceTiers.map((t) => ({
-          unitId: t.unitId,
-          priceScheme: t.priceScheme,
-          qtyFrom: t.qtyFrom,
-          qtyTo: t.qtyTo,
-          customerGroupId: t.customerGroupId,
-          price: Number(t.price),
-        })),
-      })),
+      products: products.map((p) => {
+        const branchSetting = p.branchProducts?.[0];
+        const pricing = resolveBranchPricing(p, branchSetting);
+        const tiers = selectPriceTiers(p.priceTiers, branchId);
+        return {
+          id: p.id,
+          sku: p.sku,
+          name: p.name,
+          itemType: p.itemType,
+          basePrice: pricing.basePrice,
+          defaultPrice: pricing.defaultPrice,
+          baseCost: pricing.baseCost,
+          priceScheme: pricing.priceScheme,
+          baseUnitId: p.baseUnitId,
+          baseBarcode: p.baseBarcode,
+          barcode: p.barcode,
+          reorderPoint: p.reorderPoint,
+          trackExpiry: p.trackExpiry,
+          unitConversions: p.unitConversions.map((c) => ({
+            unitId: c.unitId,
+            conversionFactor: c.conversionFactor,
+            barcode: c.barcode,
+            unitCost: branchSetting
+              ? unitConversionCost(pricing.baseCost, c.conversionFactor)
+              : Number(c.unitCost),
+          })),
+          priceTiers: tiers.map((t) => ({
+            unitId: t.unitId,
+            priceScheme: t.priceScheme,
+            qtyFrom: t.qtyFrom,
+            qtyTo: t.qtyTo,
+            customerGroupId: t.customerGroupId,
+            price: Number(t.price),
+          })),
+        };
+      }),
       batches: batches.map((b) => ({
         id: b.id,
         productId: b.productId,
