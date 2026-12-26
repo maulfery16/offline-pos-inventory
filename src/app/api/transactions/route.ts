@@ -18,7 +18,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // GET /api/transactions?from=YYYY-MM-DD&to=YYYY-MM-DD&branchId=all&search=&page=1&limit=10
 export async function GET(request: NextRequest) {
   try {
-    const auth = await authenticateRole(request, ['admin', 'owner']);
+    const auth = await authenticateRole(request, ['owner']);
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const jwtBranchId = request.headers.get('x-branch-id');

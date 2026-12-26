@@ -47,12 +47,12 @@ describe.skipIf(!run)('GET /api/transactions pagination', () => {
     const device = await prisma.device.create({
       data: { tenantId: tenant.id, branchId: branch.id, name: 'Pagination Device' },
     });
-    const admin = await prisma.user.create({
+    const owner = await prisma.user.create({
       data: {
         tenantId: tenant.id,
         branchId: branch.id,
-        name: 'Admin Pagination',
-        role: 'admin',
+        name: 'Owner Pagination',
+        role: 'owner',
         pinHash: await bcrypt.hash('1234', 10),
       },
     });
@@ -78,9 +78,9 @@ describe.skipIf(!run)('GET /api/transactions pagination', () => {
       tenantId: tenant.id,
       branchId: branch.id,
       deviceId: device.id,
-      role: 'admin',
-      userId: admin.id,
-      userName: admin.name,
+      role: 'owner',
+      userId: owner.id,
+      userName: owner.name,
     });
     ctx = { tenantId: tenant.id, branchId: branch.id, deviceId: device.id, token };
 
@@ -94,7 +94,7 @@ describe.skipIf(!run)('GET /api/transactions pagination', () => {
           receiptNumber: `RCP-1-${suffix}`,
           totalAmount: 1000,
           paymentMethod: 'tunai',
-          cashierId: admin.id,
+          cashierId: owner.id,
           customerId: customer.id,
           transactionDate: new Date('2026-12-01T10:00:00.000Z'),
         },
@@ -106,7 +106,7 @@ describe.skipIf(!run)('GET /api/transactions pagination', () => {
           receiptNumber: `RCP-2-${suffix}`,
           totalAmount: 2000,
           paymentMethod: 'tunai',
-          cashierId: admin.id,
+          cashierId: owner.id,
           transactionDate: new Date('2026-12-02T10:00:00.000Z'),
         },
         {
@@ -117,7 +117,7 @@ describe.skipIf(!run)('GET /api/transactions pagination', () => {
           receiptNumber: `RCP-3-${suffix}`,
           totalAmount: 3000,
           paymentMethod: 'qris',
-          cashierId: admin.id,
+          cashierId: owner.id,
           transactionDate: new Date('2026-12-03T10:00:00.000Z'),
         },
       ],

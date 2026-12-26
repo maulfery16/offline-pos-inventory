@@ -10,7 +10,7 @@ import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 // GET /api/audit-logs?page=&limit=&action=user.reset_pin&branchId=
 export async function GET(request: NextRequest) {
   try {
-    const auth = await authenticateRole(request, ['admin', 'owner']);
+    const auth = await authenticateRole(request, ['owner']);
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const branchId = request.headers.get('x-branch-id');

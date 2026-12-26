@@ -5,6 +5,7 @@ import { RefreshCw, Search, Ban } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
 import { useAuthPayload } from '@/core/auth/useAuthPayload';
+import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { formatIDR } from '@/shared/utils';
 import { cn } from '@/shared/utils';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
@@ -30,6 +31,7 @@ interface TransactionRow {
 }
 
 export default function RiwayatTransaksiPage() {
+  useRequireAuth(['owner']);
   const auth = useAuthPayload();
   const authRole = auth?.role;
   const [rows, setRows] = useState<TransactionRow[]>([]);
@@ -88,7 +90,7 @@ export default function RiwayatTransaksiPage() {
   }, [from, to, authRole, branchScope, page, pageSize, debouncedSearch]);
 
   useEffect(() => {
-    if (authRole) void load();
+    if (authRole === 'owner') void load();
   }, [authRole, load]);
 
   async function submitVoid() {
@@ -117,7 +119,7 @@ export default function RiwayatTransaksiPage() {
     }
   }
 
-  if (!auth) return null;
+  if (!auth || auth.role !== 'owner') return null;
 
   return (
     <div className="grid gap-6">

@@ -275,7 +275,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     expect(audit?.userId).toBe(fx.adminId);
   });
 
-  it('filters profit report by WIB day and blocks admin from other branches', async () => {
+  it('restricts profit report to owner and filters by WIB day', async () => {
     const txId = randomUUID();
     const tx = await prisma.transaction.create({
       data: {
@@ -301,9 +301,16 @@ describe.skipIf(!run)('production must-fix integration', () => {
     });
     created.push(() => prisma.transaction.deleteMany({ where: { id: tx.id } }));
 
-    const own = await profitGet(
+    const adminProfit = await profitGet(
       new NextRequest('http://localhost/api/reports/profit?from=2026-12-15&to=2026-12-15', {
         headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+      }),
+    );
+    expect(adminProfit.status).toBe(403);
+
+    const own = await profitGet(
+      new NextRequest('http://localhost/api/reports/profit?from=2026-12-15&to=2026-12-15', {
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.ownerToken),
       }),
     );
     const ownJson = await own.json();
@@ -429,7 +436,9 @@ describe.skipIf(!run)('production must-fix integration', () => {
 
     const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const profitRes = await profitGet(
-      new NextRequest(`http://localhost/api/reports/profit?from=${todayWib}&to=${todayWib}`, { headers }),
+      new NextRequest(`http://localhost/api/reports/profit?from=${todayWib}&to=${todayWib}`, {
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.ownerToken),
+      }),
     );
     const profitJson = await profitRes.json();
     expect(
@@ -616,10 +625,21 @@ describe.skipIf(!run)('production must-fix integration', () => {
     expect(saleRes.status).toBe(201);
     expect((await prisma.inventoryBatch.findUnique({ where: { id: batch.id } }))?.currentQty).toBe(8);
 
-    const voidRes = await transactionVoidPost(
+    const ownerHeaders = headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.ownerToken);
+    const adminVoid = await transactionVoidPost(
       new NextRequest(`http://localhost/api/transactions/${txId}/void`, {
         method: 'POST',
         headers,
+        body: JSON.stringify({ reason: 'admin tidak boleh void' }),
+      }),
+      { params: Promise.resolve({ id: txId }) },
+    );
+    expect(adminVoid.status).toBe(403);
+
+    const voidRes = await transactionVoidPost(
+      new NextRequest(`http://localhost/api/transactions/${txId}/void`, {
+        method: 'POST',
+        headers: ownerHeaders,
         body: JSON.stringify({ reason: 'salah input' }),
       }),
       { params: Promise.resolve({ id: txId }) },
@@ -635,7 +655,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
 
     const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const profitRes = await profitGet(
-      new NextRequest(`http://localhost/api/reports/profit?from=${todayWib}&to=${todayWib}`, { headers }),
+      new NextRequest(`http://localhost/api/reports/profit?from=${todayWib}&to=${todayWib}`, { headers: ownerHeaders }),
     );
     const profitJson = await profitRes.json();
     expect(profitJson.items.some((item: { productId: string }) => item.productId === product.id)).toBe(false);
@@ -643,7 +663,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     const replay = await transactionVoidPost(
       new NextRequest(`http://localhost/api/transactions/${txId}/void`, {
         method: 'POST',
-        headers,
+        headers: ownerHeaders,
         body: JSON.stringify({ reason: 'lagi' }),
       }),
       { params: Promise.resolve({ id: txId }) },
@@ -766,7 +786,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     const resolveRes = await shiftResolvePatch(
       new NextRequest(`http://localhost/api/reports/shift/${closeJson.shiftReportId}/resolve`, {
         method: 'PATCH',
-        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.ownerToken),
         body: JSON.stringify({ note: 'sudah dicek' }),
       }),
       { params: Promise.resolve({ id: closeJson.shiftReportId }) },

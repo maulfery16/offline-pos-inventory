@@ -5,6 +5,7 @@ import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, Chevr
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
+import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { formatIDR } from '@/shared/utils';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
@@ -100,6 +101,7 @@ function periodLabel(period: Period) {
 }
 
 export default function LaporanPage() {
+  useRequireAuth(['owner']);
   const sessionInfo = getSessionInfo();
   const [period, setPeriod] = useState<Period>('week');
   const [branchScope, setBranchScope] = useState<'current' | 'all'>('current');
@@ -119,6 +121,7 @@ export default function LaporanPage() {
   const [productPageSize, setProductPageSize] = useState<PageSize>(10);
 
   const fetchShiftHistory = () => {
+    if (sessionInfo?.role !== 'owner') return;
     setIsLoadingShifts(true);
     const qs = new URLSearchParams({
       page: String(shiftPage),
@@ -141,6 +144,7 @@ export default function LaporanPage() {
   };
 
   const fetchReport = () => {
+    if (sessionInfo?.role !== 'owner') return;
     const { from, to } = getPeriodRange(period);
     setIsLoadingReport(true);
     setIsErrorReport(false);
@@ -222,6 +226,8 @@ export default function LaporanPage() {
       setResolvingId(null);
     }
   };
+
+  if (sessionInfo?.role !== 'owner') return null;
 
   return (
     <div className="grid gap-6">

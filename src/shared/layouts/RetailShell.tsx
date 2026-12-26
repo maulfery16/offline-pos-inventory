@@ -21,6 +21,7 @@ import {
   Unplug,
   MoreVertical,
   ChevronDown,
+  Users,
 } from 'lucide-react';
 import {
   clearSessionToken,
@@ -111,8 +112,18 @@ const mainNavigationItems: NavigationItem[] = [
       { label: 'Supplier',       href: '/supplier' },
     ],
   },
-  { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['admin', 'owner'] },
-  { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['admin', 'owner'] },
+  {
+    label: 'Akun',
+    icon: <Users className="w-[18px] h-[18px]" />,
+    group: 'Akun',
+    roles: ['admin', 'owner'],
+    children: [
+      { label: 'Akun Pengguna', href: '/akun/pengguna' },
+      { label: 'Keamanan Akun', href: '/akun/keamanan' },
+    ],
+  },
+  { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['owner'] },
+  { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['owner'] },
 ];
 
 // Settings sits at the bottom of the rail, next to the user card — the place
@@ -122,14 +133,12 @@ const settingsNavigationItem: NavigationItem = {
   href: '/pengaturan',
   icon: <Settings className="w-[18px] h-[18px]" />,
   group: '',
-  roles: ['admin', 'owner'],
+  roles: ['owner'],
   children: [
-    { label: 'Cabang',        href: '/pengaturan/cabang' },
-    { label: 'Akun Pengguna', href: '/pengaturan/pengguna' },
-    { label: 'PIN Otorisasi', href: '/pengaturan/pin-otorisasi' },
-    { label: 'Perangkat',     href: '/pengaturan/perangkat' },
+    { label: 'Cabang',    href: '/pengaturan/cabang' },
+    { label: 'Perangkat', href: '/pengaturan/perangkat' },
     { label: 'Audit Log', href: '/pengaturan/audit' },
-    { label: 'Info Toko',  href: '/pengaturan/info-toko' },
+    { label: 'Info Toko', href: '/pengaturan/info-toko' },
   ],
 };
 

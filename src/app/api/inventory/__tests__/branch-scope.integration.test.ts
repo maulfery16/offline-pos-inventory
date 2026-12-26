@@ -435,14 +435,13 @@ describe.skipIf(!run)('branch scope integration', () => {
     expect(deactivate.status).toBe(200);
   });
 
-  it('scopes device list and revocation to admin own branch', async () => {
+  it('restricts device list and revocation to owner', async () => {
     const adminList = await devicesGet(
       new NextRequest('http://localhost/api/devices', {
         headers: headersFor(fx.branch1Id, fx.device1Id, fx.admin1Token),
       }),
     );
-    const adminDevices = (await adminList.json()).devices as Array<{ id: string }>;
-    expect(adminDevices.map((d) => d.id)).toEqual([fx.device1Id]);
+    expect(adminList.status).toBe(403);
 
     const ownerList = await devicesGet(
       new NextRequest('http://localhost/api/devices', {
@@ -451,14 +450,14 @@ describe.skipIf(!run)('branch scope integration', () => {
     );
     expect((await ownerList.json()).devices).toHaveLength(2);
 
-    const crossDelete = await deviceDelete(
+    const adminDelete = await deviceDelete(
       new NextRequest(`http://localhost/api/devices/${fx.device2Id}`, {
         method: 'DELETE',
         headers: headersFor(fx.branch1Id, fx.device1Id, fx.admin1Token),
       }),
       { params: Promise.resolve({ id: fx.device2Id }) },
     );
-    expect(crossDelete.status).toBe(404);
+    expect(adminDelete.status).toBe(403);
 
     const ownerDelete = await deviceDelete(
       new NextRequest(`http://localhost/api/devices/${fx.device2Id}`, {
@@ -470,7 +469,7 @@ describe.skipIf(!run)('branch scope integration', () => {
     expect(ownerDelete.status).toBe(200);
   });
 
-  it('scopes audit logs and shift history by branch with owner override', async () => {
+  it('restricts audit logs and shift history to owner with branch filter', async () => {
     await prisma.auditLog.createMany({
       data: [
         {
@@ -490,10 +489,7 @@ describe.skipIf(!run)('branch scope integration', () => {
         headers: headersFor(fx.branch1Id, fx.device1Id, fx.admin1Token),
       }),
     );
-    expect(adminAudit.status).toBe(200);
-    const adminLogs = (await adminAudit.json()).data as Array<{ branchId: string }>;
-    expect(adminLogs.length).toBeGreaterThan(0);
-    expect(adminLogs.every((l) => l.branchId === fx.branch1Id)).toBe(true);
+    expect(adminAudit.status).toBe(403);
 
     const ownerOtherAudit = await auditLogsGet(
       new NextRequest(`http://localhost/api/audit-logs?action=scope.&branchId=${fx.branch2Id}`, {
@@ -549,8 +545,7 @@ describe.skipIf(!run)('branch scope integration', () => {
         headers: headersFor(fx.branch1Id, fx.device1Id, fx.admin1Token),
       }),
     );
-    const adminShiftRows = (await adminShifts.json()).data as Array<{ totalRevenue: number }>;
-    expect(adminShiftRows.map((s) => s.totalRevenue)).toEqual([100]);
+    expect(adminShifts.status).toBe(403);
 
     const adminAll = await shiftHistoryGet(
       new NextRequest('http://localhost/api/reports/shift?limit=20&branchId=all', {

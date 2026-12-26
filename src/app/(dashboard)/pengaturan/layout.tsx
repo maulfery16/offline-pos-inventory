@@ -1,13 +1,19 @@
 'use client';
 
 /**
- * Shared layout for all /pengaturan/* sub-pages.
- * Handles auth guard (role check) so individual pages don't need to.
+ * Shared layout for all /pengaturan/* (owner-only) pages.
+ * Legacy account settings paths redirect admin to their new /akun/* pages.
  */
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { getSessionToken, getDeviceToken, getSessionInfo, decodeSessionToken } from '@/core/auth/client';
 import type { JWTPayload } from '@/core/auth/types';
+
+const LEGACY_ACCOUNT_PATHS = [
+  '/pengaturan/kasir',
+  '/pengaturan/pengguna',
+  '/pengaturan/pin-otorisasi',
+];
 
 export default function PengaturanLayout({
   children,
@@ -15,6 +21,7 @@ export default function PengaturanLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -26,9 +33,17 @@ export default function PengaturanLayout({
     if (!payload) { router.replace('/masuk'); return; }
 
     if (payload.role === 'kasir') { router.replace('/kasir'); return; }
+    if (payload.role !== 'owner') {
+      const isLegacyAccountPath =
+        pathname !== null && LEGACY_ACCOUNT_PATHS.includes(pathname);
+      if (!isLegacyAccountPath || payload.role !== 'admin') {
+        router.replace('/inventaris');
+        return;
+      }
+    }
 
     setReady(true);
-  }, [router]);
+  }, [router, pathname]);
 
   if (!ready) return null;
 

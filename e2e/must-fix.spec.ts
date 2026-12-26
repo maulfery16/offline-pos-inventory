@@ -91,7 +91,7 @@ test('kasir sale via REST, shift closes, and held cart survives reload', async (
   await context.close();
 });
 
-test('admin login uses selected branch and reports/shift page loads', async ({ browser }) => {
+test('admin login uses selected branch, manages cashiers, and is blocked from analytics/settings', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
   const stamp = Date.now();
@@ -105,31 +105,25 @@ test('admin login uses selected branch and reports/shift page loads', async ({ b
   await expect(page).toHaveURL(/\/inventaris$/);
 
   await page.goto('/laporan');
-  await expect(page.getByText('Riwayat tutup kasir')).toBeVisible();
-  await expect(page.getByText('Rekonsiliasi tutup kasir')).toHaveCount(0);
-  await expect(page.getByText('Kontribusi laba per produk')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Tren penjualan vs laba kotor' })).toBeVisible();
-  await expect(page.getByText('Penjualan per cabang')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Ekspor CSV/ })).toBeVisible();
-
-  let txRequests = 0;
-  page.on('request', (req) => {
-    if (req.url().includes('/api/transactions')) txRequests++;
-  });
+  await expect(page).toHaveURL(/\/inventaris$/);
   await page.goto('/riwayat-transaksi');
-  await expect(page.getByRole('heading', { name: 'Riwayat transaksi', exact: true })).toBeVisible();
-  await page.waitForTimeout(500);
-  expect(txRequests).toBeLessThanOrEqual(2);
+  await expect(page).toHaveURL(/\/inventaris$/);
+  await page.goto('/pengaturan/audit');
+  await expect(page).toHaveURL(/\/inventaris$/);
+
+  await page.goto('/akun/pengguna');
+  await expect(page.getByRole('heading', { name: 'Daftar Pengguna' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Filter role pengguna' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Tambah Kasir' })).toBeVisible();
+  await page.goto('/akun/keamanan');
+  await expect(page.getByRole('heading', { name: 'PIN Otorisasi Admin/Owner' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ganti Kata Sandi' })).toBeVisible();
 
   await page.goto('/inventaris/opname');
   await expect(page.getByText('Indomie Goreng').first()).toBeVisible({ timeout: 25_000 });
   await page.getByLabel('Scan barcode opname').fill('SKU-001');
   await page.getByLabel('Scan barcode opname').press('Enter');
   await expect(page.getByPlaceholder('Cari barang, SKU, atau batch…')).toHaveValue('SKU-001');
-
-  await page.goto('/pengaturan/audit');
-  await expect(page.getByRole('heading', { name: 'Audit log', exact: true })).toBeVisible();
-  await expect(page.getByText('auth.login').first()).toBeVisible();
 
   await page.goto('/produk');
   await page.getByLabel('Filter jenis').click();
