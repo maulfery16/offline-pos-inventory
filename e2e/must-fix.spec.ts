@@ -437,9 +437,10 @@ test('WebUSB printer profile/test-print and global barcode scanner work', async 
   await enterPinAndSubmit(page, '1234');
   await expect(page).toHaveURL(/\/kasir$/);
   await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Printer terhubung' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Printer terhubung' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Printer terhubung' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Printer terhubung' }).click();
+  await page.getByRole('button', { name: 'Pengaturan printer' }).click();
   const printerDialog = page.getByRole('dialog', { name: 'Pengaturan printer' });
   await printerDialog.locator('#printer-paper').click();
   await page.getByRole('option', { name: '80 mm (48 karakter)' }).click();

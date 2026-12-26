@@ -858,22 +858,28 @@ export default function KasirPage() {
             {/* Printer connect button — hidden if WebUSB not supported */}
             {printerSupported ? (
               <>
-                <button
-                  type="button"
-                  onClick={() => { if (printerConnected) setShowPrinterDialog(true); else void connectPrinter(); }}
-                  className={cn(
-                    'flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[8px] border transition-colors cursor-pointer',
-                    printerConnected
-                      ? 'bg-[#e3f4e9] border-[#7cc49b] text-[#136b3f]'
-                      : 'bg-white border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f]'
-                  )}
-                  aria-label={printerConnected ? 'Printer terhubung' : 'Hubungkan printer'}
-                  title={printerConnected ? 'Buka pengaturan printer' : undefined}
-                >
-                  <span className={cn('w-2 h-2 rounded-full', printerConnected ? 'bg-[#136b3f]' : 'bg-[#8a94a3]')} aria-hidden="true" />
-                  <Printer className="w-3.5 h-3.5" />
-                  {printerConnected ? 'Printer terhubung' : 'Hubungkan Printer'}
-                </button>
+                {printerConnected ? (
+                  <span
+                    role="status"
+                    aria-label="Printer terhubung"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#7cc49b] bg-[#e3f4e9] text-[#136b3f]"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-[#136b3f]" aria-hidden="true" />
+                    <Printer className="w-3.5 h-3.5" />
+                    Printer terhubung
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void connectPrinter()}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[8px] border transition-colors cursor-pointer bg-white border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f]"
+                    aria-label="Hubungkan printer"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-[#8a94a3]" aria-hidden="true" />
+                    <Printer className="w-3.5 h-3.5" />
+                    Hubungkan Printer
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowPrinterDialog(true)}
