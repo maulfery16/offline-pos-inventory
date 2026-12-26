@@ -25,8 +25,24 @@ export function useInventoryProducts(): {
     setIsLoading(true);
     setError(null);
     try {
-      const res = await apiFetch('/api/inventory/products');
-      if (!res.ok) throw new Error('Gagal memuat data produk');
+      let res: Response | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          res = await apiFetch('/api/inventory/products');
+          if (res.ok || res.status < 500) break;
+        } catch (err) {
+          if (attempt === 1) throw err;
+        }
+        if (attempt === 0 && (!res || res.status >= 500)) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+        }
+      }
+      if (!res || !res.ok) {
+        const body = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
+        throw new Error(
+          body?.error ? `Gagal memuat data produk: ${body.error}` : 'Gagal memuat data produk',
+        );
+      }
       const json = (await res.json()) as {
         products: InventoryProduct[];
         units: InventoryUnit[];
