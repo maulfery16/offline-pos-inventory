@@ -8,9 +8,11 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { useInventoryStock, type InventoryBatch, type InventoryProduct } from '@/features/inventory/hooks/useInventoryStock';
+import { useInventoryBatches } from '@/features/inventory/hooks/useInventoryBatches';
 import { apiFetch, decodeSessionRole, getSessionInfo } from '@/core/auth/client';
 import { cn, formatDate } from '@/shared/utils';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle,
 } from '@/shared/components/ui/dialog';
@@ -24,6 +26,7 @@ interface BatchRow {
   productName: string;
   sku: string;
   unitId: string | null;
+  unitCode: string;
   batchNumber: string;
   expiryDate: Date | null;
   currentQty: number;
@@ -66,37 +69,32 @@ const todayInput = (): string => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
-function buildRows(products: InventoryProduct[], batches: InventoryBatch[]): BatchRow[] {
-  const productById = new Map(products.map((product) => [product.id, product]));
-  return batches
-    .filter((batch) => batch.currentQty > 0)
-    .map((batch) => {
-      const product = productById.get(batch.productId);
-      return {
-        batchId: batch.id,
-        productId: batch.productId,
-        productName: product?.name ?? 'Produk',
-        sku: product?.sku ?? '',
-        unitId: product?.baseUnitId ?? null,
-        batchNumber: batch.batchNumber ?? '',
-        expiryDate: batch.expiryDate ? new Date(batch.expiryDate) : null,
-        currentQty: batch.currentQty,
-      };
-    })
-    .sort((a, b) => {
-      const byName = a.productName.localeCompare(b.productName, 'id');
-      return byName !== 0 ? byName : a.batchNumber.localeCompare(b.batchNumber, 'id');
-    });
-}
-
 export default function TransferGudangPage() {
   const router = useRouter();
-  const { stock, isLoading: stockLoading, error: stockError, refetch: refetchStock } = useInventoryStock();
-  const products = useMemo(() => stock?.products ?? [], [stock]);
-  const batches = useMemo(() => stock?.batches ?? [], [stock]);
-  const units = useMemo(() => stock?.units ?? [], [stock]);
-  const productsLoading = stockLoading;
-  const batchesLoading = stockLoading;
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const {
+    rows: batchRows,
+    pagination,
+    isLoading: stockLoading,
+    error: stockError,
+    refetch: refetchStock,
+  } = useInventoryBatches({
+    page,
+    limit: pageSize,
+    search: debouncedSearch,
+    positiveOnly: true,
+  });
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const [isAdmin, setIsAdmin] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
@@ -112,8 +110,8 @@ export default function TransferGudangPage() {
   const [toBranchId, setToBranchId] = useState('');
   const [transferDate, setTransferDate] = useState(todayInput);
   const [notes, setNotes] = useState('');
-  const [search, setSearch] = useState('');
   const [qty, setQty] = useState<Record<string, string>>({});
+  const [knownRows, setKnownRows] = useState<Record<string, BatchRow>>({});
   const [attempted, setAttempted] = useState(false);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -123,7 +121,11 @@ export default function TransferGudangPage() {
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null);
   const [conflictMessage, setConflictMessage] = useState('');
 
-  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
+  const [history, setHistory] = useState<{
+    data: HistoryEntry[];
+    pagination: { page: number; limit: number; total: number; totalPages: number };
+  } | null>(null);
+  const [historyPageSize, setHistoryPageSize] = useState<PageSize>(10);
   const [historyError, setHistoryError] = useState(false);
   const [voidTarget, setVoidTarget] = useState<HistoryEntry | null>(null);
   const [voidReason, setVoidReason] = useState('');
@@ -142,25 +144,46 @@ export default function TransferGudangPage() {
       .catch(() => setBranches([]));
   }, [currentBranchId]);
 
-  const unitCodeByProduct = useMemo(() => {
-    const codeById = new Map(units.map((unit) => [unit.id, unit.code]));
-    return new Map(
-      products.map((product) => [product.id, product.baseUnitId ? codeById.get(product.baseUnitId) : undefined]),
-    );
-  }, [units, products]);
+  const batchRowMap = useMemo(() => {
+    const next: Record<string, BatchRow> = {};
+    for (const row of batchRows) {
+      if (!row.batchId) continue;
+      next[row.batchId] = {
+        batchId: row.batchId,
+        productId: row.productId,
+        productName: row.productName,
+        sku: row.sku,
+        unitId: row.unitId,
+        unitCode: row.unitCode ?? 'unit',
+        batchNumber: row.batchNumber ?? '',
+        expiryDate: row.expiryDate ? new Date(row.expiryDate) : null,
+        currentQty: row.currentQty,
+      };
+    }
+    return next;
+  }, [batchRows]);
 
-  const rows = useMemo(() => buildRows(products, batches), [products, batches]);
+  const rows = useMemo(() => Object.values(batchRowMap), [batchRowMap]);
 
-  const loadHistory = useCallback(async () => {
+  useEffect(() => {
+    if (Object.keys(batchRowMap).length === 0) return;
+    setKnownRows((prev) => ({ ...prev, ...batchRowMap }));
+  }, [batchRowMap]);
+
+  const loadHistory = useCallback(async (targetPage = 1, targetSize = historyPageSize) => {
     setHistoryError(false);
     try {
-      const res = await apiFetch('/api/inventory/transfer');
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(targetSize),
+      });
+      const res = await apiFetch(`/api/inventory/transfer?${params.toString()}`);
       if (!res.ok) throw new Error('failed');
       setHistory(await res.json());
     } catch {
       setHistoryError(true);
     }
-  }, []);
+  }, [historyPageSize]);
 
   useEffect(() => {
     if (isAdmin) void loadHistory();
@@ -171,12 +194,12 @@ export default function TransferGudangPage() {
     return Number(value);
   };
 
-  const selectedRows = rows.filter((row) => {
+  const selectedRows = Object.values(knownRows).filter((row) => {
     const value = qty[row.batchId];
     return value !== undefined && value.trim() !== '';
   });
 
-  const invalidKeys = rows
+  const invalidKeys = Object.values(knownRows)
     .filter((row) => {
       const value = qty[row.batchId];
       if (value === undefined || value.trim() === '') return false;
@@ -190,15 +213,7 @@ export default function TransferGudangPage() {
     0,
   );
 
-  const filteredRows = rows.filter((row) => {
-    const term = search.trim().toLowerCase();
-    if (!term) return true;
-    return (
-      row.productName.toLowerCase().includes(term) ||
-      row.sku.toLowerCase().includes(term) ||
-      row.batchNumber.toLowerCase().includes(term)
-    );
-  });
+  const filteredRows = rows;
 
   const validationMessage = (() => {
     if (!toBranchId) return 'Cabang tujuan wajib dipilih.';
@@ -260,6 +275,7 @@ export default function TransferGudangPage() {
       setResult(data);
       setConfirmOpen(false);
       setQty({});
+      setKnownRows({});
       setAttempted(false);
       requestIdRef.current = crypto.randomUUID();
       toast.success(`Transfer ${data.documentNumber} tersimpan.`);
@@ -424,19 +440,19 @@ export default function TransferGudangPage() {
               </tr>
             </thead>
             <tbody>
-              {productsLoading || batchesLoading ? (
+              {stockLoading && rows.length === 0 ? (
                 <tr><td colSpan={4} className="p-8 text-center text-sm text-[#5a6675]">Memuat stok…</td></tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="p-8 text-center text-sm text-[#5a6675]">
-                    {rows.length === 0 ? 'Tidak ada batch dengan stok.' : 'Tidak ada batch yang cocok.'}
+                    {debouncedSearch.trim() ? 'Tidak ada batch yang cocok.' : 'Tidak ada batch dengan stok.'}
                   </td>
                 </tr>
               ) : (
                 filteredRows.map((row) => {
                   const value = qty[row.batchId] ?? '';
                   const invalid = attempted && invalidKeys.includes(row.batchId);
-                  const unit = unitCodeByProduct.get(row.productId) ?? 'unit';
+                  const unit = row.unitCode;
                   return (
                     <tr key={row.batchId} className="border-b border-[#e2e6ec] align-top last:border-b-0">
                       <td className="p-4 lg:px-5">
@@ -476,6 +492,18 @@ export default function TransferGudangPage() {
           </table>
         </div>
 
+        <TablePagination
+          page={pagination.page}
+          pageSize={pageSize}
+          total={pagination.total}
+          totalPages={pagination.totalPages}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+        />
+
         <div className="sticky bottom-3 z-10 m-3 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#e2e6ec] bg-white/95 p-3 shadow-[0_1px_2px_rgba(16,24,40,.05),0_18px_40px_-28px_rgba(16,24,40,.35)] backdrop-blur lg:p-4">
           <p className="m-0 text-[13px] text-[#5a6675]">
             <strong className="text-[#182230] tabular-nums">{selectedRows.length}</strong> batch ·{' '}
@@ -505,7 +533,7 @@ export default function TransferGudangPage() {
       <section className="rounded-[14px] border border-[#e2e6ec] bg-white">
         <div className="border-b border-[#e2e6ec] p-4 lg:p-5">
           <h2 className="m-0 text-[15px] font-semibold">Transfer terakhir</h2>
-          <p className="m-0 mt-1 text-xs text-[#5a6675]">Dua puluh dokumen terakhir yang menyentuh cabang ini.</p>
+          <p className="m-0 mt-1 text-xs text-[#5a6675]">Riwayat dokumen transfer yang menyentuh cabang ini.</p>
         </div>
         <div className="p-4 lg:p-5">
           {historyError ? (
@@ -516,11 +544,11 @@ export default function TransferGudangPage() {
             <p className="m-0 flex items-center gap-2 text-[13px] text-[#5a6675]">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Memuat riwayat…
             </p>
-          ) : history.length === 0 ? (
+          ) : history.data.length === 0 ? (
             <p className="m-0 text-[13px] text-[#5a6675]">Belum ada transfer tercatat.</p>
           ) : (
             <ul className="m-0 grid list-none gap-2 p-0">
-              {history.map((entry) => (
+              {history.data.map((entry) => (
                 <li
                   key={entry.id}
                   className={cn(
@@ -566,6 +594,19 @@ export default function TransferGudangPage() {
                 </li>
               ))}
             </ul>
+          )}
+          {history && history.data.length > 0 && (
+            <TablePagination
+              page={history.pagination.page}
+              pageSize={historyPageSize}
+              total={history.pagination.total}
+              totalPages={history.pagination.totalPages}
+              onPageChange={(next) => void loadHistory(next, historyPageSize)}
+              onPageSizeChange={(size) => {
+                setHistoryPageSize(size);
+                void loadHistory(1, size);
+              }}
+            />
           )}
         </div>
       </section>
@@ -734,7 +775,7 @@ export default function TransferGudangPage() {
           <DialogFooter className="flex-row justify-end border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
             <button
               type="button"
-              onClick={() => { setConflicts(null); setQty({}); void refetchStock(); void loadHistory(); }}
+              onClick={() => { setConflicts(null); setQty({}); setKnownRows({}); void refetchStock(); void loadHistory(); }}
               className="min-h-[42px] rounded-[10px] bg-[#0f6d5f] px-4 text-[13px] font-semibold text-white hover:bg-[#0b564a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2"
             >
               Muat ulang data

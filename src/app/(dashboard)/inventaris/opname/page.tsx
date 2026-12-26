@@ -9,11 +9,13 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { useInventoryStock, type InventoryBatch, type InventoryProduct } from '@/features/inventory/hooks/useInventoryStock';
+import { useInventoryBatches } from '@/features/inventory/hooks/useInventoryBatches';
+import { useInventoryProducts } from '@/features/inventory/hooks/useInventoryProducts';
 import { useCategories } from '@/features/categories/hooks/useCategories';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
-import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { cn, formatDate } from '@/shared/utils';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle,
 } from '@/shared/components/ui/dialog';
@@ -32,6 +34,7 @@ interface CountRow {
   productName: string;
   sku: string;
   unitId: string | null;
+  unitCode: string;
   categoryId: string | null;
   rack: string | null;
   batchId: string | null;
@@ -99,6 +102,7 @@ interface OpnameDetail {
   voidedBy: string | null;
   voidReason: string | null;
   items: OpnameDetailItem[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
 interface VoidConflict {
@@ -130,64 +134,6 @@ const readCount = (entry?: CountEntry): number | null => {
   return Number(entry.physical);
 };
 
-function buildRows(
-  products: InventoryProduct[],
-  batches: InventoryBatch[],
-): CountRow[] {
-  const rows: CountRow[] = [];
-
-  for (const product of products) {
-    if (product.itemType === ITEM_TYPE.SRV || product.itemType === ITEM_TYPE.NON_INV) continue;
-
-    const productBatches = batches.filter((batch) => batch.productId === product.id);
-
-    if (productBatches.length === 0) {
-      rows.push({
-        key: `new:${product.id}`,
-        productId: product.id,
-        productName: product.name,
-        sku: product.sku,
-        unitId: product.baseUnitId,
-        categoryId: product.categoryId ?? null,
-        rack: product.rack ?? null,
-        batchId: null,
-        batchNumber: '',
-        expiryDate: null,
-        systemQty: 0,
-        isBlocked: false,
-      });
-      continue;
-    }
-
-    for (const batch of productBatches) {
-      rows.push({
-        key: `batch:${batch.id}`,
-        productId: product.id,
-        productName: product.name,
-        sku: product.sku,
-        unitId: product.baseUnitId,
-        categoryId: product.categoryId ?? null,
-        rack: product.rack ?? null,
-        batchId: batch.id,
-        batchNumber: batch.batchNumber ?? '',
-        expiryDate: batch.expiryDate ? new Date(batch.expiryDate) : null,
-        systemQty: batch.currentQty,
-        isBlocked: batch.isBlocked,
-      });
-    }
-  }
-
-  return rows.sort((a, b) => {
-    const byName = a.productName.localeCompare(b.productName, 'id');
-    if (byName !== 0) return byName;
-    const byBatch = a.batchNumber.localeCompare(b.batchNumber, 'id');
-    if (a.expiryDate && b.expiryDate) return a.expiryDate.getTime() - b.expiryDate.getTime() || byBatch;
-    if (a.expiryDate) return -1;
-    if (b.expiryDate) return 1;
-    return byBatch;
-  });
-}
-
 function Stat({ label, value, tone }: { label: string; value: string; tone?: 'danger' | 'success' }) {
   return (
     <div className="px-4 py-3 border-[#e2e6ec] sm:border-l first:border-l-0">
@@ -207,13 +153,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'da
 
 export default function StokOpnamePage() {
   const router = useRouter();
-  const { stock, isLoading: stockLoading, error: stockError, refetch: refetchStock } = useInventoryStock();
-  const products = useMemo(() => stock?.products ?? [], [stock]);
-  const batches = useMemo(() => stock?.batches ?? [], [stock]);
-  const units = useMemo(() => stock?.units ?? [], [stock]);
-  const unitConversions = useMemo(() => stock?.unitConversions ?? [], [stock]);
-  const productsLoading = stockLoading;
-  const batchesLoading = stockLoading;
+  const { products, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
   const { categories } = useCategories();
 
   const [isAdmin, setIsAdmin] = useState(false);
@@ -223,15 +163,18 @@ export default function StokOpnamePage() {
     else router.replace('/inventaris');
   }, [router]);
 
-  const [rows, setRows] = useState<CountRow[]>([]);
   const [counts, setCounts] = useState<Record<string, CountEntry>>({});
+  const [knownRows, setKnownRows] = useState<Record<string, CountRow>>({});
   const [countedDate, setCountedDate] = useState(todayInput);
   const [sessionNote, setSessionNote] = useState('');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [scanBarcode, setScanBarcode] = useState('');
   const [filter, setFilter] = useState<RowFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [rackFilter, setRackFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
   const [attempted, setAttempted] = useState(false);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -241,28 +184,89 @@ export default function StokOpnamePage() {
   const [conflictMessage, setConflictMessage] = useState('');
 
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
+  const [history, setHistory] = useState<{
+    data: HistoryEntry[];
+    pagination: { page: number; limit: number; total: number; totalPages: number };
+  } | null>(null);
+  const [historyPageSize, setHistoryPageSize] = useState<PageSize>(10);
   const [historyError, setHistoryError] = useState(false);
   const [detail, setDetail] = useState<OpnameDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailPageSize, setDetailPageSize] = useState<PageSize>(10);
   const [voidTarget, setVoidTarget] = useState<OpnameDetail | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
   const [voidConflicts, setVoidConflicts] = useState<VoidConflict[] | null>(null);
   const [voidError, setVoidError] = useState('');
 
-  const snapshotTaken = useRef(false);
   const requestIdRef = useRef(crypto.randomUUID());
-  // The success dialog rebuilds the snapshot after a refresh; keep latest rows in a ref.
-  const liveData = useRef({ products, batches });
-  liveData.current = { products, batches };
 
-  const unitCodeByProduct = useMemo(() => {
-    const codeById = new Map(units.map((unit) => [unit.id, unit.code]));
-    return new Map(
-      products.map((product) => [product.id, product.baseUnitId ? codeById.get(product.baseUnitId) : undefined]),
-    );
-  }, [units, products]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filter, categoryFilter, rackFilter]);
+
+  const {
+    rows: batchRows,
+    racks: rackOptions,
+    pagination,
+    isLoading: batchesLoading,
+    error: batchesError,
+    refetch: refetchBatches,
+  } = useInventoryBatches({
+    page,
+    limit: pageSize,
+    search: debouncedSearch,
+    includeEmpty: true,
+    categoryId: categoryFilter === 'all' ? '' : categoryFilter,
+    rack: rackFilter === 'all' ? '' : rackFilter,
+    enabled: isAdmin,
+  });
+  const loadError = stockError ?? batchesError;
+
+  const rows = useMemo<CountRow[]>(
+    () =>
+      batchRows.map((row) => ({
+        key: row.key,
+        productId: row.productId,
+        productName: row.productName,
+        sku: row.sku,
+        unitId: row.unitId,
+        unitCode: row.unitCode ?? 'unit',
+        categoryId: row.categoryId,
+        rack: row.rack,
+        batchId: row.batchId,
+        batchNumber: row.batchNumber ?? '',
+        expiryDate: row.expiryDate ? new Date(row.expiryDate) : null,
+        systemQty: row.currentQty,
+        isBlocked: row.isBlocked,
+      })),
+    [batchRows],
+  );
+
+  useEffect(() => {
+    if (rows.length === 0) return;
+    setKnownRows((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const row of rows) {
+        if (!next[row.key]) {
+          next[row.key] = row;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [rows]);
+
+  const knownRowList = useMemo(() => Object.values(knownRows), [knownRows]);
 
   const handleOpnameScan = (rawCode: string) => {
     const code = rawCode.trim();
@@ -288,30 +292,14 @@ export default function StokOpnamePage() {
     () => new Map(categories.map((category) => [category.id, category.name])),
     [categories],
   );
-  const categoryOptions = useMemo(
-    () => categories.filter((category) => rows.some((row) => row.categoryId === category.id)),
-    [categories, rows],
-  );
-  const rackOptions = useMemo(
-    () => Array.from(new Set(rows.map((row) => row.rack).filter((rack): rack is string => !!rack))).sort((a, b) => a.localeCompare(b, 'id')),
-    [rows],
-  );
 
   const takeSnapshot = useCallback(() => {
-    setRows(buildRows(liveData.current.products, liveData.current.batches));
     setCounts({});
+    setKnownRows({});
     setAttempted(false);
-    snapshotTaken.current = true;
-  }, []);
-
-  useEffect(() => {
-    if (productsLoading || batchesLoading) return;
-    // Let the first products pulled after login arrive: an empty snapshot is
-    // retaken as soon as the local collection has rows.
-    if (snapshotTaken.current && rows.length > 0) return;
-    snapshotTaken.current = true;
-    setRows(buildRows(products, batches));
-  }, [products, batches, productsLoading, batchesLoading, rows.length]);
+    refetchBatches();
+    void refetchStock();
+  }, [refetchBatches, refetchStock]);
 
   const updateEntry = (key: string, patch: Partial<CountEntry>) => {
     setCounts((prev) => ({
@@ -321,8 +309,8 @@ export default function StokOpnamePage() {
   };
 
   const countedRows = useMemo(
-    () => rows.filter((row) => readCount(counts[row.key]) !== null),
-    [rows, counts],
+    () => knownRowList.filter((row) => readCount(counts[row.key]) !== null),
+    [knownRowList, counts],
   );
 
   const varianceRows = useMemo(
@@ -344,13 +332,13 @@ export default function StokOpnamePage() {
 
   const invalidKeys = useMemo(
     () =>
-      rows
+      knownRowList
         .filter((row) => {
           const raw = counts[row.key]?.physical;
           return raw !== undefined && raw.trim() !== '' && readCount(counts[row.key]) === null;
         })
         .map((row) => row.key),
-    [rows, counts],
+    [knownRowList, counts],
   );
 
   const totalDelta = varianceRows.reduce((sum, row) => {
@@ -363,43 +351,43 @@ export default function StokOpnamePage() {
     const physical = readCount(entry);
     if (filter === 'uncounted' && physical !== null) return false;
     if (filter === 'variance' && (physical === null || physical === row.systemQty)) return false;
-    if (categoryFilter !== 'all' && row.categoryId !== categoryFilter) return false;
-    if (rackFilter !== 'all' && (row.rack ?? '') !== rackFilter) return false;
-    const term = search.trim().toLowerCase();
-    if (!term) return true;
-    return (
-      row.productName.toLowerCase().includes(term) ||
-      row.sku.toLowerCase().includes(term) ||
-      row.batchNumber.toLowerCase().includes(term)
-    );
+    return true;
   });
 
   const countedNewBatches = countedRows.filter(
     (row) => row.batchId === null && (readCount(counts[row.key]) ?? 0) > 0,
   );
 
-  const loadHistory = useCallback(async () => {
+  const loadHistory = useCallback(async (targetPage = 1, targetSize = historyPageSize) => {
     setHistoryError(false);
     try {
-      const res = await apiFetch('/api/inventory/opname');
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(targetSize),
+      });
+      const res = await apiFetch(`/api/inventory/opname?${params.toString()}`);
       if (!res.ok) throw new Error('failed');
       setHistory(await res.json());
     } catch {
       setHistory(null);
       setHistoryError(true);
     }
-  }, []);
+  }, [historyPageSize]);
 
   const openHistory = () => {
     setHistoryOpen(true);
     setHistoryError(false);
-    if (history === null) void loadHistory();
+    if (history === null) void loadHistory(1);
   };
 
-  const openDetail = async (id: string) => {
+  const openDetail = async (id: string, targetPage = 1, targetSize = detailPageSize) => {
     setDetailLoading(true);
     try {
-      const res = await apiFetch(`/api/inventory/opname/${id}`);
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(targetSize),
+      });
+      const res = await apiFetch(`/api/inventory/opname/${id}?${params.toString()}`);
       if (!res.ok) throw new Error('failed');
       const data = (await res.json()) as OpnameDetail;
       setHistoryOpen(false);
@@ -451,8 +439,9 @@ export default function StokOpnamePage() {
       setVoidTarget(null);
       setVoidConflicts(null);
       setHistory(null);
-      await loadHistory();
+      await loadHistory(1);
       await refetchStock();
+      refetchBatches();
       setHistoryOpen(true);
     } catch (error) {
       setVoidError(error instanceof Error ? error.message : 'Gagal membatalkan opname');
@@ -577,6 +566,7 @@ export default function StokOpnamePage() {
       requestIdRef.current = crypto.randomUUID();
       toast.success(`Opname ${data.documentNumber} tersimpan.`);
       await refetchStock();
+      refetchBatches();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Gagal menyimpan opname');
     } finally {
@@ -641,10 +631,10 @@ export default function StokOpnamePage() {
         </div>
       </section>
 
-      {stockError && (
+      {loadError && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
-          <span>{stockError}</span>
-          <button type="button" onClick={() => void refetchStock()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
+          <span>{loadError}</span>
+          <button type="button" onClick={takeSnapshot} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
         </div>
       )}
 
@@ -688,7 +678,7 @@ export default function StokOpnamePage() {
       )}
 
       <dl className="grid grid-cols-2 rounded-[14px] border border-[#e2e6ec] bg-white sm:grid-cols-4">
-        <Stat label="Batch dihitung" value={`${countedRows.length} / ${rows.length}`} />
+        <Stat label="Batch dihitung" value={`${countedRows.length} / ${pagination.total}`} />
         <Stat label="Batch berselisih" value={String(varianceRows.length)} tone={varianceRows.length > 0 ? 'danger' : undefined} />
         <Stat label="Total unit selisih" value={`${totalDelta > 0 ? '+' : ''}${totalDelta}`} tone={totalDelta < 0 ? 'danger' : totalDelta > 0 ? 'success' : undefined} />
         <Stat label="Batch diblokir" value={String(rows.filter((row) => row.isBlocked).length)} />
@@ -698,8 +688,8 @@ export default function StokOpnamePage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e6ec] p-4 lg:p-5">
           <div className="flex flex-wrap gap-1 rounded-[10px] bg-[#f7f8fa] p-1" role="group" aria-label="Filter baris opname">
             {([
-              { key: 'all' as RowFilter, label: 'Semua', count: rows.length },
-              { key: 'uncounted' as RowFilter, label: 'Belum dihitung', count: rows.length - countedRows.length },
+              { key: 'all' as RowFilter, label: 'Semua', count: pagination.total },
+              { key: 'uncounted' as RowFilter, label: 'Belum dihitung', count: Math.max(0, pagination.total - countedRows.length) },
               { key: 'variance' as RowFilter, label: 'Berselisih', count: varianceRows.length },
             ]).map((tab) => (
               <button
@@ -729,7 +719,7 @@ export default function StokOpnamePage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Semua kategori</SelectItem>
-                {categoryOptions.map((category) => (
+                {categories.map((category) => (
                   <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>
                 ))}
               </SelectContent>
@@ -794,7 +784,7 @@ export default function StokOpnamePage() {
               </tr>
             </thead>
             <tbody>
-              {productsLoading || batchesLoading ? (
+              {batchesLoading && rows.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="p-8 text-center text-sm text-[#5a6675]">Memuat stok…</td>
                 </tr>
@@ -819,7 +809,7 @@ export default function StokOpnamePage() {
                   const entry = counts[row.key];
                   const physical = readCount(entry);
                   const delta = physical === null ? null : physical - row.systemQty;
-                  const unit = unitCodeByProduct.get(row.productId) ?? 'unit';
+                  const unit = row.unitCode;
                   const reasonMissing = attempted && missingReasonKeys.includes(row.key);
                   const inputInvalid = attempted && invalidKeys.includes(row.key);
 
@@ -952,6 +942,18 @@ export default function StokOpnamePage() {
           </table>
         </div>
 
+        <TablePagination
+          page={pagination.page}
+          pageSize={pageSize}
+          total={pagination.total}
+          totalPages={pagination.totalPages}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+        />
+
         <div className="sticky bottom-3 z-10 m-3 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#e2e6ec] bg-white/95 p-3 shadow-[0_1px_2px_rgba(16,24,40,.05),0_18px_40px_-28px_rgba(16,24,40,.35)] backdrop-blur lg:p-4">
           <p className="m-0 text-[13px] text-[#5a6675]">
             <strong className="text-[#182230] tabular-nums">{countedRows.length}</strong> batch dihitung
@@ -1056,10 +1058,9 @@ export default function StokOpnamePage() {
               <DialogFooter className="flex-row justify-end gap-2 border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
                 <button
                   type="button"
-                  onClick={async () => {
+                  onClick={() => {
                     setResult(null);
-                    snapshotTaken.current = false;
-                    await refetchStock();
+                    takeSnapshot();
                   }}
                   className="min-h-[42px] rounded-[10px] border border-[#cbd2dc] bg-white px-4 text-[13px] font-semibold text-[#475569] hover:border-[#0f6d5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
                 >
@@ -1121,7 +1122,7 @@ export default function StokOpnamePage() {
           <div className="grid gap-3 p-5">
             <DialogTitle className="m-0 text-lg font-bold text-[#182230]">Riwayat opname</DialogTitle>
             <DialogDescription className="m-0 text-[13px] text-[#5a6675]">
-              Dua puluh dokumen terakhir di cabang ini.
+              Dokumen opname yang pernah diposting di cabang ini.
             </DialogDescription>
             {historyError ? (
               <p role="alert" className="m-0 rounded-[8px] border border-[#e8b4ae] bg-[#fbe8e5] px-3 py-2 text-[13px] text-[#a52b22]">
@@ -1131,14 +1132,14 @@ export default function StokOpnamePage() {
               <p className="m-0 flex items-center gap-2 text-[13px] text-[#5a6675]">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Memuat riwayat…
               </p>
-            ) : history.length === 0 ? (
+            ) : history.data.length === 0 ? (
               <div className="rounded-[8px] border border-[#e2e6ec] bg-[#f7f8fa] p-4 text-center">
                 <p className="m-0 text-[13px] font-medium text-[#182230]">Belum ada opname tersimpan</p>
                 <p className="m-0 mt-1 text-xs text-[#5a6675]">Dokumen pertama akan muncul setelah Anda posting hasil hitung.</p>
               </div>
             ) : (
               <ul className="m-0 grid max-h-[360px] list-none gap-2 overflow-y-auto p-0">
-                {history.map((entry) => (
+                {history.data.map((entry) => (
                   <li key={entry.id} className={cn('rounded-[8px] border border-[#e2e6ec] px-3 py-2.5', entry.status === 'void' && 'bg-[#f7f8fa]')}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -1177,6 +1178,19 @@ export default function StokOpnamePage() {
                   </li>
                 ))}
               </ul>
+            )}
+            {history && history.data.length > 0 && (
+              <TablePagination
+                page={history.pagination.page}
+                pageSize={historyPageSize}
+                total={history.pagination.total}
+                totalPages={history.pagination.totalPages}
+                onPageChange={(next) => void loadHistory(next, historyPageSize)}
+                onPageSizeChange={(size) => {
+                  setHistoryPageSize(size);
+                  void loadHistory(1, size);
+                }}
+              />
             )}
           </div>
           <DialogFooter className="flex-row justify-end border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
@@ -1261,6 +1275,17 @@ export default function StokOpnamePage() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  page={detail.pagination.page}
+                  pageSize={detailPageSize}
+                  total={detail.pagination.total}
+                  totalPages={detail.pagination.totalPages}
+                  onPageChange={(next) => void openDetail(detail.id, next, detailPageSize)}
+                  onPageSizeChange={(size) => {
+                    setDetailPageSize(size);
+                    void openDetail(detail.id, 1, size);
+                  }}
+                />
               </div>
               <DialogFooter className="flex-row flex-wrap justify-end gap-2 border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
                 {detail.status === 'posted' && (

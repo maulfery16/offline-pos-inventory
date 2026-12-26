@@ -5,10 +5,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// GET /api/inventory/opname/[id] — one posted count with its rows.
+// GET /api/inventory/opname/[id] — one posted count with paginated rows.
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -26,41 +27,54 @@ export async function GET(
   }
 
   try {
-    const opname = await prisma.stockOpname.findFirst({
-      where: { id: id, tenantId, branchId },
-      select: {
-        id: true,
-        documentNumber: true,
-        countedAt: true,
-        userName: true,
-        notes: true,
-        status: true,
-        voidedAt: true,
-        voidedBy: true,
-        voidReason: true,
-        items: {
-          orderBy: { createdAt: 'asc' },
-          select: {
-            id: true,
-            productName: true,
-            sku: true,
-            batchNumber: true,
-            expiryDate: true,
-            systemQty: true,
-            physicalQty: true,
-            delta: true,
-            reason: true,
-            note: true,
-          },
+    const { page, limit, skip } = parsePagination(request.nextUrl.searchParams);
+    const [opname, total, items] = await Promise.all([
+      prisma.stockOpname.findFirst({
+        where: { id, tenantId, branchId },
+        select: {
+          id: true,
+          documentNumber: true,
+          countedAt: true,
+          userName: true,
+          notes: true,
+          status: true,
+          voidedAt: true,
+          voidedBy: true,
+          voidReason: true,
         },
-      },
-    });
+      }),
+      prisma.stockOpnameItem.count({
+        where: { opnameId: id, opname: { tenantId, branchId } },
+      }),
+      prisma.stockOpnameItem.findMany({
+        where: { opnameId: id, opname: { tenantId, branchId } },
+        orderBy: { createdAt: 'asc' },
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          productName: true,
+          sku: true,
+          batchNumber: true,
+          expiryDate: true,
+          systemQty: true,
+          physicalQty: true,
+          delta: true,
+          reason: true,
+          note: true,
+        },
+      }),
+    ]);
 
     if (!opname) {
       return NextResponse.json({ error: 'Dokumen tidak ditemukan' }, { status: 404 });
     }
 
-    return NextResponse.json(opname);
+    return NextResponse.json({
+      ...opname,
+      items,
+      pagination: buildPagination(page, limit, total),
+    });
   } catch (error) {
     logError('[GET /api/inventory/opname/:id]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

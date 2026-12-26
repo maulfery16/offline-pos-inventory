@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -30,11 +31,13 @@ export async function GET(request: NextRequest) {
       branchId,
       ...(supplierId ? { supplierId } : {}),
     };
-    const [rows, posted] = await Promise.all([
+    const { page, limit, skip } = parsePagination(request.nextUrl.searchParams);
+    const [rows, total, posted] = await Promise.all([
       prisma.supplierCredit.findMany({
         where,
         orderBy: { creditDate: 'desc' },
-        take: 50,
+        skip,
+        take: limit,
         select: {
           id: true,
           documentNumber: true,
@@ -49,6 +52,7 @@ export async function GET(request: NextRequest) {
           stockOut: { select: { documentNumber: true } },
         },
       }),
+      prisma.supplierCredit.count({ where }),
       prisma.supplierCredit.aggregate({
         where: { ...where, status: 'posted' },
         _sum: { totalCost: true },
@@ -66,6 +70,7 @@ export async function GET(request: NextRequest) {
         totalCost: Number(row.totalCost),
         stockOutNumber: stockOut.documentNumber,
       })),
+      pagination: buildPagination(page, limit, total),
     });
   } catch (error) {
     logError('[GET /api/inventory/supplier-credits]', error);

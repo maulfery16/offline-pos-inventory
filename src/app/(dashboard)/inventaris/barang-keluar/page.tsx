@@ -8,9 +8,11 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { useInventoryStock, type InventoryBatch, type InventoryProduct } from '@/features/inventory/hooks/useInventoryStock';
+import { useInventoryBatches } from '@/features/inventory/hooks/useInventoryBatches';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { cn, formatDate } from '@/shared/utils';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle,
 } from '@/shared/components/ui/dialog';
@@ -29,6 +31,7 @@ interface BatchRow {
   productName: string;
   sku: string;
   unitId: string | null;
+  unitCode: string;
   batchNumber: string;
   expiryDate: Date | null;
   currentQty: number;
@@ -90,6 +93,7 @@ interface StockOutDetail {
   voidReason: string | null;
   userName: string | null;
   items: StockOutDetailItem[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
 interface SupplierCreditRow {
@@ -108,6 +112,7 @@ interface SupplierCreditRow {
 interface SupplierCreditData {
   summary: { postedTotal: number; postedCount: number };
   rows: SupplierCreditRow[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
 const toDateInput = (date: Date | null): string => {
@@ -118,38 +123,32 @@ const toDateInput = (date: Date | null): string => {
 
 const todayInput = (): string => toDateInput(new Date());
 
-function buildRows(products: InventoryProduct[], batches: InventoryBatch[]): BatchRow[] {
-  const productById = new Map(products.map((product) => [product.id, product]));
-  return batches
-    .filter((batch) => batch.currentQty > 0)
-    .map((batch) => {
-      const product = productById.get(batch.productId);
-      return {
-        batchId: batch.id,
-        productId: batch.productId,
-        productName: product?.name ?? 'Produk',
-        sku: product?.sku ?? '',
-        unitId: product?.baseUnitId ?? null,
-        batchNumber: batch.batchNumber ?? '',
-        expiryDate: batch.expiryDate ? new Date(batch.expiryDate) : null,
-        currentQty: batch.currentQty,
-        isBlocked: batch.isBlocked,
-      };
-    })
-    .sort((a, b) => {
-      const byName = a.productName.localeCompare(b.productName, 'id');
-      return byName !== 0 ? byName : a.batchNumber.localeCompare(b.batchNumber, 'id');
-    });
-}
-
 export default function BarangKeluarPage() {
   const router = useRouter();
-  const { stock, isLoading: stockLoading, error: stockError, refetch: refetchStock } = useInventoryStock();
-  const products = useMemo(() => stock?.products ?? [], [stock]);
-  const batches = useMemo(() => stock?.batches ?? [], [stock]);
-  const units = useMemo(() => stock?.units ?? [], [stock]);
-  const productsLoading = stockLoading;
-  const batchesLoading = stockLoading;
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const {
+    rows: batchRows,
+    pagination,
+    isLoading: stockLoading,
+    error: stockError,
+    refetch: refetchStock,
+  } = useInventoryBatches({
+    page,
+    limit: pageSize,
+    search: debouncedSearch,
+    positiveOnly: true,
+  });
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -163,8 +162,9 @@ export default function BarangKeluarPage() {
   const [supplierId, setSupplierId] = useState('');
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
   const [notes, setNotes] = useState('');
-  const [search, setSearch] = useState('');
   const [qty, setQty] = useState<Record<string, string>>({});
+  const [knownRows, setKnownRows] = useState<Record<string, BatchRow>>({});
+  const [prefillRow, setPrefillRow] = useState<BatchRow | null>(null);
   const [rowNotes, setRowNotes] = useState<Record<string, string>>({});
   const [attempted, setAttempted] = useState(false);
 
@@ -175,11 +175,17 @@ export default function BarangKeluarPage() {
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null);
   const [conflictMessage, setConflictMessage] = useState('');
 
-  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
+  const [history, setHistory] = useState<{
+    data: HistoryEntry[];
+    pagination: { page: number; limit: number; total: number; totalPages: number };
+  } | null>(null);
+  const [historyPageSize, setHistoryPageSize] = useState<PageSize>(10);
   const [historyError, setHistoryError] = useState(false);
   const [detail, setDetail] = useState<StockOutDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailPageSize, setDetailPageSize] = useState<PageSize>(10);
   const [credits, setCredits] = useState<SupplierCreditData | null>(null);
+  const [creditsPageSize, setCreditsPageSize] = useState<PageSize>(10);
   const [voidTarget, setVoidTarget] = useState<HistoryEntry | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
@@ -187,14 +193,44 @@ export default function BarangKeluarPage() {
   const [prefillBatch, setPrefillBatch] = useState<string | null>(null);
   const prefillFocused = useRef(false);
 
-  const unitCodeByProduct = useMemo(() => {
-    const codeById = new Map(units.map((unit) => [unit.id, unit.code]));
-    return new Map(
-      products.map((product) => [product.id, product.baseUnitId ? codeById.get(product.baseUnitId) : undefined]),
-    );
-  }, [units, products]);
+  const batchRowMap = useMemo(() => {
+    const next: Record<string, BatchRow> = {};
+    for (const row of batchRows) {
+      if (!row.batchId) continue;
+      next[row.batchId] = {
+        batchId: row.batchId,
+        productId: row.productId,
+        productName: row.productName,
+        sku: row.sku,
+        unitId: row.unitId,
+        unitCode: row.unitCode ?? 'unit',
+        batchNumber: row.batchNumber ?? '',
+        expiryDate: row.expiryDate ? new Date(row.expiryDate) : null,
+        currentQty: row.currentQty,
+        isBlocked: row.isBlocked,
+      };
+    }
+    return next;
+  }, [batchRows]);
 
-  const rows = useMemo(() => buildRows(products, batches), [products, batches]);
+  const pageRows = useMemo(() => Object.values(batchRowMap), [batchRowMap]);
+  const rows = useMemo(
+    () => (prefillRow && !pageRows.some((row) => row.batchId === prefillRow.batchId)
+      ? [prefillRow, ...pageRows]
+      : pageRows),
+    [pageRows, prefillRow],
+  );
+
+  useEffect(() => {
+    if (Object.keys(batchRowMap).length === 0) return;
+    setKnownRows((prev) => ({ ...prev, ...batchRowMap }));
+  }, [batchRowMap]);
+
+  useEffect(() => {
+    if (prefillRow) {
+      setKnownRows((prev) => ({ ...prev, [prefillRow.batchId]: prefillRow }));
+    }
+  }, [prefillRow]);
 
   useEffect(() => {
     // "Retur" on the expiry page arrives here with the batch preselected.
@@ -207,26 +243,88 @@ export default function BarangKeluarPage() {
     if (batch) setPrefillBatch(batch);
   }, []);
 
-  const loadHistory = useCallback(async () => {
+  useEffect(() => {
+    if (!prefillBatch) {
+      setPrefillRow(null);
+      return;
+    }
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      limit: '1',
+      batchId: prefillBatch,
+      positiveOnly: '1',
+    });
+    apiFetch(`/api/inventory/batches?${params.toString()}`, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('failed'))))
+      .then((json: { data?: Array<{
+        batchId: string | null;
+        productId: string;
+        productName: string;
+        sku: string;
+        unitId: string | null;
+        unitCode: string | null;
+        batchNumber: string | null;
+        expiryDate: string | null;
+        currentQty: number;
+        isBlocked: boolean;
+      }> }) => {
+        const row = json.data?.[0];
+        if (!row?.batchId) {
+          setPrefillRow(null);
+          return;
+        }
+        setPrefillRow({
+          batchId: row.batchId,
+          productId: row.productId,
+          productName: row.productName,
+          sku: row.sku,
+          unitId: row.unitId,
+          unitCode: row.unitCode ?? 'unit',
+          batchNumber: row.batchNumber ?? '',
+          expiryDate: row.expiryDate ? new Date(row.expiryDate) : null,
+          currentQty: row.currentQty,
+          isBlocked: row.isBlocked,
+        });
+      })
+      .catch((err) => {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        setPrefillRow(null);
+      });
+    return () => controller.abort();
+  }, [prefillBatch]);
+
+  const loadHistory = useCallback(async (targetPage = 1, targetSize = historyPageSize) => {
     setHistoryError(false);
     try {
-      const res = await apiFetch('/api/inventory/stock-out');
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(targetSize),
+      });
+      const res = await apiFetch(`/api/inventory/stock-out?${params.toString()}`);
       if (!res.ok) throw new Error('failed');
       setHistory(await res.json());
     } catch {
       setHistoryError(true);
     }
-  }, []);
+  }, [historyPageSize]);
 
-  const loadCredits = useCallback(async () => {
+  const loadCredits = useCallback(async (targetPage = 1, targetSize = creditsPageSize) => {
     try {
-      const res = await apiFetch('/api/inventory/supplier-credits');
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(targetSize),
+      });
+      const res = await apiFetch(`/api/inventory/supplier-credits?${params.toString()}`);
       if (!res.ok) throw new Error('failed');
       setCredits((await res.json()) as SupplierCreditData);
     } catch {
-      setCredits({ summary: { postedTotal: 0, postedCount: 0 }, rows: [] });
+      setCredits({
+        summary: { postedTotal: 0, postedCount: 0 },
+        rows: [],
+        pagination: { page: 1, limit: targetSize, total: 0, totalPages: 1 },
+      });
     }
-  }, []);
+  }, [creditsPageSize]);
 
   useEffect(() => {
     if (isAdmin) void loadHistory();
@@ -248,12 +346,12 @@ export default function BarangKeluarPage() {
     return Number(value);
   };
 
-  const selectedRows = rows.filter((row) => {
+  const selectedRows = Object.values(knownRows).filter((row) => {
     const value = qty[row.batchId];
     return value !== undefined && value.trim() !== '';
   });
 
-  const invalidKeys = rows
+  const invalidKeys = Object.values(knownRows)
     .filter((row) => {
       const value = qty[row.batchId];
       if (value === undefined || value.trim() === '') return false;
@@ -267,15 +365,7 @@ export default function BarangKeluarPage() {
     return sum + (parsed ?? 0);
   }, 0);
 
-  const filteredRows = rows.filter((row) => {
-    const term = search.trim().toLowerCase();
-    if (!term) return true;
-    return (
-      row.productName.toLowerCase().includes(term) ||
-      row.sku.toLowerCase().includes(term) ||
-      row.batchNumber.toLowerCase().includes(term)
-    );
-  });
+  const filteredRows = rows;
 
   const validationMessage = (() => {
     if (!outDate) return 'Tanggal barang keluar wajib diisi.';
@@ -336,6 +426,8 @@ export default function BarangKeluarPage() {
       setConfirmOpen(false);
       setQty({});
       setRowNotes({});
+      setKnownRows({});
+      setPrefillRow(null);
       setAttempted(false);
       requestIdRef.current = crypto.randomUUID();
       toast.success(`Barang keluar ${data.documentNumber} tersimpan.`);
@@ -380,10 +472,14 @@ export default function BarangKeluarPage() {
     }
   };
 
-  const openDetail = async (id: string) => {
+  const openDetail = async (id: string, targetPage = 1, targetSize = detailPageSize) => {
     setDetailLoading(true);
     try {
-      const res = await apiFetch(`/api/inventory/stock-out/${id}`);
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(targetSize),
+      });
+      const res = await apiFetch(`/api/inventory/stock-out/${id}?${params.toString()}`);
       if (!res.ok) throw new Error('failed');
       setDetail((await res.json()) as StockOutDetail);
     } catch {
@@ -571,21 +667,21 @@ export default function BarangKeluarPage() {
               </tr>
             </thead>
             <tbody>
-              {productsLoading || batchesLoading ? (
+              {stockLoading && rows.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="p-8 text-center text-sm text-[#5a6675]">Memuat stok…</td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="p-8 text-center text-sm text-[#5a6675]">
-                    {rows.length === 0 ? 'Tidak ada batch dengan stok.' : 'Tidak ada batch yang cocok.'}
+                    {debouncedSearch.trim() ? 'Tidak ada batch yang cocok.' : 'Tidak ada batch dengan stok.'}
                   </td>
                 </tr>
               ) : (
                 filteredRows.map((row) => {
                   const value = qty[row.batchId] ?? '';
                   const invalid = attempted && invalidKeys.includes(row.batchId);
-                  const unit = unitCodeByProduct.get(row.productId) ?? 'unit';
+                  const unit = row.unitCode;
                   const isPrefill = row.batchId === prefillBatch;
                   return (
                     <tr
@@ -658,6 +754,18 @@ export default function BarangKeluarPage() {
           </table>
         </div>
 
+        <TablePagination
+          page={pagination.page}
+          pageSize={pageSize}
+          total={pagination.total}
+          totalPages={pagination.totalPages}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+        />
+
         <div className="sticky bottom-3 z-10 m-3 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#e2e6ec] bg-white/95 p-3 shadow-[0_1px_2px_rgba(16,24,40,.05),0_18px_40px_-28px_rgba(16,24,40,.35)] backdrop-blur lg:p-4">
           <p className="m-0 text-[13px] text-[#5a6675]">
             <strong className="text-[#182230] tabular-nums">{selectedRows.length}</strong> batch dipilih ·{' '}
@@ -687,7 +795,7 @@ export default function BarangKeluarPage() {
       <section className="rounded-[14px] border border-[#e2e6ec] bg-white">
         <div className="border-b border-[#e2e6ec] p-4 lg:p-5">
           <h2 className="m-0 text-[15px] font-semibold">Barang keluar terakhir</h2>
-          <p className="m-0 mt-1 text-xs text-[#5a6675]">Dua puluh dokumen terakhir di cabang ini.</p>
+          <p className="m-0 mt-1 text-xs text-[#5a6675]">Riwayat dokumen barang keluar di cabang ini.</p>
         </div>
         <div className="p-4 lg:p-5">
           {historyError ? (
@@ -698,11 +806,11 @@ export default function BarangKeluarPage() {
             <p className="m-0 flex items-center gap-2 text-[13px] text-[#5a6675]">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Memuat riwayat…
             </p>
-          ) : history.length === 0 ? (
+          ) : history.data.length === 0 ? (
             <p className="m-0 text-[13px] text-[#5a6675]">Belum ada barang keluar tercatat.</p>
           ) : (
             <ul className="m-0 grid list-none gap-2 p-0">
-              {history.map((entry) => (
+              {history.data.map((entry) => (
                 <li
                   key={entry.id}
                   className={cn(
@@ -760,6 +868,16 @@ export default function BarangKeluarPage() {
                 </li>
               ))}
             </ul>
+          )}
+          {history && history.data.length > 0 && (
+            <TablePagination
+              page={history.pagination.page}
+              pageSize={historyPageSize}
+              total={history.pagination.total}
+              totalPages={history.pagination.totalPages}
+              onPageChange={(next) => void loadHistory(next, historyPageSize)}
+              onPageSizeChange={setHistoryPageSize}
+            />
           )}
         </div>
       </section>
@@ -820,6 +938,16 @@ export default function BarangKeluarPage() {
                 </li>
               ))}
             </ul>
+          )}
+          {credits && credits.rows.length > 0 && (
+            <TablePagination
+              page={credits.pagination.page}
+              pageSize={creditsPageSize}
+              total={credits.pagination.total}
+              totalPages={credits.pagination.totalPages}
+              onPageChange={(next) => void loadCredits(next, creditsPageSize)}
+              onPageSizeChange={setCreditsPageSize}
+            />
           )}
         </div>
       </section>
@@ -932,7 +1060,7 @@ export default function BarangKeluarPage() {
           <DialogFooter className="flex-row justify-end border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
             <button
               type="button"
-              onClick={() => { setConflicts(null); setQty({}); void refetchStock(); void loadHistory(); }}
+              onClick={() => { setConflicts(null); setQty({}); setRowNotes({}); setKnownRows({}); setPrefillRow(null); void refetchStock(); void loadHistory(); }}
               className="min-h-[42px] rounded-[10px] bg-[#0f6d5f] px-4 text-[13px] font-semibold text-white hover:bg-[#0b564a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2"
             >
               Muat ulang data
@@ -1005,6 +1133,17 @@ export default function BarangKeluarPage() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  page={detail.pagination.page}
+                  pageSize={detailPageSize}
+                  total={detail.pagination.total}
+                  totalPages={detail.pagination.totalPages}
+                  onPageChange={(next) => void openDetail(detail.id, next, detailPageSize)}
+                  onPageSizeChange={(size) => {
+                    setDetailPageSize(size);
+                    void openDetail(detail.id, 1, size);
+                  }}
+                />
                 <p className="m-0 text-right text-[13px] font-semibold tabular-nums text-[#182230]">
                   Total nilai: {formatIDR(detail.totalCost)}
                 </p>

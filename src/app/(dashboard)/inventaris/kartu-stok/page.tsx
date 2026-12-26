@@ -5,12 +5,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, BookOpen, Download, Loader2 } from 'lucide-react';
 
-import { useInventoryStock } from '@/features/inventory/hooks/useInventoryStock';
+import { useInventoryProducts } from '@/features/inventory/hooks/useInventoryProducts';
 import { useCategories } from '@/features/categories/hooks/useCategories';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { cn, formatDateTime } from '@/shared/utils';
 import { escapeCsvCell } from '@/shared/utils/csv';
 import { SearchableSelect } from '@/shared/components/ui/select';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 import { MOVEMENT_TYPE_LABELS } from '@/features/inventory/movements';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 
@@ -35,12 +37,12 @@ interface CardData {
   from: string | null;
   to: string | null;
   movements: Movement[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
 export default function KartuStokPage() {
   const router = useRouter();
-  const { stock, error: stockError, refetch: refetchStock } = useInventoryStock();
-  const products = useMemo(() => stock?.products ?? [], [stock]);
+  const { products, error: stockError, refetch: refetchStock } = useInventoryProducts();
   const { categories } = useCategories();
 
   const [isAdmin, setIsAdmin] = useState(false);
@@ -56,6 +58,12 @@ export default function KartuStokPage() {
   const [data, setData] = useState<CardData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
+
+  useEffect(() => {
+    setPage(1);
+  }, [productId, from, to]);
 
   const categoryNameById = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
@@ -89,7 +97,11 @@ export default function KartuStokPage() {
     let cancelled = false;
     setIsLoading(true);
     setError('');
-    const params = new URLSearchParams({ productId });
+    const params = new URLSearchParams({
+      productId,
+      page: String(page),
+      limit: String(pageSize),
+    });
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     apiFetch(`/api/inventory/movements?${params.toString()}`)
@@ -112,7 +124,7 @@ export default function KartuStokPage() {
     return () => {
       cancelled = true;
     };
-  }, [productId, from, to]);
+  }, [productId, from, to, page, pageSize]);
 
   const totals = useMemo(() => {
     if (!data) return { in: 0, out: 0 };
@@ -256,9 +268,7 @@ export default function KartuStokPage() {
               </div>
               <div className="flex flex-col items-end gap-2">
                 <p className="m-0 text-xs text-[#5a6675]">
-                  {data.hasMore
-                    ? 'Menampilkan 300 mutasi terbaru; saldo awal mencakup mutasi lama.'
-                    : `${data.movements.length} mutasi`}
+                  {`${data.pagination.total} mutasi`}
                 </p>
                 <button
                   type="button"
@@ -360,6 +370,17 @@ export default function KartuStokPage() {
                 </table>
               </div>
             )}
+            <TablePagination
+              page={data.pagination.page}
+              pageSize={pageSize}
+              total={data.pagination.total}
+              totalPages={data.pagination.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           </section>
         </>
       ) : null}

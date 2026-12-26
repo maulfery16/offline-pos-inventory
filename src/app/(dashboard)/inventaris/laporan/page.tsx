@@ -13,6 +13,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/shared/components/ui/select';
 import { buildInventoryReportCsv } from '@/features/inventory/report';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 interface ReportRow {
   productId: string;
@@ -40,6 +42,7 @@ interface ReportData {
     currentValue: number;
   };
   rows: ReportRow[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
 const todayInput = (): string => {
@@ -80,17 +83,28 @@ export default function LaporanPersediaanPage() {
 
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(todayInput);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(10);
   const [data, setData] = useState<ReportData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setPage(1);
+  }, [from, to, scopeBranch]);
 
   const load = useCallback(async () => {
     setIsLoading(true);
     setError('');
     try {
-      const res = await apiFetch(
-        `/api/reports/inventory?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${scopeBranch ? `&branchId=${encodeURIComponent(scopeBranch)}` : ''}`,
-      );
+      const params = new URLSearchParams({
+        from,
+        to,
+        page: String(page),
+        limit: String(pageSize),
+      });
+      if (scopeBranch) params.set('branchId', scopeBranch);
+      const res = await apiFetch(`/api/reports/inventory?${params.toString()}`);
       if (!res.ok) throw new Error('failed');
       setData((await res.json()) as ReportData);
     } catch {
@@ -99,7 +113,7 @@ export default function LaporanPersediaanPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [from, to, scopeBranch]);
+  }, [from, to, scopeBranch, page, pageSize]);
 
   useEffect(() => {
     if (isAdmin) void load();
@@ -289,6 +303,17 @@ export default function LaporanPersediaanPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={data.pagination.page}
+              pageSize={pageSize}
+              total={data.pagination.total}
+              totalPages={data.pagination.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           </section>
         </>
       ) : null}

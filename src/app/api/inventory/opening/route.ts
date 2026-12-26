@@ -13,6 +13,7 @@ import { isRequestIdConflict } from '@/features/inventory/idempotency';
 import { roundMoney } from '@/features/inventory/receiving';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
 import { logError } from '@/core/observability/logger';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
 class OpeningError extends Error {
   readonly status: number;
@@ -34,26 +35,31 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const docs = await prisma.openingStock.findMany({
-      where: { tenantId, branchId },
-      orderBy: { stockDate: 'desc' },
-      take: 20,
-      select: {
-        id: true,
-        documentNumber: true,
-        stockDate: true,
-        userName: true,
-        notes: true,
-        status: true,
-        voidedAt: true,
-        voidedBy: true,
-        voidReason: true,
-        items: { select: { qty: true, unitCost: true } },
-      },
-    });
+    const { page, limit, skip } = parsePagination(request.nextUrl.searchParams);
+    const [total, docs] = await Promise.all([
+      prisma.openingStock.count({ where: { tenantId, branchId } }),
+      prisma.openingStock.findMany({
+        where: { tenantId, branchId },
+        orderBy: { stockDate: 'desc' },
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          documentNumber: true,
+          stockDate: true,
+          userName: true,
+          notes: true,
+          status: true,
+          voidedAt: true,
+          voidedBy: true,
+          voidReason: true,
+          items: { select: { qty: true, unitCost: true } },
+        },
+      }),
+    ]);
 
-    return NextResponse.json(
-      docs.map((doc) => ({
+    return NextResponse.json({
+      data: docs.map((doc) => ({
         id: doc.id,
         documentNumber: doc.documentNumber,
         stockDate: doc.stockDate,
@@ -67,7 +73,8 @@ export async function GET(request: NextRequest) {
         totalQty: doc.items.reduce((sum, item) => sum + item.qty, 0),
         totalCost: doc.items.reduce((sum, item) => sum + item.qty * Number(item.unitCost), 0),
       })),
-    );
+      pagination: buildPagination(page, limit, total),
+    });
   } catch (error) {
     logError('[GET /api/inventory/opening]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

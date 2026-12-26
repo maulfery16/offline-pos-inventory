@@ -17,6 +17,7 @@ import { isDocumentBeforeReceipt } from '@/features/inventory/documents';
 import { recordMovement } from '@/features/inventory/movements';
 import { isRequestIdConflict } from '@/features/inventory/idempotency';
 import { logError } from '@/core/observability/logger';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
 interface LockedBatch {
   id: string;
@@ -50,26 +51,31 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const opnames = await prisma.stockOpname.findMany({
-      where: { tenantId, branchId },
-      orderBy: { countedAt: 'desc' },
-      take: 20,
-      select: {
-        id: true,
-        documentNumber: true,
-        countedAt: true,
-        userName: true,
-        notes: true,
-        status: true,
-        voidedAt: true,
-        voidedBy: true,
-        voidReason: true,
-        items: { select: { delta: true } },
-      },
-    });
+    const { page, limit, skip } = parsePagination(request.nextUrl.searchParams);
+    const [total, opnames] = await Promise.all([
+      prisma.stockOpname.count({ where: { tenantId, branchId } }),
+      prisma.stockOpname.findMany({
+        where: { tenantId, branchId },
+        orderBy: { countedAt: 'desc' },
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          documentNumber: true,
+          countedAt: true,
+          userName: true,
+          notes: true,
+          status: true,
+          voidedAt: true,
+          voidedBy: true,
+          voidReason: true,
+          items: { select: { delta: true } },
+        },
+      }),
+    ]);
 
-    return NextResponse.json(
-      opnames.map((opname) => ({
+    return NextResponse.json({
+      data: opnames.map((opname) => ({
         id: opname.id,
         documentNumber: opname.documentNumber,
         countedAt: opname.countedAt,
@@ -83,7 +89,8 @@ export async function GET(request: NextRequest) {
         adjustedRows: opname.items.filter((item) => item.delta !== 0).length,
         totalDelta: opname.items.reduce((sum, item) => sum + item.delta, 0),
       })),
-    );
+      pagination: buildPagination(page, limit, total),
+    });
   } catch (error) {
     logError('[GET /api/inventory/opname]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

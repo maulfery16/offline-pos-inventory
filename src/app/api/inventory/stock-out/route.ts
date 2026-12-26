@@ -14,6 +14,7 @@ import { dateFromInput, makeDocNumber, isDocumentBeforeReceipt } from '@/feature
 import { recordMovement } from '@/features/inventory/movements';
 import { isRequestIdConflict } from '@/features/inventory/idempotency';
 import { logError } from '@/core/observability/logger';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
 interface LockedBatch {
   id: string;
@@ -47,29 +48,35 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const docs = await prisma.stockOut.findMany({
-      where: { tenantId, branchId },
-      orderBy: { outDate: 'desc' },
-      take: 20,
-      select: {
-        id: true,
-        documentNumber: true,
-        outDate: true,
-        userName: true,
-        reason: true,
-        notes: true,
-        supplierName: true,
-        totalCost: true,
-        status: true,
-        voidedAt: true,
-        voidedBy: true,
-        voidReason: true,
-        items: { select: { qty: true } },
-      },
-    });
+    const { page, limit, skip } = parsePagination(request.nextUrl.searchParams);
+    const where = { tenantId, branchId };
+    const [total, docs] = await Promise.all([
+      prisma.stockOut.count({ where }),
+      prisma.stockOut.findMany({
+        where,
+        orderBy: { outDate: 'desc' },
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          documentNumber: true,
+          outDate: true,
+          userName: true,
+          reason: true,
+          notes: true,
+          supplierName: true,
+          totalCost: true,
+          status: true,
+          voidedAt: true,
+          voidedBy: true,
+          voidReason: true,
+          items: { select: { qty: true } },
+        },
+      }),
+    ]);
 
-    return NextResponse.json(
-      docs.map((doc) => ({
+    return NextResponse.json({
+      data: docs.map((doc) => ({
         id: doc.id,
         documentNumber: doc.documentNumber,
         outDate: doc.outDate,
@@ -85,7 +92,8 @@ export async function GET(request: NextRequest) {
         rows: doc.items.length,
         totalQty: doc.items.reduce((sum, item) => sum + item.qty, 0),
       })),
-    );
+      pagination: buildPagination(page, limit, total),
+    });
   } catch (error) {
     logError('[GET /api/inventory/stock-out]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

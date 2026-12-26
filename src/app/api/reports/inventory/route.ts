@@ -2,10 +2,12 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { dateFromInput, dateStampWIB } from '@/features/inventory/documents';
 import { logError } from '@/core/observability/logger';
+import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -15,7 +17,32 @@ function parseDate(value: string | null, fallback: string): string {
   return DATE_RE.test(value) && !Number.isNaN(Date.parse(value)) ? value : '';
 }
 
-// GET /api/reports/inventory?from=YYYY-MM-DD&to=YYYY-MM-DD
+interface ReportRow {
+  productId: string;
+  productName: string;
+  sku: string;
+  openingQty: number;
+  inQty: number;
+  outQty: number;
+  closingQty: number;
+  inValue: string | number;
+  outValue: string | number;
+}
+
+interface ReportSummaryRow {
+  productCount: number;
+  inQty: number;
+  outQty: number;
+  inValue: string | number;
+  outValue: string | number;
+}
+
+interface CurrentStockRow {
+  currentQty: number;
+  currentValue: string | number;
+}
+
+// GET /api/reports/inventory?from=YYYY-MM-DD&to=YYYY-MM-DD&page=&limit=
 // Recap per product: opening, stock in/out, closing, and movement values.
 export async function GET(request: NextRequest) {
   const auth = await authenticateRole(request, ['admin', 'owner']);
@@ -64,107 +91,113 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const baseWhere = { tenantId, ...(scopeBranch ? { branchId: scopeBranch } : {}) };
-    const [openingGroups, periodMovements, currentBatches] = await Promise.all([
-      prisma.stockMovement.groupBy({
-        by: ['productId'],
-        where: { ...baseWhere, createdAt: { lt: from } },
-        _sum: { qtyDelta: true },
-      }),
-      prisma.stockMovement.findMany({
-        where: { ...baseWhere, createdAt: { gte: from, lt: toExclusive } },
-        select: { productId: true, qtyDelta: true, unitCost: true },
-      }),
-      prisma.inventoryBatch.findMany({
-        where: { ...baseWhere, deletedAt: null },
-        select: { currentQty: true, unitCost: true },
-      }),
+    const { page, limit, skip } = parsePagination(searchParams);
+    const branchFilter = scopeBranch
+      ? Prisma.sql`AND "branchId" = ${scopeBranch}::uuid`
+      : Prisma.empty;
+
+    const cte = Prisma.sql`
+      WITH opening AS (
+        SELECT "productId", COALESCE(SUM("qtyDelta"), 0)::int AS opening_qty
+        FROM stock_movements
+        WHERE "tenantId" = ${tenantId}::uuid
+          ${branchFilter}
+          AND "createdAt" < ${from}::timestamptz
+        GROUP BY "productId"
+      ),
+      period AS (
+        SELECT "productId",
+          COALESCE(SUM(CASE WHEN "qtyDelta" >= 0 THEN "qtyDelta" ELSE 0 END), 0)::int AS in_qty,
+          COALESCE(SUM(CASE WHEN "qtyDelta" < 0 THEN -"qtyDelta" ELSE 0 END), 0)::int AS out_qty,
+          COALESCE(SUM(CASE WHEN "qtyDelta" >= 0 THEN "qtyDelta" * "unitCost" ELSE 0 END), 0) AS in_value,
+          COALESCE(SUM(CASE WHEN "qtyDelta" < 0 THEN -"qtyDelta" * "unitCost" ELSE 0 END), 0) AS out_value
+        FROM stock_movements
+        WHERE "tenantId" = ${tenantId}::uuid
+          ${branchFilter}
+          AND "createdAt" >= ${from}::timestamptz
+          AND "createdAt" < ${toExclusive}::timestamptz
+        GROUP BY "productId"
+      ),
+      combined AS (
+        SELECT p.id AS product_id, p.name AS product_name, p.sku,
+          COALESCE(o.opening_qty, 0)::int AS opening_qty,
+          COALESCE(pe.in_qty, 0)::int AS in_qty,
+          COALESCE(pe.out_qty, 0)::int AS out_qty,
+          COALESCE(pe.in_value, 0) AS in_value,
+          COALESCE(pe.out_value, 0) AS out_value,
+          (COALESCE(o.opening_qty, 0) + COALESCE(pe.in_qty, 0) - COALESCE(pe.out_qty, 0))::int AS closing_qty
+        FROM products p
+        LEFT JOIN opening o ON o."productId" = p.id
+        LEFT JOIN period pe ON pe."productId" = p.id
+        WHERE p."tenantId" = ${tenantId}::uuid
+          AND (o."productId" IS NOT NULL OR pe."productId" IS NOT NULL)
+      )
+    `;
+
+    const [rows, countRows, summaryRows, currentRows] = await Promise.all([
+      prisma.$queryRaw<ReportRow[]>`
+        ${cte}
+        SELECT product_id AS "productId", product_name AS "productName", sku,
+          opening_qty AS "openingQty", in_qty AS "inQty", out_qty AS "outQty",
+          closing_qty AS "closingQty", in_value AS "inValue", out_value AS "outValue"
+        FROM combined
+        ORDER BY product_name ASC, sku ASC
+        LIMIT ${limit} OFFSET ${skip}
+      `,
+      prisma.$queryRaw<Array<{ total: number }>>`
+        ${cte}
+        SELECT COUNT(*)::int AS total FROM combined
+      `,
+      prisma.$queryRaw<ReportSummaryRow[]>`
+        ${cte}
+        SELECT
+          COUNT(*)::int AS "productCount",
+          COALESCE(SUM(in_qty), 0)::int AS "inQty",
+          COALESCE(SUM(out_qty), 0)::int AS "outQty",
+          COALESCE(SUM(in_value), 0) AS "inValue",
+          COALESCE(SUM(out_value), 0) AS "outValue"
+        FROM combined
+      `,
+      prisma.$queryRaw<CurrentStockRow[]>`
+        SELECT
+          COALESCE(SUM("currentQty"), 0)::int AS "currentQty",
+          COALESCE(SUM("currentQty" * "unitCost"), 0) AS "currentValue"
+        FROM inventory_batches
+        WHERE "tenantId" = ${tenantId}::uuid
+          ${branchFilter}
+          AND "deletedAt" IS NULL
+      `,
     ]);
 
-    const productIds = new Set<string>();
-    openingGroups.forEach((group) => productIds.add(group.productId));
-    periodMovements.forEach((movement) => productIds.add(movement.productId));
-
-    const products = productIds.size
-      ? await prisma.product.findMany({
-          where: { id: { in: Array.from(productIds) }, tenantId },
-          select: { id: true, name: true, sku: true },
-        })
-      : [];
-    const productById = new Map(products.map((product) => [product.id, product]));
-
-    const rows = new Map<
-      string,
-      { openingQty: number; inQty: number; outQty: number; inValue: number; outValue: number }
-    >();
-    const rowFor = (productId: string) => {
-      const existing = rows.get(productId);
-      if (existing) return existing;
-      const created = { openingQty: 0, inQty: 0, outQty: 0, inValue: 0, outValue: 0 };
-      rows.set(productId, created);
-      return created;
+    const total = countRows[0]?.total ?? 0;
+    const summary = summaryRows[0] ?? {
+      productCount: 0,
+      inQty: 0,
+      outQty: 0,
+      inValue: 0,
+      outValue: 0,
     };
-
-    openingGroups.forEach((group) => {
-      rowFor(group.productId).openingQty = group._sum.qtyDelta ?? 0;
-    });
-    periodMovements.forEach((movement) => {
-      const row = rowFor(movement.productId);
-      const value = Math.abs(movement.qtyDelta) * Number(movement.unitCost);
-      if (movement.qtyDelta >= 0) {
-        row.inQty += movement.qtyDelta;
-        row.inValue += value;
-      } else {
-        row.outQty += Math.abs(movement.qtyDelta);
-        row.outValue += value;
-      }
-    });
-
-    const data = Array.from(rows.entries())
-      .map(([productId, row]) => {
-        const product = productById.get(productId);
-        return {
-          productId,
-          productName: product?.name ?? productId,
-          sku: product?.sku ?? '',
-          openingQty: row.openingQty,
-          inQty: row.inQty,
-          outQty: row.outQty,
-          closingQty: row.openingQty + row.inQty - row.outQty,
-          inValue: row.inValue,
-          outValue: row.outValue,
-        };
-      })
-      .sort((a, b) => a.productName.localeCompare(b.productName, 'id'));
-
-    const summary = data.reduce(
-      (acc, row) => {
-        acc.inQty += row.inQty;
-        acc.outQty += row.outQty;
-        acc.inValue += row.inValue;
-        acc.outValue += row.outValue;
-        return acc;
-      },
-      { inQty: 0, outQty: 0, inValue: 0, outValue: 0 },
-    );
-
-    const currentValue = currentBatches.reduce(
-      (sum, batch) => sum + batch.currentQty * Number(batch.unitCost),
-      0,
-    );
-    const currentQty = currentBatches.reduce((sum, batch) => sum + batch.currentQty, 0);
+    const current = currentRows[0] ?? { currentQty: 0, currentValue: 0 };
 
     return NextResponse.json({
       from: fromStr,
       to: toStr,
       branchId: scopeBranch,
       summary: {
-        ...summary,
-        productCount: data.length,
-        currentQty,
-        currentValue,
+        inQty: summary.inQty,
+        outQty: summary.outQty,
+        inValue: Number(summary.inValue),
+        outValue: Number(summary.outValue),
+        productCount: summary.productCount,
+        currentQty: current.currentQty,
+        currentValue: Number(current.currentValue),
       },
-      rows: data,
+      rows: rows.map((row) => ({
+        ...row,
+        inValue: Number(row.inValue),
+        outValue: Number(row.outValue),
+      })),
+      pagination: buildPagination(page, limit, total),
     });
   } catch (error) {
     logError('[GET /api/reports/inventory]', error);
