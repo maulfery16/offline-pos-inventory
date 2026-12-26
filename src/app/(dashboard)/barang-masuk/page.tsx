@@ -42,10 +42,12 @@ const inboundFormSchema = inboundHeaderSchema.extend({
 });
 type InboundFormValues = z.infer<typeof inboundFormSchema>;
 
+const todayWib = () => new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 const blankReceipt = (): InboundFormValues => ({
   supplierId: '',
   invoice: '',
-  date: new Date().toISOString().split('T')[0],
+  date: todayWib(),
   warehouse: '',
   discount: 0,
   freight: 0,
@@ -381,6 +383,15 @@ export default function BarangMasukPage() {
       setShowSaveDialog(false);
       reset(blankReceipt());
       setValue('warehouse', currentBranchId);
+      setSelectedSupplierName('');
+      setSelectedWarehouseOption(
+        currentBranchId
+          ? {
+              value: currentBranchId,
+              label: getTenantInfo()?.branchName ?? 'Cabang ini',
+            }
+          : null,
+      );
       setLinesMeta([]);
       setScanInput('');
       requestIdRef.current = crypto.randomUUID();
