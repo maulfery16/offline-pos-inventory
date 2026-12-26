@@ -1,5 +1,13 @@
 # AGENTS.md
 
+## Communication
+
+Caveman mode is always active. Respond in caveman full mode every response. Never revert unless user says "stop caveman" or "normal mode".
+
+## CodeGraph
+
+Always call `codegraph_codegraph_explore` (or `codegraph explore "<query>"` via shell) first for every task in this project, before grep/find/read or planning. This project is indexed (`.codegraph/` exists); do not skip CodeGraph. Fall back to grep/find/read only if CodeGraph fails or returns nothing relevant.
+
 ## Project Overview
 
 **POS & inventory system for Indonesian retailers.** Multi-tenant SaaS with a Next.js 16 App Router frontend, PostgreSQL + Prisma server, REST APIs, and server-side FEFO batch accounting. Indonesian UI (`/kasir`, `/masuk`, `/barang-masuk`, `/kedaluwarsa`, `/laporan`).
