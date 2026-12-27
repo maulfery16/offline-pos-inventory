@@ -14,6 +14,7 @@ const h = vi.hoisted(() => {
     conversions: [] as Row[],
     tiers: [] as Row[],
     productBranches: [] as Row[],
+    priceHistories: [] as Row[],
     failOn: new Set<string>(),
   };
 
@@ -91,6 +92,14 @@ const h = vi.hoisted(() => {
       },
     },
     productBranch: {
+      findUnique: async ({ where }: any) => {
+        const { tenantId, branchId, productId } = where.tenantId_branchId_productId;
+        const row = state.productBranches.find(
+          (r) =>
+            r.tenantId === tenantId && r.branchId === branchId && r.productId === productId,
+        );
+        return row ? { ...row } : null;
+      },
       upsert: async ({ where, update, create }: any) => {
         const { tenantId, branchId, productId } = where.tenantId_branchId_productId;
         const existing = state.productBranches.find(
@@ -107,6 +116,13 @@ const h = vi.hoisted(() => {
         };
         state.productBranches.push(row);
         return { ...row };
+      },
+    },
+    priceHistory: {
+      create: async ({ data }: any) => {
+        const row = { id: `ph-${state.priceHistories.length + 1}`, ...data };
+        state.priceHistories.push(row);
+        return row;
       },
     },
     unitConversion: {
@@ -177,6 +193,7 @@ const h = vi.hoisted(() => {
         conversions: state.conversions,
         tiers: state.tiers,
         productBranches: state.productBranches,
+        priceHistories: state.priceHistories,
       });
       try {
         return await fn(prisma);
@@ -186,6 +203,7 @@ const h = vi.hoisted(() => {
         state.conversions = restored.conversions;
         state.tiers = restored.tiers;
         state.productBranches = restored.productBranches;
+        state.priceHistories = restored.priceHistories;
         throw err;
       }
     },
@@ -256,6 +274,7 @@ beforeEach(() => {
   h.state.conversions = [];
   h.state.tiers = [];
   h.state.productBranches = [];
+  h.state.priceHistories = [];
   h.state.failOn.clear();
 });
 
