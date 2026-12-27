@@ -5,7 +5,8 @@ import { prisma } from '@/core/db/prisma';
 import { productFormSchema } from '@/features/produk/schemas';
 import { resolveBranchPricing } from '@/features/produk/branchPricing';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
-import { requireRole, requireActiveDevice } from '@/core/auth/requireRole';
+import { authenticateRole, requireActiveDevice } from '@/core/auth/requireRole';
+import { recordPriceChange } from '@/features/produk/priceHistory';
 import { validateProductReferences } from '@/features/produk/references';
 import { logError } from '@/core/observability/logger';
 // GET /api/products?search=&page=&limit=&sort=&order=
@@ -119,8 +120,8 @@ export async function GET(request: NextRequest) {
 // POST /api/products
 export async function POST(request: NextRequest) {
   try {
-    const denied = await requireRole(request, ['admin']);
-    if (denied) return denied;
+    const auth = await authenticateRole(request, ['admin']);
+    if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const branchId = request.headers.get('x-branch-id');
     if (!tenantId) {
@@ -270,6 +271,16 @@ export async function POST(request: NextRequest) {
           margin,
           autoUpdatePrice,
         },
+      });
+
+      await recordPriceChange(tx, {
+        tenantId,
+        branchId,
+        productId: created.id,
+        oldPrice: 0,
+        newPrice: basePrice,
+        source: 'create',
+        changedBy: auth.payload.userName ?? null,
       });
 
       if (conversions.length > 0) {
