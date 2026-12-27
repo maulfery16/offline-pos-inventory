@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { roundMoney } from '@/shared/utils/currency';
 
 export type PriceHistorySource = 'create' | 'edit' | 'inbound';
@@ -16,7 +17,7 @@ export interface PriceHistoryChange {
 
 interface PriceHistoryTx {
   priceHistory: {
-    create: (args: { data: Record<string, unknown> }) => Promise<unknown>;
+    create: (args: { data: Prisma.PriceHistoryUncheckedCreateInput }) => Promise<unknown>;
   };
 }
 

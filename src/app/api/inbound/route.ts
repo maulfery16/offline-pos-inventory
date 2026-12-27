@@ -8,6 +8,7 @@ import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving
 import { recordMovement } from '@/features/inventory/movements';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
 import { resolveBranchPricing } from '@/features/produk/branchPricing';
+import { recordPriceChange } from '@/features/produk/priceHistory';
 import { authenticateRole } from '@/core/auth/requireRole';
 import {
   isDuplicateInvoiceConflict,
@@ -425,6 +426,18 @@ export async function POST(request: NextRequest) {
         const updatedPrice = line.autoUpdatePrice
           ? sellingPriceFromMargin(cost.baseUnitCost, line.margin)
           : undefined;
+        const currentBranch = updatedPrice !== undefined
+          ? await prismaTx.productBranch.findUnique({
+              where: {
+                tenantId_branchId_productId: {
+                  tenantId,
+                  branchId: receiptBranchId,
+                  productId: line.productId,
+                },
+              },
+              select: { basePrice: true },
+            })
+          : null;
         await prismaTx.productBranch.upsert({
           where: {
             tenantId_branchId_productId: {
@@ -448,6 +461,19 @@ export async function POST(request: NextRequest) {
             autoUpdatePrice: line.autoUpdatePrice,
           },
         });
+        if (updatedPrice !== undefined) {
+          await recordPriceChange(prismaTx, {
+            tenantId,
+            branchId: receiptBranchId,
+            productId: line.productId,
+            oldPrice: currentBranch ? Number(currentBranch.basePrice) : Number(line.fallbackPrice),
+            newPrice: updatedPrice,
+            source: 'inbound',
+            referenceId: receiptId,
+            referenceLabel: invoiceNumber,
+            changedBy: auth.payload.userName ?? null,
+          });
+        }
       }
     });
 

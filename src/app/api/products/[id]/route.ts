@@ -12,6 +12,7 @@ import {
 } from '@/features/produk/branchPricing';
 import { logError } from '@/core/observability/logger';
 import { writeAudit } from '@/core/audit/logAudit';
+import { recordPriceChange } from '@/features/produk/priceHistory';
 
 
 interface RouteContext {
@@ -284,6 +285,14 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       );
     }
 
+    const existingBranch = await prisma.productBranch.findUnique({
+      where: { tenantId_branchId_productId: { tenantId, branchId, productId: id } },
+      select: { basePrice: true },
+    });
+    const oldPrice = existingBranch
+      ? Number(existingBranch.basePrice)
+      : Number(existing.basePrice ?? existing.defaultPrice ?? 0);
+
     // 9. Atomic transaction
     await prisma.$transaction(async (tx) => {
       // Update master identity (pricing lives per branch)
@@ -324,6 +333,16 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
           margin: data.margin,
           autoUpdatePrice: data.autoUpdatePrice,
         },
+      });
+
+      await recordPriceChange(tx, {
+        tenantId,
+        branchId,
+        productId: id,
+        oldPrice,
+        newPrice: data.basePrice,
+        source: 'edit',
+        changedBy: auth.payload.userName ?? null,
       });
 
       // Soft-delete existing conversions
