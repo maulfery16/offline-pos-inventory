@@ -217,7 +217,7 @@ export default function MasukPage() {
       }
       const resData = await res.json();
       persistSession(resData);
-      router.push(selectedRole === 'owner' ? '/laporan' : '/inventaris');
+      router.push(selectedRole === 'owner' ? '/laporan-laba' : '/inventaris');
     } catch {
       setError('Koneksi gagal. Periksa jaringan internet.');
     } finally {

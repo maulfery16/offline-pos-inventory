@@ -122,8 +122,8 @@ const mainNavigationItems: NavigationItem[] = [
       { label: 'Keamanan Akun', href: '/akun/keamanan' },
     ],
   },
-  { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['owner'] },
-  { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['owner'] },
+  { label: 'Laporan Laba',       href: '/laporan-laba', icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
 ];
 
 // Settings sits at the bottom of the rail, next to the user card — the place
