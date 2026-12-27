@@ -82,8 +82,9 @@ function formatDate(iso: string): string {
 export default function LaporanPage() {
   useRequireAuth(['owner']);
   const sessionInfo = getSessionInfo();
-  const [from, setFrom] = useState(() => defaultReportRange().from);
-  const [to, setTo] = useState(() => defaultReportRange().to);
+  const [initialRange] = useState(() => defaultReportRange());
+  const [from, setFrom] = useState(initialRange.from);
+  const [to, setTo] = useState(initialRange.to);
   const [branchScope, setBranchScope] = useState<'current' | 'all'>('current');
   const [resolveNote, setResolveNote] = useState('');
   const [resolvingId, setResolvingId] = useState<string | null>(null);
@@ -211,9 +212,9 @@ export default function LaporanPage() {
 
   return (
     <div className="grid gap-6">
-      {/* Period actions: owner branch scope, CSV export, print */}
+      {/* Period actions: owner branch scope, date range, CSV export, print */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {sessionInfo?.role === 'owner' && (
             <div className="flex gap-1 p-1 bg-[#f7f8fa] rounded-[10px]">
               <button
@@ -234,6 +235,26 @@ export default function LaporanPage() {
               </button>
             </div>
           )}
+          <label className="flex items-center gap-2 text-[13px] text-[#5a6675]">
+            Dari
+            <input
+              type="date"
+              required
+              value={from}
+              onChange={(e) => { const next = applyDateChange({ from, to }, 'from', e.target.value); if (!next) return; setFrom(next.from); setTo(next.to); setProductPage(1); }}
+              className="min-h-[40px] px-3 text-[13px] border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f] focus:ring-[3px] focus:ring-[#e2f2ee]"
+            />
+          </label>
+          <label className="flex items-center gap-2 text-[13px] text-[#5a6675]">
+            Sampai
+            <input
+              type="date"
+              required
+              value={to}
+              onChange={(e) => { const next = applyDateChange({ from, to }, 'to', e.target.value); if (!next) return; setFrom(next.from); setTo(next.to); setProductPage(1); }}
+              className="min-h-[40px] px-3 text-[13px] border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f] focus:ring-[3px] focus:ring-[#e2f2ee]"
+            />
+          </label>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={exportCsv} disabled={!reportData} className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer">
@@ -320,29 +341,6 @@ export default function LaporanPage() {
             </div>
           </div>
           <div className="p-4 lg:p-5">
-            <div className="flex flex-wrap items-center gap-2 mb-4">
-              <label className="flex items-center gap-2 text-[13px] text-[#5a6675]">
-                Dari
-                <input
-                  type="date"
-                  required
-                  value={from}
-                  onChange={(e) => { const next = applyDateChange({ from, to }, 'from', e.target.value); if (!next) return; setFrom(next.from); setTo(next.to); setProductPage(1); }}
-                  className="min-h-[38px] px-3 text-[13px] border border-[#cbd2dc] rounded-[8px] focus:outline-none focus:border-[#0f6d5f]"
-                />
-              </label>
-              <label className="flex items-center gap-2 text-[13px] text-[#5a6675]">
-                Sampai
-                <input
-                  type="date"
-                  required
-                  value={to}
-                  onChange={(e) => { const next = applyDateChange({ from, to }, 'to', e.target.value); if (!next) return; setFrom(next.from); setTo(next.to); setProductPage(1); }}
-                  className="min-h-[38px] px-3 text-[13px] border border-[#cbd2dc] rounded-[8px] focus:outline-none focus:border-[#0f6d5f]"
-                />
-              </label>
-            </div>
-
             {/* Chart skeleton */}
             {isLoadingReport && (
               <div className="w-full h-[120px] bg-[#f7f8fa] rounded-[10px] animate-pulse" />

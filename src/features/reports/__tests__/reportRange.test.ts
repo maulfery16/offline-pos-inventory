@@ -22,6 +22,13 @@ describe('defaultReportRange', () => {
       to: '2026-12-02',
     });
   });
+
+  it('crosses a year boundary correctly', () => {
+    expect(defaultReportRange(Date.UTC(2027, 0, 2, 0, 0, 0))).toEqual({
+      from: '2026-12-27',
+      to: '2027-01-02',
+    });
+  });
 });
 
 describe('applyDateChange', () => {
