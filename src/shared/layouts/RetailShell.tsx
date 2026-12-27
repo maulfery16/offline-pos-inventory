@@ -10,6 +10,7 @@ import {
   Boxes,
   CalendarClock,
   ChartLine,
+  Banknote,
   ReceiptText,
   Tag,
   Database,
@@ -123,6 +124,7 @@ const mainNavigationItems: NavigationItem[] = [
     ],
   },
   { label: 'Laporan Laba',       href: '/laporan-laba', icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Laporan Kas',        href: '/laporan-kas',  icon: <Banknote      className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
   { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
 ];
 
