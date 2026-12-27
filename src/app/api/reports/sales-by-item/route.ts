@@ -12,9 +12,9 @@ import { logError } from '@/core/observability/logger';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SORT_SQL = {
-  revenue: 's.revenue',
-  qty: 's.qty',
-  profit: '(s.revenue - s.cogs)',
+  revenue: 'revenue',
+  qty: 'qty',
+  profit: '(revenue - cogs)',
 } as const;
 type SortKey = keyof typeof SORT_SQL;
 

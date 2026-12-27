@@ -29,6 +29,7 @@ describe.skipIf(!run)('sales by item report integration', () => {
   let deviceId = '';
   let productAId = '';
   let productBId = '';
+  let deletedBranchId = '';
   let ownerToken = '';
   let adminToken = '';
 
@@ -62,6 +63,10 @@ describe.skipIf(!run)('sales by item report integration', () => {
       data: { tenantId, code: `A2${suffix.slice(-8)}`, name: 'Sales Branch 2' },
     });
     branch2Id = branch2.id;
+    const deletedBranch = await prisma.branch.create({
+      data: { tenantId, code: `A3${suffix.slice(-8)}`, name: 'Deleted Sales Branch', deletedAt: new Date() },
+    });
+    deletedBranchId = deletedBranch.id;
     const device = await prisma.device.create({
       data: { tenantId, branchId: branch1Id, name: 'Sales Device' },
     });
@@ -258,14 +263,36 @@ describe.skipIf(!run)('sales by item report integration', () => {
 
     const fallback = await get(`${range()}&sort=evil&order=sideways`);
     expect(fallback.status).toBe(200);
+    const fallbackJson = await fallback.json();
+    expect(fallbackJson.data.map((r: { productId: string }) => r.productId)).toEqual([
+      productAId,
+      productBId,
+    ]);
 
     const far = await (await get(`${range()}&page=99`)).json();
     expect(far.data).toEqual([]);
     expect(far.pagination.totalPages).toBe(1);
   });
 
-  it('rejects invalid range and non-owner', async () => {
+  it('returns zeroed summary and empty rows for a range with no sales', async () => {
+    const json = await (await get('from=2020-01-01&to=2020-01-01')).json();
+    expect(json.summary).toEqual({
+      productCount: 0,
+      totalQty: 0,
+      totalRevenue: 0,
+      totalCogs: 0,
+      totalGrossProfit: 0,
+      transactionCount: 0,
+    });
+    expect(json.data).toEqual([]);
+    expect(json.pagination.totalPages).toBe(1);
+  });
+
+  it('rejects invalid range, non-owner, and invalid/foreign/deleted branch ids', async () => {
     expect((await get('from=bad&to=bad')).status).toBe(400);
     expect((await get(`${range()}`, adminToken)).status).toBe(403);
+    expect((await get(`${range()}&branchId=not-a-uuid`)).status).toBe(400);
+    expect((await get(`${range()}&branchId=${randomUUID()}`)).status).toBe(404);
+    expect((await get(`${range()}&branchId=${deletedBranchId}`)).status).toBe(404);
   });
 });
