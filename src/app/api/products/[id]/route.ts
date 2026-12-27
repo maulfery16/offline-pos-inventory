@@ -13,6 +13,7 @@ import {
 import { logError } from '@/core/observability/logger';
 import { writeAudit } from '@/core/audit/logAudit';
 import { recordPriceChange } from '@/features/produk/priceHistory';
+import { effectiveBasePrice } from '@/features/pos/priceResolver';
 
 
 interface RouteContext {
@@ -289,9 +290,10 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       where: { tenantId_branchId_productId: { tenantId, branchId, productId: id } },
       select: { basePrice: true },
     });
-    const oldPrice = existingBranch
-      ? Number(existingBranch.basePrice)
-      : Number(existing.basePrice ?? existing.defaultPrice ?? 0);
+    const oldPrice = effectiveBasePrice(
+      existingBranch ? existingBranch.basePrice : existing.basePrice,
+      existing.defaultPrice,
+    );
 
     // 9. Atomic transaction
     await prisma.$transaction(async (tx) => {

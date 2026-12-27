@@ -400,6 +400,18 @@ describe('POST /api/products', () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ field: 'barcode', code: 'DUPLICATE_BARCODE' });
   });
+  it('records initial price history when basePrice is positive', async () => {
+    const res = await createProduct(
+      jsonRequest('http://localhost/api/products', 'POST', basePayload),
+    );
+    expect(res.status).toBe(201);
+    expect(h.state.priceHistories).toHaveLength(1);
+    expect(h.state.priceHistories[0]).toMatchObject({
+      oldPrice: 0,
+      newPrice: 7500,
+      source: 'create',
+    });
+  });
 });
 
 describe('PATCH /api/products/[id]', () => {
@@ -461,6 +473,78 @@ describe('PATCH /api/products/[id]', () => {
       baseCost: 5000,
       basePrice: 7500,
     });
+  });
+
+  it('records edit price history and skips no-op edits', async () => {
+    h.state.products.push({
+      id: PRODUCT_ID,
+      tenantId: TENANT,
+      sku: 'SKU-001',
+      itemType: 'INV',
+      baseUnitId: UNIT_A,
+      basePrice: 5000,
+      defaultPrice: 5000,
+      deletedAt: null,
+    });
+    h.state.productBranches.push({
+      id: 'pb-1',
+      tenantId: TENANT,
+      branchId: 'branch-1',
+      productId: PRODUCT_ID,
+      baseCost: 5000,
+      basePrice: 5000,
+      priceScheme: 'SINGLE',
+      margin: 0,
+      autoUpdatePrice: false,
+    });
+
+    const patch = () =>
+      patchProduct(
+        jsonRequest(`http://localhost/api/products/${PRODUCT_ID}`, 'PATCH', basePayload),
+        { params: Promise.resolve({ id: PRODUCT_ID }) },
+      );
+
+    expect((await patch()).status).toBe(200);
+    expect(h.state.priceHistories).toHaveLength(1);
+    expect(h.state.priceHistories[0]).toMatchObject({
+      oldPrice: 5000,
+      newPrice: 7500,
+      source: 'edit',
+    });
+
+    expect((await patch()).status).toBe(200);
+    expect(h.state.priceHistories).toHaveLength(1);
+  });
+
+  it('falls back to legacy defaultPrice when branch basePrice is 0', async () => {
+    h.state.products.push({
+      id: PRODUCT_ID,
+      tenantId: TENANT,
+      sku: 'SKU-001',
+      itemType: 'INV',
+      baseUnitId: UNIT_A,
+      basePrice: 0,
+      defaultPrice: 9000,
+      deletedAt: null,
+    });
+    h.state.productBranches.push({
+      id: 'pb-1',
+      tenantId: TENANT,
+      branchId: 'branch-1',
+      productId: PRODUCT_ID,
+      baseCost: 5000,
+      basePrice: 0,
+      priceScheme: 'SINGLE',
+      margin: 0,
+      autoUpdatePrice: false,
+    });
+
+    const res = await patchProduct(
+      jsonRequest(`http://localhost/api/products/${PRODUCT_ID}`, 'PATCH', basePayload),
+      { params: Promise.resolve({ id: PRODUCT_ID }) },
+    );
+    expect(res.status).toBe(200);
+    expect(h.state.priceHistories[0]).toMatchObject({ oldPrice: 9000, newPrice: 7500 });
   });
 
   it('returns 409 SKU_INACTIVE when renaming to a soft-deleted product SKU', async () => {

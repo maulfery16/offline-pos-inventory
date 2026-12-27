@@ -182,6 +182,7 @@ export default function LaporanHargaJualPage() {
             <button
               type="button"
               onClick={() => {
+                if (branchScope === 'current') return;
                 setBranchScope('current');
                 setPage(1);
                 setData(null);
@@ -195,6 +196,7 @@ export default function LaporanHargaJualPage() {
             <button
               type="button"
               onClick={() => {
+                if (branchScope === 'all') return;
                 setBranchScope('all');
                 setPage(1);
                 setData(null);

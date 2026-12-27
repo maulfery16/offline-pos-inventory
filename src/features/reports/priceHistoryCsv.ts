@@ -1,4 +1,5 @@
 import { escapeCsvCell } from '@/shared/utils/csv';
+import { roundMoney } from '@/shared/utils/currency';
 
 export interface PriceHistoryCsvRow {
   changedAt: string;
@@ -47,7 +48,7 @@ export function buildPriceHistoryCsv(
         row.branchName ?? 'Global',
         row.oldPrice,
         row.newPrice,
-        row.newPrice - row.oldPrice,
+        roundMoney(row.newPrice - row.oldPrice),
         SOURCE_LABEL[row.source] ?? row.source,
         row.changedBy ?? '',
         row.referenceLabel ?? '',

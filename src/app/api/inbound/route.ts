@@ -381,6 +381,7 @@ export async function POST(request: NextRequest) {
         },
       });
       receiptId = receipt.id;
+      const pendingPriceChanges = new Map<string, { oldPrice: number; newPrice: number }>();
 
       for (let i = 0; i < resolved.length; i++) {
         const line = resolved[i];
@@ -426,18 +427,27 @@ export async function POST(request: NextRequest) {
         const updatedPrice = line.autoUpdatePrice
           ? sellingPriceFromMargin(cost.baseUnitCost, line.margin)
           : undefined;
-        const currentBranch = updatedPrice !== undefined
-          ? await prismaTx.productBranch.findUnique({
-              where: {
-                tenantId_branchId_productId: {
-                  tenantId,
-                  branchId: receiptBranchId,
-                  productId: line.productId,
-                },
+        let currentBranchPrice: number | null = null;
+        if (updatedPrice !== undefined) {
+          const currentBranch = await prismaTx.productBranch.findUnique({
+            where: {
+              tenantId_branchId_productId: {
+                tenantId,
+                branchId: receiptBranchId,
+                productId: line.productId,
               },
-              select: { basePrice: true },
-            })
-          : null;
+            },
+            select: { basePrice: true },
+          });
+          const firstTracked = pendingPriceChanges.get(line.productId);
+          currentBranchPrice = currentBranch
+            ? Number(currentBranch.basePrice)
+            : Number(line.fallbackPrice);
+          pendingPriceChanges.set(line.productId, {
+            oldPrice: firstTracked ? firstTracked.oldPrice : currentBranchPrice,
+            newPrice: updatedPrice,
+          });
+        }
         await prismaTx.productBranch.upsert({
           where: {
             tenantId_branchId_productId: {
@@ -461,19 +471,19 @@ export async function POST(request: NextRequest) {
             autoUpdatePrice: line.autoUpdatePrice,
           },
         });
-        if (updatedPrice !== undefined) {
-          await recordPriceChange(prismaTx, {
-            tenantId,
-            branchId: receiptBranchId,
-            productId: line.productId,
-            oldPrice: currentBranch ? Number(currentBranch.basePrice) : Number(line.fallbackPrice),
-            newPrice: updatedPrice,
-            source: 'inbound',
-            referenceId: receiptId,
-            referenceLabel: invoiceNumber,
-            changedBy: auth.payload.userName ?? null,
-          });
-        }
+      }
+      for (const [productId, change] of pendingPriceChanges) {
+        await recordPriceChange(prismaTx, {
+          tenantId,
+          branchId: receiptBranchId,
+          productId,
+          oldPrice: change.oldPrice,
+          newPrice: change.newPrice,
+          source: 'inbound',
+          referenceId: receiptId,
+          referenceLabel: invoiceNumber,
+          changedBy: auth.payload.userName ?? null,
+        });
       }
     });
 
