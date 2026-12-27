@@ -8,6 +8,7 @@ import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
 import { applyDateChange, defaultReportRange } from '@/features/reports/reportRange';
+import { buildCashCsv } from '@/features/reports/cashCsv';
 
 interface CashRow {
   id: string;
@@ -78,6 +79,7 @@ export default function LaporanKasPage() {
 
   useEffect(() => {
     setPage(1);
+    setData(null);
   }, [from, to, branchScope]);
 
   useEffect(() => {
@@ -100,6 +102,7 @@ export default function LaporanKasPage() {
       .then((json) => setData(json))
       .catch((err) => {
         if (err instanceof Error && err.name === 'AbortError') return;
+        setData(null);
         setIsError(true);
       })
       .finally(() => {
@@ -115,31 +118,28 @@ export default function LaporanKasPage() {
   const rows = data?.rows ?? [];
   const pagination = data?.pagination ?? { page: 1, limit: pageSize, total: 0, totalPages: 1 };
 
-  const exportCsv = () => {
-    if (!data) return;
-    const s = data.summary;
-    const esc = (value: string) => `"${value.replace(/"/g, '""')}"`;
-    const lines = [
-      ['Tanggal', `${from} s/d ${to}`].join(','),
-      ['Kas awal', s.openingCash].join(','),
-      ['Penjualan tunai', s.cashSales].join(','),
-      ['Kas masuk', s.cashIn].join(','),
-      ['Kas keluar', s.cashOut].join(','),
-      ['Selisih shift', s.variance].join(','),
-      '',
-      'Tanggal,Tipe,Keterangan,Petugas,Cabang,Jumlah',
-      ...data.rows.map((row) =>
-        [
-          formatDateTime(row.createdAt),
-          TYPE_LABEL[row.type] ?? row.type,
-          esc(row.note ?? ''),
-          esc(row.userName ?? ''),
-          esc(row.branchName),
-          row.amount,
-        ].join(','),
-      ),
-    ];
-    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const exportCsv = async () => {
+    if (!data || !from || !to || isError) return;
+    const allRows: CashRow[] = [];
+    let pageNo = 1;
+    let totalPages = 1;
+    do {
+      const qs = new URLSearchParams({
+        from: data.from,
+        to: data.to,
+        page: String(pageNo),
+        limit: '100',
+      });
+      if (data.branchId === null) qs.set('branchId', 'all');
+      const res = await apiFetch(`/api/reports/cash?${qs.toString()}`);
+      if (!res.ok) return;
+      const chunk = (await res.json()) as CashReport;
+      allRows.push(...chunk.rows);
+      totalPages = chunk.pagination.totalPages;
+      pageNo += 1;
+    } while (pageNo <= totalPages);
+    const csv = buildCashCsv({ from, to, summary: data.summary, rows: allRows });
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -204,8 +204,8 @@ export default function LaporanKasPage() {
         </div>
         <button
           type="button"
-          onClick={exportCsv}
-          disabled={!data || isLoading}
+          onClick={() => void exportCsv()}
+          disabled={!data || isLoading || isError}
           className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" /> Ekspor CSV

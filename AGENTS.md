@@ -10,7 +10,7 @@ Always call `codegraph_codegraph_explore` (or `codegraph explore "<query>"` via 
 
 ## Project Overview
 
-**POS & inventory system for Indonesian retailers.** Multi-tenant SaaS with a Next.js 16 App Router frontend, PostgreSQL + Prisma server, REST APIs, and server-side FEFO batch accounting. Indonesian UI (`/kasir`, `/masuk`, `/barang-masuk`, `/kedaluwarsa`, `/laporan`).
+**POS & inventory system for Indonesian retailers.** Multi-tenant SaaS with a Next.js 16 App Router frontend, PostgreSQL + Prisma server, REST APIs, and server-side FEFO batch accounting. Indonesian UI (`/kasir`, `/masuk`, `/barang-masuk`, `/kedaluwarsa`, `/laporan-laba`, `/laporan-kas`).
 
 **Stack:** Next.js 16 (App Router, `src/proxy.ts`), TypeScript, Tailwind CSS, Shadcn/Radix UI, Zustand, PostgreSQL + Prisma, `jose` JWT, Vitest, Playwright.
 

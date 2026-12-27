@@ -104,7 +104,7 @@ test('admin login uses selected branch, manages cashiers, and is blocked from an
   await page.getByRole('button', { name: 'Masuk ke dasbor' }).click();
   await expect(page).toHaveURL(/\/inventaris$/);
 
-  await page.goto('/laporan');
+  await page.goto('/laporan-laba');
   await expect(page).toHaveURL(/\/inventaris$/);
   await page.goto('/riwayat-transaksi');
   await expect(page).toHaveURL(/\/inventaris$/);
