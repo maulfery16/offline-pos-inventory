@@ -55,6 +55,7 @@ const TYPE_BADGE: Record<string, string> = {
 
 function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString('id-ID', {
+    timeZone: 'Asia/Jakarta',
     day: '2-digit',
     month: 'short',
     year: 'numeric',

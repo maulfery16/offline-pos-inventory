@@ -1,19 +1,19 @@
-import { summarizeShift } from './shiftSummary';
-
-export interface CashEntryLike {
+export interface CashEntryGroup {
   type: string;
   amount: unknown;
 }
 
-export interface CashTransactionLike {
+export interface CashTransactionGroup {
   paymentMethod: string;
   totalAmount: unknown;
+  count: number;
 }
 
-export interface CashShiftLike {
+export interface CashShiftGroup {
   expectedCash: unknown;
   physicalCash: unknown;
   variance: unknown;
+  count: number;
 }
 
 export interface CashSummary {
@@ -32,11 +32,15 @@ export interface CashSummary {
 
 const num = (value: unknown): number => Number(value) || 0;
 
-/** Cash-drawer KPIs for a report range: drawer entries, non-void sales, closed shifts. */
-export function summarizeCashDrawer(
-  entries: CashEntryLike[],
-  transactions: CashTransactionLike[],
-  shifts: CashShiftLike[],
+/**
+ * Cash-drawer KPIs for a report range, built from DB aggregates:
+ * drawer entries grouped by type, non-void sales grouped by payment method,
+ * and shift-report totals.
+ */
+export function summarizeCashGroups(
+  entries: CashEntryGroup[],
+  transactions: CashTransactionGroup[],
+  shift: CashShiftGroup,
 ): CashSummary {
   let openingCash = 0;
   let cashIn = 0;
@@ -48,32 +52,31 @@ export function summarizeCashDrawer(
     else if (entry.type === 'out') cashOut += amount;
   }
 
-  const sales = summarizeShift(transactions);
-
-  let expectedCash = 0;
-  let physicalCash = 0;
-  let variance = 0;
-  for (const shift of shifts) {
-    expectedCash += num(shift.expectedCash);
-    physicalCash += num(shift.physicalCash);
-    variance += num(shift.variance);
+  let totalRevenue = 0;
+  let transactionCount = 0;
+  const paymentBreakdown = { tunai: 0, qris: 0, kartu: 0 };
+  for (const group of transactions) {
+    const amount = num(group.totalAmount);
+    const count = Number(group.count) || 0;
+    totalRevenue += amount;
+    transactionCount += count;
+    const method = String(group.paymentMethod ?? '').toLowerCase();
+    if (method === 'tunai') paymentBreakdown.tunai += amount;
+    else if (method === 'qris') paymentBreakdown.qris += amount;
+    else if (method === 'kartu') paymentBreakdown.kartu += amount;
   }
 
   return {
     openingCash,
     cashIn,
     cashOut,
-    cashSales: sales.paymentBreakdown.tunai,
-    totalRevenue: sales.totalRevenue,
-    transactionCount: sales.transactionCount,
-    paymentBreakdown: {
-      tunai: sales.paymentBreakdown.tunai,
-      qris: sales.paymentBreakdown.qris,
-      kartu: sales.paymentBreakdown.kartu,
-    },
-    shiftCount: shifts.length,
-    expectedCash,
-    physicalCash,
-    variance,
+    cashSales: paymentBreakdown.tunai,
+    totalRevenue,
+    transactionCount,
+    paymentBreakdown,
+    shiftCount: Number(shift.count) || 0,
+    expectedCash: num(shift.expectedCash),
+    physicalCash: num(shift.physicalCash),
+    variance: num(shift.variance),
   };
 }

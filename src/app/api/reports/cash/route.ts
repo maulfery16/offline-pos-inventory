@@ -4,7 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { parseProfitRange } from '@/features/reports/profitRange';
-import { summarizeCashDrawer } from '@/features/reports/cashSummary';
+import { wibDate } from '@/features/reports/reportRange';
+import { summarizeCashGroups } from '@/features/reports/cashSummary';
 import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 import { logError } from '@/core/observability/logger';
 
@@ -57,14 +58,15 @@ export async function GET(request: NextRequest) {
       createdAt: { gte: fromDate, lte: toDate },
     };
 
-    const [entries, rows, total, transactions, shifts] = await Promise.all([
-      prisma.cashDrawerEntry.findMany({
+    const [entryGroups, rows, total, txGroups, shiftAgg] = await Promise.all([
+      prisma.cashDrawerEntry.groupBy({
+        by: ['type'],
         where: rangeWhere,
-        select: { type: true, amount: true },
+        _sum: { amount: true },
       }),
       prisma.cashDrawerEntry.findMany({
         where: rangeWhere,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
         select: {
@@ -78,22 +80,25 @@ export async function GET(request: NextRequest) {
         },
       }),
       prisma.cashDrawerEntry.count({ where: rangeWhere }),
-      prisma.transaction.findMany({
+      prisma.transaction.groupBy({
+        by: ['paymentMethod'],
         where: {
           tenantId,
           ...branchFilter,
           status: { not: 'void' },
           transactionDate: { gte: fromDate, lte: toDate },
         },
-        select: { paymentMethod: true, totalAmount: true },
+        _sum: { totalAmount: true },
+        _count: { _all: true },
       }),
-      prisma.shiftReport.findMany({
+      prisma.shiftReport.aggregate({
         where: {
           tenantId,
           ...branchFilter,
           closedAt: { gte: fromDate, lte: toDate },
         },
-        select: { expectedCash: true, physicalCash: true, variance: true },
+        _sum: { expectedCash: true, physicalCash: true, variance: true },
+        _count: { _all: true },
       }),
     ]);
 
@@ -107,10 +112,23 @@ export async function GET(request: NextRequest) {
     const branchNameById = new Map(branches.map((branch) => [branch.id, branch.name]));
 
     return NextResponse.json({
-      from: fromDate.toISOString(),
-      to: toDate.toISOString(),
+      from: wibDate(fromDate.getTime()),
+      to: wibDate(toDate.getTime()),
       branchId: branchIdParam,
-      summary: summarizeCashDrawer(entries, transactions, shifts),
+      summary: summarizeCashGroups(
+        entryGroups.map((group) => ({ type: group.type, amount: group._sum.amount ?? 0 })),
+        txGroups.map((group) => ({
+          paymentMethod: group.paymentMethod,
+          totalAmount: group._sum.totalAmount ?? 0,
+          count: group._count._all,
+        })),
+        {
+          expectedCash: shiftAgg._sum.expectedCash ?? 0,
+          physicalCash: shiftAgg._sum.physicalCash ?? 0,
+          variance: shiftAgg._sum.variance ?? 0,
+          count: shiftAgg._count._all,
+        },
+      ),
       rows: rows.map((row) => ({
         id: row.id,
         createdAt: row.createdAt.toISOString(),
