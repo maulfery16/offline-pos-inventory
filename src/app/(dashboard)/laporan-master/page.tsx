@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { Download, Info, RefreshCw } from 'lucide-react';
 import { cn, formatIDR } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
@@ -16,7 +17,10 @@ import {
   type MasterType,
 } from '@/features/reports/masterCsv';
 
-type MasterRow = MasterProductRow & MasterSupplierRow & MasterCustomerRow & { id: string };
+type ProductRow = MasterProductRow & { id: string };
+type SupplierRow = MasterSupplierRow & { id: string };
+type CustomerRow = MasterCustomerRow & { id: string };
+type MasterRow = ProductRow | SupplierRow | CustomerRow;
 
 interface MasterResponse {
   type: MasterType;
@@ -44,17 +48,25 @@ export default function LaporanMasterPage() {
   const [data, setData] = useState<MasterResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [tick, setTick] = useState(0);
+  const latestKeyRef = useRef(`${type}|${debouncedSearch}`);
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 350);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  useEffect(() => {
-    setPage(1);
-    setData(null);
+    latestKeyRef.current = `${type}|${debouncedSearch}`;
   }, [type, debouncedSearch]);
+
+  useEffect(() => {
+    const value = search.trim();
+    if (value === debouncedSearch) return;
+    const timer = setTimeout(() => {
+      setDebouncedSearch(value);
+      setPage(1);
+      setData(null);
+      setIsLoading(true);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [search, debouncedSearch]);
 
   useEffect(() => {
     if (sessionInfo?.role !== 'owner') return;
@@ -72,9 +84,11 @@ export default function LaporanMasterPage() {
         if (!res.ok) throw new Error('Non-OK response');
         return res.json() as Promise<MasterResponse>;
       })
-      .then((json) => setData(json))
-      .catch((err) => {
-        if (err instanceof Error && err.name === 'AbortError') return;
+      .then((json) => {
+        if (!controller.signal.aborted) setData(json);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
         setData(null);
         setIsError(true);
       })
@@ -91,28 +105,39 @@ export default function LaporanMasterPage() {
   const pagination = data?.pagination ?? { page: 1, limit: pageSize, total: 0, totalPages: 1 };
 
   const exportCsv = async () => {
-    if (!data || isError) return;
-    const allRows: MasterRow[] = [];
-    let pageNo = 1;
-    let totalPages = 1;
-    do {
-      const qs = new URLSearchParams({ type, page: String(pageNo), limit: '100' });
-      if (debouncedSearch.trim()) qs.set('q', debouncedSearch.trim());
-      const res = await apiFetch(`/api/reports/master?${qs.toString()}`);
-      if (!res.ok) return;
-      const chunk = (await res.json()) as MasterResponse;
-      allRows.push(...chunk.data);
-      totalPages = chunk.pagination.totalPages;
-      pageNo += 1;
-    } while (pageNo <= totalPages);
-    const csv = buildMasterCsv(type, allRows);
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `laporan-master-${type}-${wibDate(Date.now())}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    if (!data || isError || isExporting) return;
+    const exportType = type;
+    const exportQ = debouncedSearch.trim();
+    const snapshotKey = `${exportType}|${exportQ}`;
+    setIsExporting(true);
+    try {
+      const allRows: MasterRow[] = [];
+      let pageNo = 1;
+      let totalPages = 1;
+      do {
+        const qs = new URLSearchParams({ type: exportType, page: String(pageNo), limit: '100' });
+        if (exportQ) qs.set('q', exportQ);
+        const res = await apiFetch(`/api/reports/master?${qs.toString()}`);
+        if (!res.ok) throw new Error('export failed');
+        const chunk = (await res.json()) as MasterResponse;
+        allRows.push(...chunk.data);
+        totalPages = chunk.pagination.totalPages;
+        pageNo += 1;
+      } while (pageNo <= totalPages);
+      if (latestKeyRef.current !== snapshotKey) return;
+      const csv = buildMasterCsv(exportType, allRows);
+      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `laporan-master-${exportType}-${wibDate(Date.now())}.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Gagal mengekspor CSV. Coba lagi.');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const emptyRow = (span: number) => (
@@ -125,16 +150,23 @@ export default function LaporanMasterPage() {
 
   return (
     <div className="grid gap-6">
+      <span className="sr-only" role="status">{isLoading ? 'Memuat data…' : ''}</span>
       {/* Actions: tabs, search, CSV */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 p-1 bg-[#f7f8fa] rounded-[10px]">
+          <div role="tablist" aria-label="Jenis laporan master" className="flex gap-1 p-1 bg-[#f7f8fa] rounded-[10px]">
             {TABS.map((tab) => (
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setType(tab.key)}
-                aria-pressed={type === tab.key}
+                role="tab"
+                aria-selected={type === tab.key}
+                onClick={() => {
+                  setType(tab.key);
+                  setPage(1);
+                  setData(null);
+                  setIsLoading(true);
+                }}
                 className={cn(
                   'min-h-[34px] px-3 text-xs font-medium rounded-[6px] cursor-pointer',
                   type === tab.key ? 'bg-white text-[#182230] font-semibold shadow-sm' : 'text-[#5a6675]',
@@ -156,10 +188,10 @@ export default function LaporanMasterPage() {
         <button
           type="button"
           onClick={() => void exportCsv()}
-          disabled={!data || isLoading || isError}
+          disabled={!data || isLoading || isError || isExporting}
           className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
         >
-          <Download className="w-3.5 h-3.5" /> Ekspor CSV
+          <Download className="w-3.5 h-3.5" /> {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
         </button>
       </div>
 
@@ -235,6 +267,7 @@ export default function LaporanMasterPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-[13px]">
+              <caption className="sr-only">{`Laporan master ${TABS.find((tab) => tab.key === type)?.label ?? ''}`}</caption>
               <thead>
                 <tr className="text-xs uppercase tracking-wider text-[#5a6675] bg-[#f7f8fa]">
                   {type === 'products' && (
@@ -273,7 +306,7 @@ export default function LaporanMasterPage() {
               <tbody>
                 {rows.length === 0 && (type === 'products' ? emptyRow(9) : type === 'suppliers' ? emptyRow(4) : emptyRow(6))}
                 {type === 'products' &&
-                  rows.map((row) => (
+                  (rows as ProductRow[]).map((row) => (
                     <tr key={row.id} className="border-b border-[#e2e6ec]">
                       <td className="p-3 font-mono text-xs">{row.sku}</td>
                       <td className="p-3 font-semibold">{row.name}</td>
@@ -287,7 +320,7 @@ export default function LaporanMasterPage() {
                     </tr>
                   ))}
                 {type === 'suppliers' &&
-                  rows.map((row) => (
+                  (rows as SupplierRow[]).map((row) => (
                     <tr key={row.id} className="border-b border-[#e2e6ec]">
                       <td className="p-3 font-mono text-xs">{row.code}</td>
                       <td className="p-3 font-semibold">{row.name}</td>
@@ -296,7 +329,7 @@ export default function LaporanMasterPage() {
                     </tr>
                   ))}
                 {type === 'customers' &&
-                  rows.map((row) => (
+                  (rows as CustomerRow[]).map((row) => (
                     <tr key={row.id} className="border-b border-[#e2e6ec]">
                       <td className="p-3 font-mono text-xs">{row.code}</td>
                       <td className="p-3 font-semibold">{row.name}</td>

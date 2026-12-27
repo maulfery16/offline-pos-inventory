@@ -6,9 +6,9 @@ import { authenticateRole } from '@/core/auth/requireRole';
 import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 import { roundMoney } from '@/shared/utils/currency';
 import { logError } from '@/core/observability/logger';
+import type { MasterType } from '@/features/reports/masterCsv';
 
-const VALID_TYPES = ['products', 'suppliers', 'customers'] as const;
-type MasterType = (typeof VALID_TYPES)[number];
+const VALID_TYPES: readonly MasterType[] = ['products', 'suppliers', 'customers'];
 
 function contains(q: string) {
   return { contains: q, mode: 'insensitive' as const };
@@ -45,11 +45,13 @@ export async function GET(request: NextRequest) {
     ]);
     const stockRows = await prisma.$queryRaw<StockSummaryRow[]>`
       SELECT
-        COALESCE(SUM("currentQty"), 0)::int AS "totalStock",
-        COALESCE(SUM("currentQty" * "unitCost"), 0) AS "totalStockValue"
-      FROM inventory_batches
-      WHERE "tenantId" = ${tenantId}::uuid
-        AND "deletedAt" IS NULL
+        COALESCE(SUM(b."currentQty"), 0)::int AS "totalStock",
+        COALESCE(SUM(b."currentQty" * b."unitCost"), 0) AS "totalStockValue"
+      FROM inventory_batches b
+      JOIN products p ON p.id = b."productId" AND p."tenantId" = b."tenantId"
+      WHERE b."tenantId" = ${tenantId}::uuid
+        AND b."deletedAt" IS NULL
+        AND p."deletedAt" IS NULL
     `;
     const summary = {
       totalStock: stockRows[0]?.totalStock ?? 0,
@@ -73,7 +75,7 @@ export async function GET(request: NextRequest) {
         prisma.product.count({ where }),
         prisma.product.findMany({
           where,
-          orderBy: { name: 'asc' },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
           skip,
           take: limit,
           select: {
@@ -82,9 +84,9 @@ export async function GET(request: NextRequest) {
             name: true,
             itemType: true,
             basePrice: true,
-            categoryRef: { select: { name: true } },
-            brandRef: { select: { name: true } },
-            baseUnit: { select: { code: true } },
+            categoryRef: { select: { name: true, deletedAt: true } },
+            brandRef: { select: { name: true, deletedAt: true } },
+            baseUnit: { select: { code: true, deletedAt: true } },
             inventoryBatches: {
               where: { deletedAt: null },
               select: { currentQty: true, unitCost: true },
@@ -104,9 +106,9 @@ export async function GET(request: NextRequest) {
           sku: row.sku,
           name: row.name,
           itemType: row.itemType,
-          categoryName: row.categoryRef?.name ?? null,
-          brandName: row.brandRef?.name ?? null,
-          unitName: row.baseUnit?.code ?? null,
+          categoryName: row.categoryRef && !row.categoryRef.deletedAt ? row.categoryRef.name : null,
+          brandName: row.brandRef && !row.brandRef.deletedAt ? row.brandRef.name : null,
+          unitName: row.baseUnit && !row.baseUnit.deletedAt ? row.baseUnit.code : null,
           basePrice: Number(row.basePrice),
           stockQty,
           stockValue: roundMoney(stockValue),
@@ -131,7 +133,7 @@ export async function GET(request: NextRequest) {
         prisma.supplier.count({ where }),
         prisma.supplier.findMany({
           where,
-          orderBy: { name: 'asc' },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
           skip,
           take: limit,
           select: { id: true, code: true, name: true, phone: true, email: true },
@@ -158,7 +160,7 @@ export async function GET(request: NextRequest) {
         prisma.customer.count({ where }),
         prisma.customer.findMany({
           where,
-          orderBy: { name: 'asc' },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
           skip,
           take: limit,
           select: {
@@ -167,7 +169,7 @@ export async function GET(request: NextRequest) {
             name: true,
             phone: true,
             email: true,
-            customerGroup: { select: { name: true, discount: true } },
+            customerGroup: { select: { name: true, discount: true, deletedAt: true } },
           },
         }),
       ]);
@@ -178,8 +180,8 @@ export async function GET(request: NextRequest) {
         name: row.name,
         phone: row.phone,
         email: row.email,
-        groupName: row.customerGroup.name,
-        groupDiscount: Number(row.customerGroup.discount),
+        groupName: row.customerGroup.deletedAt ? '-' : row.customerGroup.name,
+        groupDiscount: row.customerGroup.deletedAt ? 0 : Number(row.customerGroup.discount),
       }));
     }
 
