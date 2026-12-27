@@ -71,11 +71,13 @@ export default function LaporanPembelianPage() {
   const [to, setTo] = useState(initialRange.to);
   const [branchScope, setBranchScope] = useState<'current' | 'all'>('current');
   const [data, setData] = useState<PurchaseReport | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
   const [tick, setTick] = useState(0);
 
-  const [pageSize, setPageSize] = useState<PageSize>(10);
+  const [supplierPageSize, setSupplierPageSize] = useState<PageSize>(10);
+  const [itemPageSize, setItemPageSize] = useState<PageSize>(10);
+  const [returnPageSize, setReturnPageSize] = useState<PageSize>(10);
   const [supplierPage, setSupplierPage] = useState(1);
   const [itemPage, setItemPage] = useState(1);
   const [returnPage, setReturnPage] = useState(1);
@@ -131,7 +133,7 @@ export default function LaporanPembelianPage() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `laporan-pembelian-${from}-${to}.csv`;
+    anchor.download = `laporan-pembelian-${data.from}-${data.to}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
   };
@@ -143,7 +145,7 @@ export default function LaporanPembelianPage() {
     cols: React.ReactNode,
     footer?: React.ReactNode,
   ) => (
-    <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
+    <section aria-busy={isLoading} className="bg-white border border-[#e2e6ec] rounded-[14px]">
       <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
         <h2 className="m-0 text-[15px] font-semibold">{title}</h2>
         <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#f7f8fa] text-[#5a6675]">
@@ -243,7 +245,7 @@ export default function LaporanPembelianPage() {
       </div>
 
       {isError && !isLoading && (
-        <div className="flex items-center justify-between gap-3 p-4 rounded-[10px] bg-[#fdf0da] text-[#8a5300] text-[13px]">
+        <div role="alert" className="flex items-center justify-between gap-3 p-4 rounded-[10px] bg-[#fdf0da] text-[#8a5300] text-[13px]">
           <div className="flex gap-2">
             <Info className="w-4 h-4 flex-none mt-0.5" />
             <span>Gagal memuat laporan pembelian. Periksa koneksi internet dan coba lagi.</span>
@@ -260,25 +262,30 @@ export default function LaporanPembelianPage() {
       )}
 
       {/* KPI cards */}
-      <section className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3">
-        {[
-          { label: 'Total pembelian', value: summary?.totalHpp ?? 0, sub: 'Nilai HPP pembelian' },
-          { label: 'Jumlah faktur', value: String(summary?.invoiceCount ?? 0), sub: 'Faktur barang masuk' },
-          { label: 'Total qty', value: String(summary?.totalQty ?? 0), sub: 'Unit diterima' },
-          {
-            label: 'Retur pembelian',
-            value: summary?.totalReturns ?? 0,
-            sub: `${summary?.returnCount ?? 0} retur`,
-          },
-        ].map((card) => (
-          <div key={card.label} className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
-            <span className="text-xs text-[#5a6675]">{card.label}</span>
-            <p className="m-0 mt-1 text-2xl font-bold tabular-nums">
-              {typeof card.value === 'number' ? formatIDR(card.value) : card.value}
-            </p>
-            <span className="text-xs text-[#5a6675]">{card.sub}</span>
-          </div>
-        ))}
+      <section aria-busy={isLoading} className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3">
+        {isLoading && !data
+          ? [1, 2, 3, 4].map((i) => (
+              <div key={i} className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white animate-pulse">
+                <div className="h-3 w-20 bg-[#e2e6ec] rounded mb-3" />
+                <div className="h-7 w-28 bg-[#e2e6ec] rounded" />
+              </div>
+            ))
+          : [
+              { label: 'Total pembelian', value: formatIDR(summary?.totalHpp ?? 0), sub: 'Nilai HPP pembelian' },
+              { label: 'Jumlah faktur', value: String(summary?.invoiceCount ?? 0), sub: 'Faktur barang masuk' },
+              { label: 'Total qty', value: String(summary?.totalQty ?? 0), sub: 'Unit diterima' },
+              {
+                label: 'Retur pembelian',
+                value: formatIDR(summary?.totalReturns ?? 0),
+                sub: `${summary?.returnCount ?? 0} retur`,
+              },
+            ].map((card) => (
+              <div key={card.label} className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
+                <span className="text-xs text-[#5a6675]">{card.label}</span>
+                <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{card.value}</p>
+                <span className="text-xs text-[#5a6675]">{card.sub}</span>
+              </div>
+            ))}
       </section>
 
       {/* Per supplier */}
@@ -287,7 +294,7 @@ export default function LaporanPembelianPage() {
         `${perSupplier.length} supplier`,
         perSupplier.length === 0
           ? emptyRow('Belum ada pembelian pada periode ini.', 4)
-          : paginate(perSupplier, supplierPage, pageSize).map((row) => (
+          : paginate(perSupplier, supplierPage, supplierPageSize).map((row) => (
               <tr key={row.supplierId} className="border-b border-[#e2e6ec]">
                 <td className="p-3 font-semibold">{row.supplierName}</td>
                 <td className="p-3 text-right tabular-nums">{row.invoiceCount}</td>
@@ -304,15 +311,13 @@ export default function LaporanPembelianPage() {
         perSupplier.length > 0 && (
           <TablePagination
             page={supplierPage}
-            pageSize={pageSize}
+            pageSize={supplierPageSize}
             total={perSupplier.length}
-            totalPages={Math.max(1, Math.ceil(perSupplier.length / pageSize))}
+            totalPages={Math.max(1, Math.ceil(perSupplier.length / supplierPageSize))}
             onPageChange={setSupplierPage}
             onPageSizeChange={(size) => {
-              setPageSize(size);
+              setSupplierPageSize(size);
               setSupplierPage(1);
-              setItemPage(1);
-              setReturnPage(1);
             }}
           />
         ),
@@ -324,7 +329,7 @@ export default function LaporanPembelianPage() {
         `${perItem.length} item`,
         perItem.length === 0
           ? emptyRow('Belum ada item pembelian pada periode ini.', 3)
-          : paginate(perItem, itemPage, pageSize).map((row) => (
+          : paginate(perItem, itemPage, itemPageSize).map((row) => (
               <tr key={row.productId} className="border-b border-[#e2e6ec]">
                 <td className="p-3">
                   <span className="font-semibold">{row.productName}</span>
@@ -342,15 +347,13 @@ export default function LaporanPembelianPage() {
         perItem.length > 0 && (
           <TablePagination
             page={itemPage}
-            pageSize={pageSize}
+            pageSize={itemPageSize}
             total={perItem.length}
-            totalPages={Math.max(1, Math.ceil(perItem.length / pageSize))}
+            totalPages={Math.max(1, Math.ceil(perItem.length / itemPageSize))}
             onPageChange={setItemPage}
             onPageSizeChange={(size) => {
-              setPageSize(size);
-              setSupplierPage(1);
+              setItemPageSize(size);
               setItemPage(1);
-              setReturnPage(1);
             }}
           />
         ),
@@ -362,7 +365,7 @@ export default function LaporanPembelianPage() {
         `${returns.length} retur`,
         returns.length === 0
           ? emptyRow('Belum ada retur pembelian pada periode ini.', 4)
-          : paginate(returns, returnPage, pageSize).map((row) => (
+          : paginate(returns, returnPage, returnPageSize).map((row) => (
               <tr key={row.id} className="border-b border-[#e2e6ec]">
                 <td className="p-3 whitespace-nowrap tabular-nums">{formatDateWib(row.creditDate)}</td>
                 <td className="p-3 font-mono text-xs">{row.documentNumber}</td>
@@ -379,14 +382,12 @@ export default function LaporanPembelianPage() {
         returns.length > 0 && (
           <TablePagination
             page={returnPage}
-            pageSize={pageSize}
+            pageSize={returnPageSize}
             total={returns.length}
-            totalPages={Math.max(1, Math.ceil(returns.length / pageSize))}
+            totalPages={Math.max(1, Math.ceil(returns.length / returnPageSize))}
             onPageChange={setReturnPage}
             onPageSizeChange={(size) => {
-              setPageSize(size);
-              setSupplierPage(1);
-              setItemPage(1);
+              setReturnPageSize(size);
               setReturnPage(1);
             }}
           />

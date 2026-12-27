@@ -1,3 +1,5 @@
+import { roundMoney } from '@/shared/utils/currency';
+
 export interface PurchaseBatchLike {
   productId: string;
   initialQty: number;
@@ -74,11 +76,11 @@ export function summarizePurchases(
 
     for (const batch of receipt.batches) {
       const qty = num(batch.initialQty);
-      const value = qty * num(batch.unitCost);
+      const value = roundMoney(qty * num(batch.unitCost));
       totalQty += qty;
-      totalHpp += value;
+      totalHpp = roundMoney(totalHpp + value);
       supplier.totalQty += qty;
-      supplier.totalHpp += value;
+      supplier.totalHpp = roundMoney(supplier.totalHpp + value);
 
       const item = itemMap.get(batch.productId) ?? {
         productId: batch.productId,
@@ -88,14 +90,14 @@ export function summarizePurchases(
         totalHpp: 0,
       };
       item.qty += qty;
-      item.totalHpp += value;
+      item.totalHpp = roundMoney(item.totalHpp + value);
       itemMap.set(batch.productId, item);
     }
     supplierMap.set(receipt.supplierId, supplier);
   }
 
   let totalReturns = 0;
-  for (const credit of credits) totalReturns += num(credit.totalCost);
+  for (const credit of credits) totalReturns = roundMoney(totalReturns + num(credit.totalCost));
 
   return {
     summary: {

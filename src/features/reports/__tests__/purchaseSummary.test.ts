@@ -58,4 +58,22 @@ describe('summarizePurchases', () => {
     expect(result.perItem).toEqual([]);
     expect(result.returns).toEqual([]);
   });
+
+  it('rounds monetary sums to 2 decimals so float artifacts do not leak', () => {
+    const result = summarizePurchases(
+      [
+        {
+          supplierId: 's1',
+          supplier: { name: 'PT A' },
+          batches: [
+            { productId: 'p1', initialQty: 7, unitCost: '19.99', product: { sku: 'A1', name: 'Item A' } },
+          ],
+        },
+      ],
+      [],
+    );
+    expect(result.summary.totalHpp).toBe(139.93);
+    expect(result.perSupplier[0]?.totalHpp).toBe(139.93);
+    expect(result.perItem[0]?.totalHpp).toBe(139.93);
+  });
 });
