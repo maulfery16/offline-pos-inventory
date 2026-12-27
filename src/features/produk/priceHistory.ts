@@ -17,7 +17,7 @@ export interface PriceHistoryChange {
 
 interface PriceHistoryTx {
   priceHistory: {
-    create: (args: { data: Prisma.PriceHistoryUncheckedCreateInput }) => Promise<unknown>;
+    create: (_args: { data: Prisma.PriceHistoryUncheckedCreateInput }) => Promise<unknown>;
   };
 }
 
