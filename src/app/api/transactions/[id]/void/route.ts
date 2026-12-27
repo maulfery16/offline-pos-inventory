@@ -65,10 +65,13 @@ export async function POST(
 
       for (const item of txRow.items) {
         for (const applied of item.batchesApplied) {
-          await tx.inventoryBatch.update({
-            where: { id: applied.inventoryBatchId },
+          const updated = await tx.inventoryBatch.updateMany({
+            where: { id: applied.inventoryBatchId, tenantId, deletedAt: null },
             data: { currentQty: { increment: applied.qtyDeducted } },
           });
+          if (updated.count === 0) {
+            return { kind: 'batch_gone' as const };
+          }
           await recordMovement(tx, {
             tenantId,
             branchId: txRow.branchId,
@@ -105,6 +108,12 @@ export async function POST(
     }
     if (result.kind === 'replayed') {
       return NextResponse.json({ success: true, replayed: true });
+    }
+    if (result.kind === 'batch_gone') {
+      return NextResponse.json(
+        { error: 'Stok batch tidak lagi tersedia untuk dibatalkan' },
+        { status: 409 },
+      );
     }
 
     await writeAudit({

@@ -2,6 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   typedRoutes: false,
+  poweredByHeader: false,
   async headers() {
     const isDev = process.env.NODE_ENV === 'development';
     const csp = [
