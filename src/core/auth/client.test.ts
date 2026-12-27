@@ -80,7 +80,7 @@ describe('apiFetch session renewal', () => {
     vi.stubGlobal('fetch', fetchMock);
     storage.set('sessionInfo', JSON.stringify({ role: 'kasir', expiresAt: Date.now() + 60_000 }));
 
-    const res = await apiFetch('/api/auth/verify-admin-pin', { method: 'POST' });
+    const res = await apiFetch('/api/auth/pin-verify', { method: 'POST' });
 
     expect(res.status).toBe(401);
     expect(fetchMock).toHaveBeenCalledTimes(1);

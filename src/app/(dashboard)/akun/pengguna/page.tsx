@@ -458,8 +458,7 @@ export default function PenggunaPengaturanPage() {
             </div>
             {role === 'admin' && (
               <p className="mt-2 text-[11px] text-[#5a6675]">
-                Admin masuk dengan email dan kata sandi. PIN 4–6 digit dipakai untuk otorisasi
-                aksi sensitif di kasir.
+                Admin masuk dengan email dan kata sandi.
               </p>
             )}
             <div className="mt-3 flex items-center gap-2">

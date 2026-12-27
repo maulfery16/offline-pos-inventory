@@ -116,7 +116,6 @@ test('admin login uses selected branch, manages cashiers, and is blocked from an
   await expect(page.getByRole('group', { name: 'Filter role pengguna' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Tambah Kasir' })).toBeVisible();
   await page.goto('/akun/keamanan');
-  await expect(page.getByRole('heading', { name: 'PIN Otorisasi Admin/Owner' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Ganti Kata Sandi' })).toBeVisible();
 
   await page.goto('/inventaris/opname');
@@ -206,20 +205,8 @@ test('customer group discount and cashier attribution show up in POS and REST ch
 });
 
 
-test('manual discount requires admin approval, supports rounding and QRIS reference', async ({ browser }) => {
+test('manual discount supports rounding and QRIS reference', async ({ browser }) => {
   const stamp = Date.now();
-  const adminContext = await browser.newContext();
-  const adminPage = await adminContext.newPage();
-  await registerDevice(adminPage, `E2E Manual Admin ${stamp}`);
-  await adminPage.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
-  await adminPage.getByLabel('Email kerja').fill('siti@rbbl.id');
-  await adminPage.locator('#password').fill('admin123');
-  await adminPage.getByRole('button', { name: 'Masuk ke dasbor' }).click();
-  await expect(adminPage).toHaveURL(/\/inventaris$/);
-  const adminUserId = await adminPage.evaluate(() => JSON.parse(localStorage.getItem('sessionInfo') || '{}').userId);
-  const setPin = await adminPage.request.patch(`/api/users/${adminUserId}`, { data: { pin: '4321' } });
-  expect(setPin.status()).toBe(200);
-  await adminContext.close();
 
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -234,10 +221,6 @@ test('manual discount requires admin approval, supports rounding and QRIS refere
   await product.click();
 
   await page.locator('#manual-discount').fill('500');
-  await page.getByRole('button', { name: 'Otorisasi' }).click();
-  await page.locator('#discount-pin').fill('4321');
-  await page.getByRole('button', { name: 'Setujui diskon' }).click();
-  await expect(page.getByText(/✓ Siti Rahayu/)).toBeVisible();
 
   await page.getByRole('button', { name: 'QRIS', exact: true }).click();
   await page.locator('#payment-reference').fill('QRIS-12345');

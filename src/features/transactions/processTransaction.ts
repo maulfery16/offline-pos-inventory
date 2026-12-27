@@ -6,7 +6,6 @@ import { resolveSellingPrice, type PriceTierRule } from '@/features/pos/priceRes
 import { resolveBranchPricing, selectPriceTiers } from '@/features/produk/branchPricing';
 import { isValidRoundingAmount } from '@/features/transactions/rounding';
 import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
-import { verifyJWT } from '@/core/auth';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAYMENT_METHODS = new Set(['tunai', 'qris', 'kartu']);
@@ -32,7 +31,6 @@ export interface OnlineTransactionInput {
   paymentReference?: string | null;
   manualDiscountAmount?: number;
   roundingAmount?: number;
-  discountApproval?: string | null;
   cashReceived?: number;
   expectedTotal: number;
   items: OnlineTransactionItemInput[];
@@ -400,50 +398,6 @@ export async function applyOnlineTransaction(
       discountPercent > 0 ? calculateDiscount(subtotal, discountPercent).discountAmount : 0;
 
     const manualDiscount = roundMoney(input.manualDiscountAmount ?? 0);
-    let approvedBy: string | null = null;
-    if (manualDiscount > 0.01) {
-      if (typeof input.discountApproval !== 'string' || !input.discountApproval.trim()) {
-        throw new TransactionServiceError(
-          400,
-          'DISCOUNT_APPROVAL_REQUIRED',
-          'Diskon manual memerlukan otorisasi admin',
-        );
-      }
-      let approval;
-      try {
-        approval = await verifyJWT(input.discountApproval);
-      } catch {
-        throw new TransactionServiceError(
-          400,
-          'INVALID_DISCOUNT_APPROVAL',
-          'Otorisasi diskon manual tidak valid atau kedaluwarsa',
-        );
-      }
-      if (
-        approval.role !== 'approval' ||
-        approval.action !== 'manual_discount' ||
-        approval.tenantId !== tenantId ||
-        approval.branchId !== branchId ||
-        approval.deviceId !== deviceId ||
-        !approval.userId
-      ) {
-        throw new TransactionServiceError(400, 'INVALID_DISCOUNT_APPROVAL', 'Otorisasi diskon manual tidak valid');
-      }
-      const approver = await prismaTx.user.findFirst({
-        where: {
-          id: approval.userId,
-          tenantId,
-          isActive: true,
-          deletedAt: null,
-          OR: [{ role: 'owner' }, { role: 'admin', branchId }],
-        },
-        select: { id: true },
-      });
-      if (!approver) {
-        throw new TransactionServiceError(400, 'INVALID_DISCOUNT_APPROVAL', 'Pemberi otorisasi diskon manual tidak aktif');
-      }
-      approvedBy = approver.id;
-    }
     if (manualDiscount > Math.max(0, subtotal - groupDiscount)) {
       throw new TransactionServiceError(400, 'INVALID_DISCOUNT', 'Diskon manual melebihi total transaksi');
     }
@@ -505,7 +459,7 @@ export async function applyOnlineTransaction(
         totalAmount: serverTotal,
         discountAmount: totalDiscount,
         manualDiscountAmount: manualDiscount,
-        discountApprovedBy: approvedBy,
+        discountApprovedBy: null,
         roundingAmount: rounding,
         paymentMethod,
         paymentReference,

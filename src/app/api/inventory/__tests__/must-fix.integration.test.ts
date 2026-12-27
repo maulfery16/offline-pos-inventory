@@ -1,8 +1,7 @@
 /**
  * DB-backed tests for production hardening:
  * REST checkout attributes/discounts/void, shift open/close parity,
- * admin PIN verification, profit range/branch scope, user PIN reset, and
- * owner branch login.
+ * profit range/branch scope, user PIN reset, and owner branch login.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +15,6 @@ import { GET as recentGet } from '../../transactions/recent/route';
 import { POST as shiftClosePost } from '../../reports/shift/close/route';
 import { GET as shiftOpenGet } from '../../reports/shift/open/route';
 import { GET as profitGet } from '../../reports/profit/route';
-import { POST as verifyAdminPinPost } from '../../auth/verify-admin-pin/route';
 import { POST as loginPost } from '../../auth/login/route';
 import { POST as usersPost } from '../../users/route';
 import { PATCH as userPatch } from '../../users/[id]/route';
@@ -254,27 +252,6 @@ describe.skipIf(!run)('production must-fix integration', () => {
     created.push(() => prisma.shiftReport.deleteMany({ where: { closedByDeviceId: fx.device2Id } }));
   });
 
-  it('verifies admin/owner PIN without minting a session cookie', async () => {
-    const request = (pin: string) =>
-      verifyAdminPinPost(
-        new NextRequest('http://localhost/api/auth/verify-admin-pin', {
-          method: 'POST',
-          headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
-          body: JSON.stringify({ pin }),
-        }),
-      );
-    const ok = await request('654321');
-    expect(ok.status).toBe(200);
-    expect(ok.headers.get('set-cookie')).toBeNull();
-    const bad = await request('7777');
-    expect(bad.status).toBe(401);
-    const audit = await prisma.auditLog.findFirst({
-      where: { tenantId: fx.tenantId, action: 'auth.verify_admin_pin' },
-      orderBy: { createdAt: 'desc' },
-    });
-    expect(audit?.userId).toBe(fx.adminId);
-  });
-
   it('restricts profit report to owner and filters by WIB day', async () => {
     const txId = randomUUID();
     const tx = await prisma.transaction.create({
@@ -501,7 +478,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     expect(device?.lastSeenAt).not.toBeNull();
   });
 
-  it('requires admin approval token for manual discount and stores rounding/reference', async () => {
+  it('stores manual discount, rounding, and reference without approval', async () => {
     const stamp = Date.now().toString(36).toUpperCase();
     const product = await prisma.product.create({
       data: {
@@ -528,7 +505,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     });
 
     const headers = headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken);
-    const makeSale = (txId: string, approval?: string) =>
+    const makeSale = (txId: string) =>
       transactionsPost(
         new NextRequest('http://localhost/api/transactions', {
           method: 'POST',
@@ -539,39 +516,21 @@ describe.skipIf(!run)('production must-fix integration', () => {
             paymentReference: 'QRIS-123',
             manualDiscountAmount: 300,
             roundingAmount: 50,
-            discountApproval: approval,
             expectedTotal: 1800,
             items: [{ productId: product.id, unitId: null, quantity: 2, sellingPrice: 1025 }],
           }),
         }),
       );
 
-    const deniedTx = randomUUID();
-    cleanupTx.push(deniedTx);
-    const deniedRes = await makeSale(deniedTx);
-    expect(deniedRes.status).toBe(400);
-    expect((await deniedRes.json()).code).toBe('DISCOUNT_APPROVAL_REQUIRED');
-    expect(await prisma.transaction.findUnique({ where: { id: deniedTx } })).toBeNull();
-
-    const pinRes = await verifyAdminPinPost(
-      new NextRequest('http://localhost/api/auth/verify-admin-pin', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ pin: '654321' }),
-      }),
-    );
-    const pinJson = await pinRes.json();
-    expect(pinJson.approvalToken).toBeTruthy();
-
     const okTx = randomUUID();
     cleanupTx.push(okTx);
-    const okRes = await makeSale(okTx, pinJson.approvalToken);
+    const okRes = await makeSale(okTx);
     expect(okRes.status).toBe(201);
     const saved = await prisma.transaction.findUnique({ where: { id: okTx } });
     expect(Number(saved?.totalAmount)).toBe(1800);
     expect(Number(saved?.manualDiscountAmount)).toBe(300);
     expect(Number(saved?.roundingAmount)).toBe(50);
-    expect(saved?.discountApprovedBy).toBe(fx.adminId);
+    expect(saved?.discountApprovedBy).toBeNull();
     expect(saved?.paymentReference).toBe('QRIS-123');
 
     const recent = await recentGet(new NextRequest('http://localhost/api/transactions/recent', { headers }));

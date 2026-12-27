@@ -1,6 +1,6 @@
 /**
  * DB-backed tests for branch scoping: branches/users/devices/audit-logs,
- * shift history, strict non-owner branch login, and branch-scoped admin PIN.
+ * shift history, and strict non-owner branch login.
  * Opt-in: `npm run test:db`.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,7 +16,6 @@ import { GET as devicesGet } from '../../devices/route';
 import { DELETE as deviceDelete } from '../../devices/[id]/route';
 import { GET as auditLogsGet } from '../../audit-logs/route';
 import { GET as shiftHistoryGet } from '../../reports/shift/route';
-import { POST as verifyAdminPinPost } from '../../auth/verify-admin-pin/route';
 import { POST as loginPost } from '../../auth/login/route';
 import { POST as pinVerifyPost } from '../../auth/pin-verify/route';
 
@@ -570,7 +569,7 @@ describe.skipIf(!run)('branch scope integration', () => {
     expect((await ownerOther.json()).data.map((s: { totalRevenue: number }) => s.totalRevenue)).toEqual([200]);
   });
 
-  it('rejects legacy non-owner users with null branch and scopes admin PIN to branch', async () => {
+  it('rejects legacy non-owner users with null branch', async () => {
     const pinVerify = await pinVerifyPost(
       new NextRequest('http://localhost/api/auth/pin-verify', {
         method: 'POST',
@@ -599,23 +598,5 @@ describe.skipIf(!run)('branch scope integration', () => {
       }),
     );
     expect(legacyLogin.status).toBe(403);
-
-    const crossPin = await verifyAdminPinPost(
-      new NextRequest('http://localhost/api/auth/verify-admin-pin', {
-        method: 'POST',
-        headers: headersFor(fx.branch1Id, fx.device1Id, fx.admin1Token),
-        body: JSON.stringify({ pin: '1234' }),
-      }),
-    );
-    expect(crossPin.status).toBe(401);
-
-    const ownPin = await verifyAdminPinPost(
-      new NextRequest('http://localhost/api/auth/verify-admin-pin', {
-        method: 'POST',
-        headers: headersFor(fx.branch1Id, fx.device1Id, fx.admin1Token),
-        body: JSON.stringify({ pin: '5678' }),
-      }),
-    );
-    expect(ownPin.status).toBe(200);
   });
 });

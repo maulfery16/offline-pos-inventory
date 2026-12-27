@@ -68,7 +68,7 @@ export async function authenticateRequest(request: NextRequest): Promise<AuthRes
       payload = null;
     }
   }
-  if (!payload || payload.role === 'approval') {
+  if (!payload) {
     return { ok: false, response: unauthorized() };
   }
 
@@ -132,7 +132,7 @@ export async function authenticateSession(
   if (!payload && bearerToken) {
     try { payload = await verifyJWT(bearerToken, verifyOptions); } catch { payload = null; }
   }
-  if (!payload || payload.role === 'approval') {
+  if (!payload) {
     return { ok: false, response: unauthorized() };
   }
   const [device, activeUser] = await Promise.all([
