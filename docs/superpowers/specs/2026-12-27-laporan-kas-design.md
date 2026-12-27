@@ -14,8 +14,8 @@ not keep growing into one giant page.
 1. New page `/laporan-kas` (owner-only) showing cash-drawer mutations from
    `CashDrawerEntry` plus a summary tied to sales and shift closes.
 2. New API `GET /api/reports/cash` backing the page.
-3. Rename the existing profit report route `/laporan` → `/laporan-laba`;
-   `/laporan` stays as a redirect to `/laporan-laba`.
+3. Rename the existing profit report route `/laporan` → `/laporan-laba`
+   (no redirect left at `/laporan`).
 4. Sidebar: add "Laporan Kas" (`/laporan-kas`) and a new group label
    "Laporan" replacing "Analitik" (also applies to "Riwayat Transaksi").
 
@@ -97,7 +97,7 @@ Response:
 ### Navigation & route rename
 
 - Move `src/app/(dashboard)/laporan/page.tsx` → `laporan-laba/page.tsx`.
-- `src/app/(dashboard)/laporan/page.tsx` becomes `redirect('/laporan-laba')`.
+  Delete the old `laporan` route directory (no redirect page).
 - Update `/laporan` references in `src/app/masuk/page.tsx` and
   `src/core/auth/useRequireAuth.ts` to `/laporan-laba`.
 - `RetailShell.tsx`: `Laporan Laba` → `/laporan-laba`, new `Laporan Kas` →
