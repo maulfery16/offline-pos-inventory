@@ -9,8 +9,7 @@ import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { formatIDR } from '@/shared/utils';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
-
-type Period = 'today' | 'week' | 'month';
+import { defaultReportRange } from '@/features/reports/reportRange';
 
 interface ReportItem {
   productId: string;
@@ -80,30 +79,11 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-function wibDate(ms: number): string {
-  return new Date(ms + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
-}
-
-function getPeriodRange(period: Period): { from: string; to: string } {
-  const today = wibDate(Date.now());
-  const startOfTodayWib = new Date(`${today}T00:00:00+07:00`).getTime();
-  const days = period === 'today' ? 0 : period === 'week' ? 6 : 29;
-  return {
-    from: wibDate(startOfTodayWib - days * 86_400_000),
-    to: today,
-  };
-}
-
-function periodLabel(period: Period) {
-  if (period === 'today') return 'Hari ini';
-  if (period === 'week') return '7 hari';
-  return '30 hari';
-}
-
 export default function LaporanPage() {
   useRequireAuth(['owner']);
   const sessionInfo = getSessionInfo();
-  const [period, setPeriod] = useState<Period>('week');
+  const [from, setFrom] = useState(() => defaultReportRange().from);
+  const [to, setTo] = useState(() => defaultReportRange().to);
   const [branchScope, setBranchScope] = useState<'current' | 'all'>('current');
   const [resolveNote, setResolveNote] = useState('');
   const [resolvingId, setResolvingId] = useState<string | null>(null);
@@ -145,7 +125,6 @@ export default function LaporanPage() {
 
   const fetchReport = () => {
     if (sessionInfo?.role !== 'owner') return;
-    const { from, to } = getPeriodRange(period);
     setIsLoadingReport(true);
     setIsErrorReport(false);
     const scopeQuery = sessionInfo?.role === 'owner' && branchScope === 'all' ? '&branchId=all' : '';
@@ -162,7 +141,7 @@ export default function LaporanPage() {
   useEffect(() => {
     fetchReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [period, branchScope]);
+  }, [from, to, branchScope]);
 
   useEffect(() => {
     fetchShiftHistory();
@@ -186,7 +165,7 @@ export default function LaporanPage() {
   const exportCsv = () => {
     if (!reportData) return;
     const lines = [
-      ['Tanggal', getPeriodRange(period).from + ' s/d ' + getPeriodRange(period).to].join(','),
+      ['Tanggal', from + ' s/d ' + to].join(','),
       ['Total Penjualan', reportData.totalRevenue].join(','),
       ['HPP', reportData.totalCOGS].join(','),
       ['Laba Kotor', reportData.grossProfit].join(','),
@@ -202,7 +181,7 @@ export default function LaporanPage() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `laporan-laba-${getPeriodRange(period).from}-${getPeriodRange(period).to}.csv`;
+    anchor.download = `laporan-laba-${from}-${to}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
   };
@@ -323,7 +302,7 @@ export default function LaporanPage() {
           <div className="p-4 border border-[#e2e6ec] rounded-[14px] bg-white">
             <span className="text-xs text-[#5a6675]">Rata-rata nilai transaksi</span>
             <p className="m-0 mt-1 text-2xl font-bold tabular-nums">{formatIDR(basket)}</p>
-            <span className="text-xs text-[#5a6675]">{trxCount} transaksi · {periodLabel(period)}</span>
+            <span className="text-xs text-[#5a6675]">{trxCount} transaksi · {from} – {to}</span>
           </div>
         </section>
       )}
@@ -340,25 +319,25 @@ export default function LaporanPage() {
             </div>
           </div>
           <div className="p-4 lg:p-5">
-            <div className="flex flex-wrap gap-1 p-1 mb-4 bg-[#f7f8fa] rounded-[10px]">
-              {([
-                { key: 'today' as Period, label: 'Hari ini' },
-                { key: 'week' as Period, label: '7 hari' },
-                { key: 'month' as Period, label: '30 hari' },
-              ]).map((p) => (
-                <button
-                  key={p.key}
-                  type="button"
-                  onClick={() => { setPeriod(p.key); setProductPage(1); }}
-                  aria-pressed={period === p.key}
-                  className={cn(
-                    'min-h-[38px] px-3 text-[13px] font-medium rounded-[6px] cursor-pointer transition-colors',
-                    period === p.key ? 'bg-white text-[#182230] font-semibold shadow-sm' : 'text-[#5a6675]'
-                  )}
-                >
-                  {p.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2 mb-4">
+              <label className="flex items-center gap-2 text-[13px] text-[#5a6675]">
+                Dari
+                <input
+                  type="date"
+                  value={from}
+                  onChange={(e) => { setFrom(e.target.value); if (e.target.value > to) setTo(e.target.value); setProductPage(1); }}
+                  className="min-h-[38px] px-3 text-[13px] border border-[#cbd2dc] rounded-[8px] focus:outline-none focus:border-[#0f6d5f]"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-[13px] text-[#5a6675]">
+                Sampai
+                <input
+                  type="date"
+                  value={to}
+                  onChange={(e) => { setTo(e.target.value); if (e.target.value < from) setFrom(e.target.value); setProductPage(1); }}
+                  className="min-h-[38px] px-3 text-[13px] border border-[#cbd2dc] rounded-[8px] focus:outline-none focus:border-[#0f6d5f]"
+                />
+              </label>
             </div>
 
             {/* Chart skeleton */}
@@ -392,7 +371,7 @@ export default function LaporanPage() {
                     ))}
                   </div>
                   <p className="text-xs text-[#5a6675] m-0">
-                    Total {formatIDR(totalRevenue)} penjualan · {formatIDR(grossProfit)} laba kotor · {periodLabel(period)}
+                    Total {formatIDR(totalRevenue)} penjualan · {formatIDR(grossProfit)} laba kotor · {from} – {to}
                   </p>
                 </div>
               );
