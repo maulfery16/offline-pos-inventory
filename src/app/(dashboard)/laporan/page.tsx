@@ -9,7 +9,7 @@ import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { formatIDR } from '@/shared/utils';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
-import { defaultReportRange } from '@/features/reports/reportRange';
+import { applyDateChange, defaultReportRange } from '@/features/reports/reportRange';
 
 interface ReportItem {
   productId: string;
@@ -125,6 +125,7 @@ export default function LaporanPage() {
 
   const fetchReport = () => {
     if (sessionInfo?.role !== 'owner') return;
+    if (!from || !to) return;
     setIsLoadingReport(true);
     setIsErrorReport(false);
     const scopeQuery = sessionInfo?.role === 'owner' && branchScope === 'all' ? '&branchId=all' : '';
@@ -163,7 +164,7 @@ export default function LaporanPage() {
   const basket = trxCount > 0 ? totalRevenue / trxCount : 0;
 
   const exportCsv = () => {
-    if (!reportData) return;
+    if (!reportData || !from || !to) return;
     const lines = [
       ['Tanggal', from + ' s/d ' + to].join(','),
       ['Total Penjualan', reportData.totalRevenue].join(','),
@@ -324,8 +325,9 @@ export default function LaporanPage() {
                 Dari
                 <input
                   type="date"
+                  required
                   value={from}
-                  onChange={(e) => { setFrom(e.target.value); if (e.target.value > to) setTo(e.target.value); setProductPage(1); }}
+                  onChange={(e) => { const next = applyDateChange({ from, to }, 'from', e.target.value); if (!next) return; setFrom(next.from); setTo(next.to); setProductPage(1); }}
                   className="min-h-[38px] px-3 text-[13px] border border-[#cbd2dc] rounded-[8px] focus:outline-none focus:border-[#0f6d5f]"
                 />
               </label>
@@ -333,8 +335,9 @@ export default function LaporanPage() {
                 Sampai
                 <input
                   type="date"
+                  required
                   value={to}
-                  onChange={(e) => { setTo(e.target.value); if (e.target.value < from) setFrom(e.target.value); setProductPage(1); }}
+                  onChange={(e) => { const next = applyDateChange({ from, to }, 'to', e.target.value); if (!next) return; setFrom(next.from); setTo(next.to); setProductPage(1); }}
                   className="min-h-[38px] px-3 text-[13px] border border-[#cbd2dc] rounded-[8px] focus:outline-none focus:border-[#0f6d5f]"
                 />
               </label>
@@ -435,19 +438,17 @@ export default function LaporanPage() {
                 ))}
               </div>
             )}
+            {(reportData?.customerBreakdown?.length ?? 0) > 0 && (
             <div className="mt-4 grid gap-2">
               <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[#5a6675]">Penjualan per pelanggan</p>
-              {(reportData?.customerBreakdown?.length ?? 0) === 0 ? (
-                <p className="m-0 text-xs text-[#5a6675]">Belum ada data pelanggan untuk periode ini.</p>
-              ) : (
-                reportData!.customerBreakdown!.slice(0, 5).map((row) => (
-                  <div key={row.customerId ?? 'unknown'} className="flex items-baseline justify-between gap-3 text-[13px]">
-                    <span className="text-[#5a6675]">{row.customerName} · {row.transactionCount} trx</span>
-                    <strong className="tabular-nums">{formatIDR(row.totalRevenue)}</strong>
-                  </div>
-                ))
-              )}
+              {reportData!.customerBreakdown!.slice(0, 5).map((row) => (
+                <div key={row.customerId ?? 'unknown'} className="flex items-baseline justify-between gap-3 text-[13px]">
+                  <span className="text-[#5a6675]">{row.customerName} · {row.transactionCount} trx</span>
+                  <strong className="tabular-nums">{formatIDR(row.totalRevenue)}</strong>
+                </div>
+              ))}
             </div>
+            )}
             <div className="mt-4 grid gap-2">
               <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[#5a6675]">Penjualan per cabang</p>
               {(reportData?.branchBreakdown?.length ?? 0) === 0 ? (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultReportRange, wibDate } from '../reportRange';
+import { applyDateChange, defaultReportRange, wibDate } from '../reportRange';
 
 describe('wibDate', () => {
   it('rolls the date forward on the WIB boundary', () => {
@@ -20,6 +20,30 @@ describe('defaultReportRange', () => {
     expect(defaultReportRange(Date.UTC(2026, 11, 2, 0, 0, 0))).toEqual({
       from: '2026-11-26',
       to: '2026-12-02',
+    });
+  });
+});
+
+describe('applyDateChange', () => {
+  const current = { from: '2026-12-21', to: '2026-12-27' };
+
+  it('ignores an empty or malformed value so the range never goes blank', () => {
+    expect(applyDateChange(current, 'from', '')).toBeNull();
+    expect(applyDateChange(current, 'to', '')).toBeNull();
+    expect(applyDateChange(current, 'to', '2026-12')).toBeNull();
+  });
+
+  it('clamps the other bound when from passes to', () => {
+    expect(applyDateChange(current, 'from', '2026-12-30')).toEqual({
+      from: '2026-12-30',
+      to: '2026-12-30',
+    });
+  });
+
+  it('clamps the other bound when to precedes from', () => {
+    expect(applyDateChange(current, 'to', '2026-12-10')).toEqual({
+      from: '2026-12-10',
+      to: '2026-12-10',
     });
   });
 });
