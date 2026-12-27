@@ -17,6 +17,10 @@ import { setSessionCookie, SESSION_MAX_AGE_SECONDS } from '@/core/auth/session';
 import { writeAudit } from '@/core/audit/logAudit';
 import { logError } from '@/core/observability/logger';
 
+// Fixed hash compared when the user is absent, so response timing stays
+// constant whether or not the user id exists.
+const DUMMY_BCRYPT_HASH = '$2a$10$5zxzkDq6rEHLD6hNet0f..5TYd.zynJl.X8QVSrROalFzbq4QKRem';
+
 
 export async function POST(request: NextRequest) {
   try {
@@ -55,6 +59,9 @@ export async function POST(request: NextRequest) {
     if (typeof userId !== 'string' || typeof pin !== 'string' || !userId || !pin) {
       return NextResponse.json({ error: 'Missing required fields: userId, pin' }, { status: 400 });
     }
+    if (!/^\d{4,6}$/.test(pin)) {
+      return NextResponse.json({ error: 'PIN harus 4–6 digit angka' }, { status: 400 });
+    }
 
     const limitKey = rateLimitKey(request, 'pin', userId);
     const limit = await checkRateLimit(limitKey);
@@ -71,15 +78,16 @@ export async function POST(request: NextRequest) {
     });
 
     if (!user) {
+      await bcrypt.compare(pin, DUMMY_BCRYPT_HASH);
       await recordRateLimitFailure(limitKey);
-      return NextResponse.json({ error: 'User not found' }, { status: 401 });
+      return NextResponse.json({ error: 'PIN salah' }, { status: 401 });
     }
 
     // Verify PIN
     const pinValid = await bcrypt.compare(pin, user.pinHash);
     if (!pinValid) {
       await recordRateLimitFailure(limitKey);
-      return NextResponse.json({ error: 'Invalid PIN' }, { status: 401 });
+      return NextResponse.json({ error: 'PIN salah' }, { status: 401 });
     }
     await clearRateLimit(limitKey);
     if (user.role !== 'owner' && user.branchId !== branchId) {

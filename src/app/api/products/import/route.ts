@@ -7,10 +7,12 @@ import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
 import { writeAudit } from '@/core/audit/logAudit';
+import { xlsxUncompressedSize } from '@/features/produk/xlsxSize';
 
 const MAX_PRODUCTS = 1000;
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 const MAX_IMPORT_ROWS = 5000;
+const MAX_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
 
 interface ImportError {
   row: number;
@@ -54,6 +56,13 @@ export async function POST(request: NextRequest) {
     }
 
     const buffer = Buffer.from(await (file as Blob).arrayBuffer());
+    const uncompressed = xlsxUncompressedSize(buffer);
+    if (uncompressed > MAX_UNCOMPRESSED_BYTES) {
+      return NextResponse.json(
+        { error: 'Ukuran file setelah diekstrak terlalu besar' },
+        { status: 413 },
+      );
+    }
     let matrix: unknown[][];
     try {
       matrix = (await readXlsxFile(buffer)) as unknown as unknown[][];
@@ -472,9 +481,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ created, updated, skipped, errors });
   } catch (error) {
     logError('[POST /api/products/import]', error);
-    return NextResponse.json(
-      { error: 'Internal server error', message: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

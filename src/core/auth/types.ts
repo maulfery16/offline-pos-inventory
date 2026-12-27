@@ -22,4 +22,6 @@ export interface JWTPayload {
   userName?: string;
   /** Epoch ms when the session started; refresh cannot extend past the 24h absolute cap. */
   sessionStartedAt?: number;
+  /** Epoch ms when the device token was first issued; refresh cannot extend past the 90d absolute cap. */
+  deviceIssuedAt?: number;
 }

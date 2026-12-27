@@ -491,12 +491,7 @@ export async function POST(request: NextRequest) {
         { status: 409 },
       );
     }
-    const message = error instanceof Error ? error.message : 'Internal server error';
     logError('[POST /api/inbound]', error);
-    const isClientError = message.includes('not found') || message.includes('Invalid item');
-    return NextResponse.json(
-      { error: message },
-      { status: isClientError ? 400 : 500 }
-    );
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

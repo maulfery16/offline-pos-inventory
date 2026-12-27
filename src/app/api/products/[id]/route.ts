@@ -30,8 +30,8 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
-    const product = await prisma.product.findUnique({
-      where: { id: id },
+    const product = await prisma.product.findFirst({
+      where: { id: id, tenantId, deletedAt: null },
       include: {
         categoryRef: { select: { id: true, name: true } },
         brandRef:    { select: { id: true, name: true } },
@@ -67,7 +67,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       },
     });
 
-    if (!product || product.tenantId !== tenantId || product.deletedAt !== null) {
+    if (!product) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
@@ -287,8 +287,8 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     // 9. Atomic transaction
     await prisma.$transaction(async (tx) => {
       // Update master identity (pricing lives per branch)
-      await tx.product.update({
-        where: { id: id },
+      await tx.product.updateMany({
+        where: { id: id, tenantId },
         data: {
           sku:         data.sku,
           name:        data.name,

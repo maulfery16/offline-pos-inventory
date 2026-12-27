@@ -53,9 +53,24 @@ const h = vi.hoisted(() => {
           ),
         };
       },
-      findFirst: async ({ where }: any) => {
+      findFirst: async ({ where, include }: any) => {
         const p = state.products.find((r) => matches(r, where));
-        return p ? { ...p } : null;
+        if (!p) return null;
+        if (!include) return { ...p };
+        return {
+          ...p,
+          categoryRef: null,
+          brandRef: null,
+          unitRef: null,
+          baseUnit: null,
+          unitConversions: state.conversions.filter(
+            (c) => c.productId === p.id && c.deletedAt === null,
+          ),
+          priceTiers: state.tiers.filter((t) => t.productId === p.id && !t.deletedAt),
+          branchProducts: state.productBranches.filter(
+            (b) => b.productId === p.id && b.branchId === 'branch-1',
+          ),
+        };
       },
       create: async ({ data }: any) => {
         if (state.failOn.has('product.create')) throw new Error('injected failure');

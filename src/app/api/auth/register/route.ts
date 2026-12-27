@@ -16,6 +16,11 @@ import {
   recordRateLimitFailure,
 } from '@/core/auth/rateLimit';
 
+// Fixed hash compared when a lookup fails, so response timing stays constant
+// across the "not found" and "wrong password" branches.
+const DUMMY_BCRYPT_HASH = '$2a$10$5zxzkDq6rEHLD6hNet0f..5TYd.zynJl.X8QVSrROalFzbq4QKRem';
+const INVALID_CREDENTIALS = 'Kredensial tidak valid';
+
 
 export async function POST(request: NextRequest) {
   try {
@@ -37,6 +42,15 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    if (tenantCode.length > 50 || branchCode.length > 50 || deviceName.length > 255) {
+      return NextResponse.json(
+        { error: 'Kode toko/cabang atau nama perangkat terlalu panjang' },
+        { status: 400 }
+      );
+    }
+    if (adminPassword.length > 72) {
+      return NextResponse.json({ error: 'Kata sandi admin terlalu panjang' }, { status: 400 });
+    }
 
     const limitKey = rateLimitKey(request, 'register', tenantCode);
     const limit = await checkRateLimit(limitKey);
@@ -47,8 +61,9 @@ export async function POST(request: NextRequest) {
       where: { code: tenantCode, deletedAt: null },
     });
     if (!tenant) {
+      await bcrypt.compare(adminPassword, DUMMY_BCRYPT_HASH);
       await recordRateLimitFailure(limitKey);
-      return NextResponse.json({ error: 'Tenant not found' }, { status: 401 });
+      return NextResponse.json({ error: INVALID_CREDENTIALS }, { status: 401 });
     }
 
     // Find branch by code within tenant
@@ -56,8 +71,9 @@ export async function POST(request: NextRequest) {
       where: { tenantId: tenant.id, code: branchCode, deletedAt: null },
     });
     if (!branch) {
+      await bcrypt.compare(adminPassword, DUMMY_BCRYPT_HASH);
       await recordRateLimitFailure(limitKey);
-      return NextResponse.json({ error: 'Branch not found' }, { status: 401 });
+      return NextResponse.json({ error: INVALID_CREDENTIALS }, { status: 401 });
     }
 
     // Verify admin password
@@ -65,14 +81,15 @@ export async function POST(request: NextRequest) {
       where: { tenantId: tenant.id },
     });
     if (!tenantAdmin) {
+      await bcrypt.compare(adminPassword, DUMMY_BCRYPT_HASH);
       await recordRateLimitFailure(limitKey);
-      return NextResponse.json({ error: 'Admin not configured for this tenant' }, { status: 401 });
+      return NextResponse.json({ error: INVALID_CREDENTIALS }, { status: 401 });
     }
 
     const passwordValid = await bcrypt.compare(adminPassword, tenantAdmin.passwordHash);
     if (!passwordValid) {
       await recordRateLimitFailure(limitKey);
-      return NextResponse.json({ error: 'Invalid admin password' }, { status: 401 });
+      return NextResponse.json({ error: INVALID_CREDENTIALS }, { status: 401 });
     }
     await clearRateLimit(limitKey);
 
@@ -96,6 +113,7 @@ export async function POST(request: NextRequest) {
         branchId: branch.id,
         deviceId: device.id,
         role: 'device',
+        deviceIssuedAt: Date.now(),
       },
       '30d'
     );

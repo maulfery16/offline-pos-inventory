@@ -87,10 +87,11 @@ export async function PATCH(
 
     // Note: code is NOT updatable per Requirement 10.3
 
-    const updated = await prisma.customerGroup.update({
-      where: { id },
+    await prisma.customerGroup.updateMany({
+      where: { id, tenantId },
       data: updateData,
     });
+    const updated = await prisma.customerGroup.findFirst({ where: { id, tenantId } });
 
     return NextResponse.json(updated);
   } catch (error) {
@@ -125,7 +126,7 @@ export async function DELETE(
     // The Customer model does not yet have a deletedAt column; count all references.
     // When Customer gains soft-delete support, add `deletedAt: null` to the filter.
     const activeCustomerCount = await prisma.customer.count({
-      where: { customerGroupId: id },
+      where: { tenantId, customerGroupId: id },
     });
     if (activeCustomerCount > 0) {
       return NextResponse.json(
@@ -135,8 +136,8 @@ export async function DELETE(
     }
 
     // Soft delete
-    await prisma.customerGroup.update({
-      where: { id },
+    await prisma.customerGroup.updateMany({
+      where: { id, tenantId },
       data: { deletedAt: new Date() },
     });
 
