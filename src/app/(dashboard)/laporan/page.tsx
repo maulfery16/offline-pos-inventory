@@ -436,6 +436,19 @@ export default function LaporanPage() {
               </div>
             )}
             <div className="mt-4 grid gap-2">
+              <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[#5a6675]">Penjualan per pelanggan</p>
+              {(reportData?.customerBreakdown?.length ?? 0) === 0 ? (
+                <p className="m-0 text-xs text-[#5a6675]">Belum ada data pelanggan untuk periode ini.</p>
+              ) : (
+                reportData!.customerBreakdown!.slice(0, 5).map((row) => (
+                  <div key={row.customerId ?? 'unknown'} className="flex items-baseline justify-between gap-3 text-[13px]">
+                    <span className="text-[#5a6675]">{row.customerName} · {row.transactionCount} trx</span>
+                    <strong className="tabular-nums">{formatIDR(row.totalRevenue)}</strong>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="mt-4 grid gap-2">
               <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[#5a6675]">Penjualan per cabang</p>
               {(reportData?.branchBreakdown?.length ?? 0) === 0 ? (
                 <p className="m-0 text-xs text-[#5a6675]">Belum ada data cabang untuk periode ini.</p>
