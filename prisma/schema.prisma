@@ -43,6 +43,7 @@ model Tenant {
   openingStocks    OpeningStock[]
   supplierCredits  SupplierCredit[]
   productBranches ProductBranch[]
+  priceHistories   PriceHistory[]
 
   @@map("tenants")
 }
@@ -71,6 +72,7 @@ model Branch {
   supplierCredits  SupplierCredit[]
   productBranches ProductBranch[]
   priceTiers      PriceTier[]
+  priceHistories  PriceHistory[]
 
   @@unique([tenantId, code])
   @@map("branches")
@@ -398,6 +400,7 @@ model Product {
   unitConversions  UnitConversion[]
   priceTiers       PriceTier[]
   branchProducts   ProductBranch[]
+  priceHistories   PriceHistory[]
 
   @@unique([tenantId, sku])
   @@index([tenantId, baseBarcode])
@@ -472,6 +475,30 @@ model ProductBranch {
   @@unique([tenantId, branchId, productId])
   @@index([tenantId, productId])
   @@map("product_branches")
+}
+
+/// Selling-price change history per product/branch.
+model PriceHistory {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @db.Uuid
+  branchId       String?  @db.Uuid
+  productId      String   @db.Uuid
+  oldPrice       Decimal  @db.Decimal(12, 2)
+  newPrice       Decimal  @db.Decimal(12, 2)
+  /// create | edit | inbound
+  source         String   @db.VarChar(20)
+  referenceId    String?  @db.Uuid
+  referenceLabel String?  @db.VarChar(100)
+  changedBy      String?  @db.VarChar(255)
+  changedAt      DateTime @default(now())
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch?  @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, productId, changedAt(sort: Desc)])
+  @@index([tenantId, branchId, changedAt(sort: Desc)])
+  @@index([tenantId, changedAt(sort: Desc)])
+  @@map("price_histories")
 }
 
 // -----------------------------------------------------------------------------
