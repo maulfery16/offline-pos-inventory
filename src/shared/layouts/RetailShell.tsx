@@ -14,6 +14,7 @@ import {
   ShoppingCart,
   BookOpen,
   History,
+  BarChart3,
   ReceiptText,
   Tag,
   Database,
@@ -131,6 +132,7 @@ const mainNavigationItems: NavigationItem[] = [
   { label: 'Laporan Pembelian',  href: '/laporan-pembelian', icon: <ShoppingCart className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
   { label: 'Laporan Master',     href: '/laporan-master', icon: <BookOpen     className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
   { label: 'History Harga Jual', href: '/laporan-harga-jual', icon: <History className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Laporan Penjualan Item', href: '/laporan-penjualan-item', icon: <BarChart3 className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
   { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
 ];
 
