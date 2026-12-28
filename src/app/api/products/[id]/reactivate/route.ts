@@ -8,7 +8,7 @@ import { logError } from '@/core/observability/logger';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-// POST /api/products/[id]/reactivate — pulihkan produk nonaktif
+// POST /api/products/[id]/reactivate — restore an inactive product
 export async function POST(request: NextRequest, { params }: RouteContext) {
   const { id } = await params;
   try {
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: 'Produk nonaktif tidak ditemukan' }, { status: 404 });
     }
 
-    // SKU/barcode bisa dipakai produk lain selama produk ini nonaktif — cek sebelum aktifkan
+    // SKU/barcode may be used by another product while this one is inactive — check before reactivating
     const skuConflict = await prisma.product.findFirst({
       where: { tenantId, sku: product.sku, deletedAt: null },
       select: { id: true },

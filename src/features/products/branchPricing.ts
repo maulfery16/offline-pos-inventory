@@ -27,7 +27,7 @@ export function selectPriceTiers<T extends { branchId?: string | null }>(
   return tiers.filter((tier) => tier.branchId == null);
 }
 
-/** Resolve effective HPP/selling price for one branch with legacy fallback. */
+/** Resolve effective COGS/selling price for one branch with legacy fallback. */
 export function resolveBranchPricing(
   product: ProductPricingSource,
   branchSetting?: BranchPricingOverride | null,

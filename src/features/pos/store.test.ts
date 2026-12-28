@@ -17,22 +17,22 @@ const items = () => useCartStore.getState().items;
 
 beforeEach(() => useCartStore.getState().clearCart());
 
-describe('cart store — multi satuan', () => {
-  it('menggabung baris dengan produk+satuan sama dan memakai harga terbaru', () => {
+describe('cart store — multi-unit', () => {
+  it('merges lines with the same product+unit and uses the latest price', () => {
     useCartStore.getState().addItem(item());
     useCartStore.getState().addItem(item({ sellingPrice: 900 }));
     expect(items()).toHaveLength(1);
     expect(items()[0]).toMatchObject({ quantity: 2, sellingPrice: 900 });
   });
 
-  it('memisahkan baris untuk satuan berbeda', () => {
+  it('keeps lines separate for different units', () => {
     useCartStore.getState().addItem(item());
     useCartStore.getState().addItem(item({ unitId: 'dus', unitCode: 'DUS', unitFactor: 40 }));
     expect(items()).toHaveLength(2);
     expect(items().map((i) => i.unitId)).toEqual(['pcs', 'dus']);
   });
 
-  it('ganti satuan menggabung kuantitas ke baris satuan tujuan', () => {
+  it('changing units merges quantity into the target unit line', () => {
     useCartStore.getState().addItem(item());
     useCartStore.getState().updateQty(cartKey('p1', 'pcs'), 2);
     useCartStore.getState().addItem(item({ unitId: 'dus', unitCode: 'DUS', unitFactor: 40 }));
@@ -47,13 +47,13 @@ describe('cart store — multi satuan', () => {
     expect(items()[0]).toMatchObject({ unitId: 'dus', quantity: 3 });
   });
 
-  it('subtotal memakai qty × harga per satuan jual', () => {
+  it('subtotal uses qty × price per selling unit', () => {
     useCartStore.getState().addItem(item({ unitId: 'dus', unitCode: 'DUS', unitFactor: 40, sellingPrice: 40000 }));
     useCartStore.getState().updateQty(cartKey('p1', 'dus'), 2);
     expect(useCartStore.getState().subtotal()).toBe(80000);
   });
 
-  it('menyimpan transaksi ditahan ke localStorage dan memulihkannya setelah reload', () => {
+  it('persists held transactions to localStorage and restores them after reload', () => {
     const storage = new Map<string, string>();
     vi.stubGlobal('window', {
       localStorage: {
@@ -78,7 +78,7 @@ describe('cart store — multi satuan', () => {
     vi.unstubAllGlobals();
   });
 
-  it('memisahkan transaksi ditahan per tenant, cabang, dan perangkat', () => {
+  it('keeps held transactions separate per tenant, branch, and device', () => {
     const storage = new Map<string, string>();
     const mockStorage = {
       getItem: (k: string) => storage.get(k) ?? null,

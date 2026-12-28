@@ -31,7 +31,7 @@ interface CashReport {
     cashSales: number;
     totalRevenue: number;
     transactionCount: number;
-    paymentBreakdown: { tunai: number; qris: number; kartu: number };
+    paymentBreakdown: { cash: number; qris: number; card: number };
     shiftCount: number;
     expectedCash: number;
     physicalCash: number;

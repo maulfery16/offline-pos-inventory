@@ -247,7 +247,7 @@ export async function POST(request: NextRequest) {
           totalCost += row.qty * row.unitCost;
         }
 
-        // Opening stock sets this branch's HPP to the weighted average of this
+        // Opening stock sets this branch's COGS to the weighted average of this
         // branch's batches only.
         for (const productId of productIds) {
           const product = productById.get(productId)!;

@@ -1,7 +1,7 @@
 /**
  * migrate-unit-fk.ts
  *
- * Stages 0, 3, 4, 5 of the Master Data Satuan migration:
+ * Stages 0, 3, 4, 5 of the Master Data Units migration:
  *
  *   Stage 0 — Seed default units for every existing tenant (idempotent).
  *   Stage 3 — Populate products.unitId by matching products.unit (free-text)

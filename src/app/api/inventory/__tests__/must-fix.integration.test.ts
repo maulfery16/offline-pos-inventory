@@ -187,7 +187,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     }
   });
 
-  it('uses one source of truth for open shift and close shift, and allows kasir close', async () => {
+  it('uses one source of truth for open shift and close shift, and allows cashier close', async () => {
     const ctx = {
       tenantId: fx.tenantId,
       branchId: fx.branchId,
@@ -211,7 +211,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
       await prisma.transaction.deleteMany({ where: { id: { in: [tx1.id, tx2.id] } } });
     });
 
-    const kasirToken = await signToken({
+    const cashierToken = await signToken({
       tenantId: fx.tenantId,
       branchId: fx.branchId,
       deviceId: fx.device2Id,
@@ -221,7 +221,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     });
     const openRes = await shiftOpenGet(
       new NextRequest('http://localhost/api/reports/shift/open', {
-        headers: headersFor(ctx, kasirToken),
+        headers: headersFor(ctx, cashierToken),
       }),
     );
     const openJson = await openRes.json();
@@ -231,7 +231,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
     const closeRes = await shiftClosePost(
       new NextRequest('http://localhost/api/reports/shift/close', {
         method: 'POST',
-        headers: headersFor(ctx, kasirToken),
+        headers: headersFor(ctx, cashierToken),
         body: JSON.stringify({ cashAmount: 9000, note: 'kurang', status: 'ok' }),
       }),
     );
@@ -243,7 +243,7 @@ describe.skipIf(!run)('production must-fix integration', () => {
 
     const afterRes = await shiftOpenGet(
       new NextRequest('http://localhost/api/reports/shift/open', {
-        headers: headersFor(ctx, kasirToken),
+        headers: headersFor(ctx, cashierToken),
       }),
     );
     const afterJson = await afterRes.json();

@@ -14,7 +14,7 @@ import { fieldBorder } from '@/shared/components/forms/fieldBorder';
 
 type Role = 'kasir' | 'admin' | 'owner';
 
-// kasirOptions loaded from API in useEffect
+// Cashier options are loaded from the API in useEffect
 
 
 export default function LoginPage() {
@@ -174,10 +174,10 @@ export default function LoginPage() {
     }
   }, [pin, isSubmitting]);
 
-  // Physical keyboard / device number-pad entry. Captured on the kasir form
+  // Physical keyboard / device number-pad entry. Captured on the cashier form
   // wrapper so a cashier can type the PIN without tapping the on-screen pad.
   // The hidden PIN input handles its own keys natively; native form controls
-  // (the kasir <select>) keep their own keys.
+  // (the cashier <select>) keep their own keys.
   const handlePhysicalKey = (e: React.KeyboardEvent) => {
     if (isSubmitting) return;
     const target = e.target as HTMLElement;
@@ -232,7 +232,7 @@ export default function LoginPage() {
     }
   };
 
-  // Filter cabang by role: admin terkunci ke cabang perangkat.
+  // Filter branches by role: admin is locked to the device branch.
   const adminBranch = watchAdmin('branch');
   const deviceBranchId = (() => {
     if (!deviceToken) return '';
@@ -389,7 +389,7 @@ export default function LoginPage() {
 
           {/* Forms */}
           <form ref={formRef} onSubmit={selectedRole === 'kasir' ? onCashierSubmit : onAdminSubmit} className="grid gap-5">
-            {/* Kasir Form */}
+            {/* Cashier Form */}
             {selectedRole === 'kasir' && (
               <div className="grid gap-5" onKeyDown={handlePhysicalKey}>
                 <div className="grid gap-2">
@@ -593,7 +593,7 @@ export default function LoginPage() {
               </div>
             )}
 
-            {/* Submit — primary CTA for admin/owner. The kasir flow submits in-flow via the keypad
+            {/* Submit — primary CTA for admin/owner. The cashier flow submits in-flow via the keypad
                 "Masuk" key, so it does not render a second teal CTA here (One Teal Rule: one CTA per view). */}
             {selectedRole !== 'kasir' && (
               <button

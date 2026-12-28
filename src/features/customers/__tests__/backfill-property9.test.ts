@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Property 9 */
+/** Feature: master-customers, Property 9 */
 
 /**
  * Property-Based Test: Migrasi backfill mempertahankan data

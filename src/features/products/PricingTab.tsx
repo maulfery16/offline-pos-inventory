@@ -35,7 +35,7 @@ export function PricingTab({ control, errors, watch, setValue, units, selectedGr
 
   return (
     <div className="grid gap-5">
-      {/* Skema Harga */}
+      {/* Price Scheme */}
       <div className="grid gap-2">
         <label className="text-[12px] font-medium text-[#5a6675]">
           Skema Harga <span className="text-[#a52b22]">*</span>
@@ -85,7 +85,7 @@ export function PricingTab({ control, errors, watch, setValue, units, selectedGr
         )}
       </div>
 
-      {/* Harga Jual Dasar + Margin */}
+      {/* Base Selling Price + Margin */}
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <label className="text-[12px] font-medium text-[#5a6675]">

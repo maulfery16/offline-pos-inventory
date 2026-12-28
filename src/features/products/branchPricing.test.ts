@@ -38,7 +38,7 @@ describe('branch pricing', () => {
     expect(selectPriceTiers(tiers, 'branch-c').map((t) => t.id)).toEqual(['global']);
   });
 
-  it('computes conversion cost from branch HPP', () => {
+  it('computes conversion cost from branch COGS', () => {
     expect(unitConversionCost(500, 12)).toBe(6000);
     expect(unitConversionCost(333.33, 3)).toBe(999.99);
   });

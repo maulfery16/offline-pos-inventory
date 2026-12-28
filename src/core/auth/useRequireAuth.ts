@@ -15,7 +15,7 @@ import type { JWTPayload } from './types';
  * - allowedRoles is provided and the user's role is not in the list
  *
  * Usage in a page component:
- *   useRequireAuth(['kasir'])          // kasir only
+ *   useRequireAuth(['kasir'])          // cashier role only
  *   useRequireAuth(['admin', 'owner']) // admin or owner only
  *   useRequireAuth()                   // any authenticated session
  */

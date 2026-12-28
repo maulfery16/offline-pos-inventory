@@ -1,5 +1,5 @@
 'use client'
-/** Feature: master-pelanggan, Task 8.2 */
+/** Feature: master-customers, Task 8.2 */
 import { useState } from 'react'
 import { ChevronDown, ChevronUp, Loader2, Pencil, Trash2 } from 'lucide-react'
 import { cn } from '@/shared/utils/index'

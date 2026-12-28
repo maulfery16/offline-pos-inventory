@@ -217,7 +217,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Satu satuan konversi hanya boleh muncul sekali per produk
+    // A conversion unit may appear only once per product
     const convUnitIds = conversions.map((c) => c.unitId);
     if (new Set(convUnitIds).size !== convUnitIds.length) {
       return NextResponse.json(

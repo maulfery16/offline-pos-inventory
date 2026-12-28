@@ -7,9 +7,9 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
 
-// Pure helpers mirroring the formulas in barang-masuk/page.tsx
+// Pure helpers mirroring the formulas in inbound/page.tsx
 const sellPrice = (cost: number, margin: number) => cost * (1 + margin / 100);
-const subtotalHPP = (qty: number, cost: number) => qty * cost;
+const subtotalCogs = (qty: number, cost: number) => qty * cost;
 
 describe('Inbound line derived calculations — Property 9', () => {
   /**
@@ -31,16 +31,16 @@ describe('Inbound line derived calculations — Property 9', () => {
 
   /**
    * Validates: Requirements 10.7
-   * Subtotal HPP = qty * cost for any integer qty >= 1 and cost >= 0.
+   * Subtotal COGS = qty * cost for any integer qty >= 1 and cost >= 0.
    */
-  it('subtotal HPP formula holds for any integer qty >= 1 and cost >= 0', () => {
+  it('subtotal COGS formula holds for any integer qty >= 1 and cost >= 0', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 100_000 }),
         fc.float({ min: 0, max: 1_000_000, noNaN: true }),
         (qty, cost) => {
           const expected = qty * cost;
-          expect(subtotalHPP(qty, cost)).toBeCloseTo(expected, 10);
+          expect(subtotalCogs(qty, cost)).toBeCloseTo(expected, 10);
         },
       ),
     );

@@ -9,7 +9,7 @@ const summary: CashSummary = {
   cashSales: 80000,
   totalRevenue: 120000,
   transactionCount: 3,
-  paymentBreakdown: { tunai: 80000, qris: 30000, kartu: 10000 },
+  paymentBreakdown: { cash: 80000, qris: 30000, card: 10000 },
   shiftCount: 2,
   expectedCash: 180000,
   physicalCash: 175000,

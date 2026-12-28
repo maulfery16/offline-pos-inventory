@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 11.1 */
+/** Feature: master-customers, Task 11.1 */
 'use client';
 
 import { useEffect, useState } from 'react';

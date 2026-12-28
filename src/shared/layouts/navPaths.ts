@@ -8,7 +8,7 @@ export interface NavRoute {
   children?: { label: string; href: string }[];
 }
 
-/** Exact match or a real sub-path — `/pos` must not match `/pos-lama`. */
+/** Exact match or a real sub-path — `/pos` must not match `/pos-old`. */
 export const isPathActive = (pathname: string | null, href: string): boolean =>
   pathname === href || !!pathname?.startsWith(href + '/');
 
@@ -26,7 +26,7 @@ export const isChildPathActive = (
     ? pathname === childHref
     : isPathActive(pathname, childHref);
 
-/** Header title: child routes carry their parent for context ("Pengaturan · Cabang"). */
+/** Header title: child routes carry their parent for context (e.g. UI title "Pengaturan · Cabang"). */
 export const getPageTitle = (pathname: string | null, routes: NavRoute[]): string => {
   if (!pathname) return 'Beranda';
   for (const item of routes) {

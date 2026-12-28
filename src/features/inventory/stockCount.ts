@@ -92,7 +92,7 @@ export type StockCountRow = z.infer<typeof stockCountRowSchema>;
 export type StockCountPayload = z.infer<typeof stockCountPayloadSchema>;
 
 /**
- * WIB calendar day as YYYYMMDD. Kept as an alias for existing opname callers.
+ * WIB calendar day as YYYYMMDD. Kept as an alias for existing stock-count callers.
  */
 export const stockCountDateStamp = dateStampWIB;
 

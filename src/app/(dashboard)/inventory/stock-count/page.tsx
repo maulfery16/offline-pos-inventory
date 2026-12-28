@@ -1209,7 +1209,7 @@ export default function StockCountPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Opname detail */}
+      {/* Stock count detail */}
       <Dialog open={!!detail} onOpenChange={(open) => !open && setDetail(null)}>
         <DialogContent className="w-[min(560px,94vw)] max-w-none gap-0 rounded-[14px] border-[#e2e6ec] bg-white p-0 shadow-none">
           {detail && (

@@ -6,12 +6,12 @@
  *   - 1 Branch  : Rumah Beku Bu Lilim  (code: BGBGN)
  *   - 1 TenantAdmin (device registration password: admin123)
  *   - 3 Users:
- *       kasir   → Budi Santoso     PIN: 1234
+ *       cashier (role: kasir) → Budi Santoso  PIN: 1234
  *       admin   → Siti Rahayu      email: siti@rbbl.id   password: admin123
  *       owner   → Ahmad Wijaya     email: ahmad@rbbl.id  password: owner123
  *   - 7 Units
- *   - 7 Categories (Jenis)
- *   - 10 Brands (Merek)
+ *   - 7 Categories
+ *   - 10 Brands
  *   - 15 Products with InventoryBatches (linked to unit, category, brand)
  *
  * Run:
@@ -138,7 +138,7 @@ const SEED_UNITS = [
   { code: 'GRAM',   name: 'Gram'     },
 ] as const;
 
-// ── Categories (Jenis) ────────────────────────────────────────────────────────
+// ── Categories ────────────────────────────────────────────────────────────────
 const SEED_CATEGORIES = [
   { name: 'MAKANAN INSTAN',    note: 'Mie, bihun, dan produk instan lainnya' },
   { name: 'MINUMAN',           note: 'Air mineral, jus, minuman isotonic' },
@@ -149,7 +149,7 @@ const SEED_CATEGORIES = [
   { name: 'CAMILAN',           note: 'Keripik, biskuit, permen, cokelat' },
 ] as const;
 
-// ── Brands (Merek) ────────────────────────────────────────────────────────────
+// ── Brands ────────────────────────────────────────────────────────────────────
 const SEED_BRANDS = [
   { name: 'INDOFOOD',   note: 'PT Indofood Sukses Makmur Tbk' },
   { name: 'AQUA',       note: 'PT Tirta Investama (Danone)' },
@@ -370,7 +370,7 @@ const PRODUCTS = [
 async function main() {
   console.log('🌱  Seeding database…\n');
 
-  // ── Wilayah (static reference data) ────────────────────────────────────────
+  // ── Regions (static reference data) ─────────────────────────────────────────
   console.log('  Seeding wilayah…');
   await seedRegions(prisma);
 
@@ -425,13 +425,13 @@ async function main() {
   // Unusable PIN for email-only accounts; never share a known default PIN.
   const dummyHash = await bcrypt.hash(`unused-${randomUUID()}-${Math.random()}`, 12);
 
-  const existingKasir = await prisma.user.findUnique({
+  const existingCashier = await prisma.user.findUnique({
     where: { tenantId_email: { tenantId: tenant.id, email: 'budi@rbbl.id' } },
   });
-  if (!existingKasir) {
-    const kasirPinHash = await bcrypt.hash('1234', 12);
+  if (!existingCashier) {
+    const cashierPinHash = await bcrypt.hash('1234', 12);
     await prisma.user.create({
-      data: { tenantId: tenant.id, branchId: branch.id, name: 'Budi Santoso', email: 'budi@rbbl.id', pinHash: kasirPinHash, role: 'kasir', isActive: true },
+      data: { tenantId: tenant.id, branchId: branch.id, name: 'Budi Santoso', email: 'budi@rbbl.id', pinHash: cashierPinHash, role: 'kasir', isActive: true },
     });
     console.log('  ✔  Kasir dibuat: Budi Santoso — PIN: 1234');
   } else {

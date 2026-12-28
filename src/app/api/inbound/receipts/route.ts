@@ -1,4 +1,4 @@
-/** Feature: master-supplier — barang masuk receipt history */
+/** Feature: master-supplier — inbound receipt history */
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -125,7 +125,7 @@ export async function GET(request: NextRequest) {
         userName: receipt.userName,
         lineCount: lines.length,
         totalQty: lines.reduce((sum, line) => sum + line.qty, 0),
-        totalHpp: lines.reduce((sum, line) => sum + line.subtotal, 0),
+        totalCogs: lines.reduce((sum, line) => sum + line.subtotal, 0),
         lines,
       };
     });

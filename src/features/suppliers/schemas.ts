@@ -44,7 +44,7 @@ export const supplierUpdateSchema = z
   .partial()
   .superRefine(regionPrefixRule);
 
-/** Quick-add from the barang-masuk supplier picker: name required, phone optional. */
+/** Quick-add from the inbound supplier picker: name required, phone optional. */
 export const newSupplierSchema = z.object({
   name: z
     .string()

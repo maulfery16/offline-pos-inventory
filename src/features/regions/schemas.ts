@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 /**
- * Wilayah prefix rule: a lower level cannot exist without all upper levels.
- * Valid combos: all null, provinsi only, provinsi+kabupaten, provinsi+kab+kec, all four.
+ * Region prefix rule: a lower level cannot exist without all upper levels.
+ * Valid combos: all null, province only, province+regency, province+regency+district, all four.
  */
 export function regionPrefixRule(
   val: {

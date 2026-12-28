@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 12.2 */
+/** Feature: master-customers, Task 12.2 */
 
 /**
  * Smoke test: full customer lifecycle using mocked Prisma.

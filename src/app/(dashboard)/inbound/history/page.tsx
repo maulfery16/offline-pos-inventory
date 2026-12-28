@@ -1,5 +1,5 @@
 'use client';
-/** Feature: master-supplier — barang masuk receipt history */
+/** Feature: master-supplier — inbound receipt history */
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -262,7 +262,7 @@ export default function InboundHistoryPage() {
                           {receipt.lineCount} baris · {receipt.totalQty} unit
                         </TableCell>
                         <TableCell className="text-right text-[13px] tabular-nums text-[#182230]">
-                          {formatIDR(receipt.totalHpp)}
+                          {formatIDR(receipt.totalCogs)}
                         </TableCell>
                         <TableCell className="text-right">
                           <button
@@ -295,7 +295,7 @@ export default function InboundHistoryPage() {
                       </p>
                       <p className="text-[12px] tabular-nums text-[#5a6675]">
                         {receipt.lineCount} baris · {receipt.totalQty} unit ·{' '}
-                        <strong className="text-[#182230]">{formatIDR(receipt.totalHpp)}</strong>
+                        <strong className="text-[#182230]">{formatIDR(receipt.totalCogs)}</strong>
                       </p>
                     </div>
                     <div>

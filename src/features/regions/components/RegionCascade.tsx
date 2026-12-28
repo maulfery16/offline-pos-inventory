@@ -55,13 +55,13 @@ async function fetchLevel<T>(url: string): Promise<T[]> {
 }
 
 /**
- * WilayahCascade — empat combobox bertingkat Provinsi → Kabupaten →
- * Kecamatan → Kelurahan berbasis kode BPS.
+ * RegionCascade — four cascading comboboxes: Province → Regency →
+ * District → Village, based on BPS codes.
  *
- * Controlled component, kompatibel dengan React Hook Form via Controller:
- * <Controller name="wilayah" control={control}
+ * Controlled component, compatible with React Hook Form via Controller:
+ * <Controller name="region" control={control}
  *   render={({ field }) => (
- *     <WilayahCascade value={field.value ?? EMPTY} onChange={field.onChange} />
+ *     <RegionCascade value={field.value ?? EMPTY} onChange={field.onChange} />
  *   )}
  * />
  */
@@ -145,7 +145,7 @@ export function RegionCascade({ value, onChange, disabled = false }: RegionCasca
     }
   }, []);
 
-  // 8.2 — mount fetch provinsi
+  // 8.2 — fetch provinces on mount
   useEffect(() => {
     let cancelled = false;
     setProvinceLoad('loading');
@@ -266,7 +266,7 @@ export function RegionCascade({ value, onChange, disabled = false }: RegionCasca
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Provinsi */}
+      {/* Province */}
       <div className="flex flex-col gap-1.5">
         <label htmlFor="region-province" className="text-sm font-medium text-[#182230]">
           Provinsi
@@ -304,7 +304,7 @@ export function RegionCascade({ value, onChange, disabled = false }: RegionCasca
         {errors.provinceId && <FieldError>{errors.provinceId}</FieldError>}
       </div>
 
-      {/* Kabupaten */}
+      {/* Regency */}
       <div className="flex flex-col gap-1.5">
         <label htmlFor="region-regency" className="text-sm font-medium text-[#182230]">
           Kabupaten / Kota
@@ -344,7 +344,7 @@ export function RegionCascade({ value, onChange, disabled = false }: RegionCasca
         {errors.regencyId && <FieldError>{errors.regencyId}</FieldError>}
       </div>
 
-      {/* Kecamatan */}
+      {/* District */}
       <div className="flex flex-col gap-1.5">
         <label htmlFor="region-district" className="text-sm font-medium text-[#182230]">
           Kecamatan
@@ -384,7 +384,7 @@ export function RegionCascade({ value, onChange, disabled = false }: RegionCasca
         {errors.districtId && <FieldError>{errors.districtId}</FieldError>}
       </div>
 
-      {/* Kelurahan */}
+      {/* Village */}
       <div className="flex flex-col gap-1.5">
         <label htmlFor="region-village" className="text-sm font-medium text-[#182230]">
           Kelurahan / Desa

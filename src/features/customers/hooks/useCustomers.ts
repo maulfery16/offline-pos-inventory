@@ -1,5 +1,5 @@
 'use client'
-/** Feature: master-pelanggan, Task 8.1 */
+/** Feature: master-customers, Task 8.1 */
 import { useState, useEffect, useCallback } from 'react'
 import { apiFetch } from '@/core/auth/client'
 import type { CustomerRow, SortField } from '../types'

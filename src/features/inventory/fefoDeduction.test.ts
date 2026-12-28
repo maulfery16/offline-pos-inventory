@@ -1,5 +1,5 @@
 /**
- * Feature: master-data-produk-revamp, Tasks 7.4–7.6
+ * Feature: master-data-products-revamp, Tasks 7.4–7.6
  * FEFO deduction: itemType skip/apply rules.
  */
 import { describe, it, expect } from 'vitest';
@@ -62,7 +62,7 @@ const randomBatches = fc.array(
   { maxLength: 6 },
 );
 
-// Feature: master-data-produk-revamp, Property 1: SRV/NON-INV skip FEFO deduction
+// Feature: master-data-products-revamp, Property 1: SRV/NON-INV skip FEFO deduction
 describe('Property 1 — SRV/NON-INV skip FEFO deduction', () => {
   it('never produces ledger entries', () => {
     fc.assert(
@@ -81,7 +81,7 @@ describe('Property 1 — SRV/NON-INV skip FEFO deduction', () => {
   });
 });
 
-// Feature: master-data-produk-revamp, Property 2: INV/ASM apply FEFO deduction
+// Feature: master-data-products-revamp, Property 2: INV/ASM apply FEFO deduction
 describe('Property 2 — INV/ASM apply FEFO deduction', () => {
   it('deducts exactly the sold quantity when stock is sufficient', () => {
     fc.assert(

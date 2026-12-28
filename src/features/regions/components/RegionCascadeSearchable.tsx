@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 7.1 */
+/** Feature: master-customers, Task 7.1 */
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -117,21 +117,21 @@ function SearchInput({ value, onChange, placeholder = 'Cari…' }: SearchInputPr
 // ---------------------------------------------------------------------------
 
 /**
- * WilayahCascadeSearchable — empat combobox bertingkat Provinsi → Kabupaten →
- * Kecamatan → Kelurahan dengan search/filter client-side per level.
+ * RegionCascadeSearchable — four cascading comboboxes: Province → Regency →
+ * District → Village with client-side search/filter per level.
  *
- * Compatible dengan React Hook Form via Controller:
+ * Compatible with React Hook Form via Controller:
  * ```tsx
- * <Controller name="wilayah" control={control}
+ * <Controller name="region" control={control}
  *   render={({ field }) => (
- *     <WilayahCascadeSearchable value={field.value ?? EMPTY} onChange={field.onChange} />
+ *     <RegionCascadeSearchable value={field.value ?? EMPTY} onChange={field.onChange} />
  *   )}
  * />
  * ```
  *
  * Behaviors:
  * - Filter 1+ chars, case-insensitive (Req 4.4)
- * - "Tidak ada hasil" when no match (Req 4.5)
+ * - Empty-result message when no match (Req 4.5)
  * - Cascade reset: changing upper level clears lowers (Req 4.2, 4.3)
  * - Edit-hydration: external value triggers loading child options (Req 4.6, 4.7)
  * - Fallback warning when stored code not found after loading (Req 4.11)
@@ -246,7 +246,7 @@ export function RegionCascadeSearchable({
     }
   }, []);
 
-  // --- Initial: load provinsi on mount -------------------------------------
+  // --- Initial: load provinces on mount ------------------------------------
   useEffect(() => {
     let cancelled = false;
     setProvinceLoad('loading');
@@ -419,7 +419,7 @@ export function RegionCascadeSearchable({
   // ---------------------------------------------------------------------------
   return (
     <div className="grid min-[900px]:grid-cols-2 grid-cols-1 gap-5">
-      {/* ── Provinsi ────────────────────────────────────────────────── */}
+      {/* ── Province ───────────────────────────────────────────────── */}
       <div className="flex flex-col gap-1.5">
         <label htmlFor="region-province" className="text-sm font-medium text-[#182230]">
           Provinsi
@@ -470,7 +470,7 @@ export function RegionCascadeSearchable({
         {errors.provinceId && <FieldError>{errors.provinceId}</FieldError>}
       </div>
 
-      {/* ── Kabupaten / Kota ────────────────────────────────────────── */}
+      {/* ── Regency / City ─────────────────────────────────────────── */}
       <div className="flex flex-col gap-1.5">
         <label htmlFor="region-regency" className="text-sm font-medium text-[#182230]">
           Kabupaten / Kota
@@ -530,7 +530,7 @@ export function RegionCascadeSearchable({
         {errors.regencyId && <FieldError>{errors.regencyId}</FieldError>}
       </div>
 
-      {/* ── Kecamatan ───────────────────────────────────────────────── */}
+      {/* ── District ────────────────────────────────────────────────── */}
       <div className="flex flex-col gap-1.5">
         <label htmlFor="region-district" className="text-sm font-medium text-[#182230]">
           Kecamatan
@@ -590,7 +590,7 @@ export function RegionCascadeSearchable({
         {errors.districtId && <FieldError>{errors.districtId}</FieldError>}
       </div>
 
-      {/* ── Kelurahan / Desa ────────────────────────────────────────── */}
+      {/* ── Village / Urban Village ────────────────────────────────── */}
       <div className="flex flex-col gap-1.5">
         <label htmlFor="region-village" className="text-sm font-medium text-[#182230]">
           Kelurahan / Desa

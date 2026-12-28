@@ -33,7 +33,7 @@ class VoidError extends Error {
 // Body: { reason }
 //
 // Reverses a posted count only while the counted batches still hold the qty
-// that opname recorded. Once a sale or another document touched them, the
+// that stock count recorded. Once a sale or another document touched them, the
 // document can no longer be undone safely.
 export async function POST(
   request: NextRequest,

@@ -240,7 +240,7 @@ export default function StockOutPage() {
   }, [prefillRow]);
 
   useEffect(() => {
-    // "Retur" on the expiry page arrives here with the batch preselected.
+    // The return action on the expiry page arrives here with the batch preselected.
     const params = new URLSearchParams(window.location.search);
     const batch = params.get('batch');
     const requestedReason = params.get('reason');

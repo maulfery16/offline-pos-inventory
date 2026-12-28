@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 4.1 */
+/** Feature: master-customers, Task 4.1 */
 import { z } from 'zod';
 import { regionPrefixRule } from '@/features/regions/schemas';
 

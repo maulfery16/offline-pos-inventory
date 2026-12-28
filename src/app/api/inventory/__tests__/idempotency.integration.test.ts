@@ -33,7 +33,7 @@ interface Fixture {
   token: string;
   ownerToken: string;
   owner2Token: string;
-  kasirToken: string;
+  cashierToken: string;
   adminName: string;
   adminEmail: string;
   unitId: string;
@@ -222,7 +222,7 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
       .setExpirationTime('1h')
       .sign(new TextEncoder().encode(process.env.JWT_SECRET));
 
-    const kasirToken = await new SignJWT({
+    const cashierToken = await new SignJWT({
       tenantId: device.tenantId,
       branchId: device.branchId,
       deviceId: device.id,
@@ -244,7 +244,7 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
       token,
       ownerToken,
       owner2Token,
-      kasirToken,
+      cashierToken,
       adminName: admin.name,
       adminEmail: admin.email ?? '',
       unitId: unit.id,
@@ -442,8 +442,8 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
   });
 
   it('scopes receipt history to the branch and to admin/owner only', async () => {
-    const kasir = await receiptsRequest(fx.kasirToken);
-    expect(kasir.status).toBe(403);
+    const cashier = await receiptsRequest(fx.cashierToken);
+    expect(cashier.status).toBe(403);
 
     const adminAll = await receiptsRequest(fx.token, 'branchId=all');
     expect(adminAll.status).toBe(403);
@@ -576,7 +576,7 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
     expect(after?.deletedAt).not.toBeNull();
   });
 
-  it('replays an opname and voids it idempotently', async () => {
+  it('replays a stock count and voids it idempotently', async () => {
     const requestId = randomUUID();
     const body = {
       requestId,

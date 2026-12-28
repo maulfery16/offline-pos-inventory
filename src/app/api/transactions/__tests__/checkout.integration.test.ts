@@ -35,7 +35,7 @@ interface Fixture {
   tenantId: string;
   branchId: string;
   deviceId: string;
-  kasirId: string;
+  cashierId: string;
   token: string;
 }
 
@@ -109,7 +109,7 @@ describe.skipIf(!runDb)('REST checkout integration', () => {
         name: `Checkout Device ${suffix}`,
       },
     });
-    const kasir = await prisma.user.create({
+    const cashier = await prisma.user.create({
       data: {
         tenantId: tenant.id,
         branchId: branch.id,
@@ -124,14 +124,14 @@ describe.skipIf(!runDb)('REST checkout integration', () => {
       branchId: branch.id,
       deviceId: device.id,
       role: 'kasir',
-      userId: kasir.id,
-      userName: kasir.name,
+      userId: cashier.id,
+      userName: cashier.name,
     });
     fx = {
       tenantId: tenant.id,
       branchId: branch.id,
       deviceId: device.id,
-      kasirId: kasir.id,
+      cashierId: cashier.id,
       token,
     };
   });
@@ -457,7 +457,7 @@ describe.skipIf(!runDb)('REST checkout integration', () => {
     expect(await prisma.transaction.findUnique({ where: { id: totalId } })).toBeNull();
   });
 
-  it('cash shortfall returns 400 INSUFFICIENT_CASH and unknown unit returns 400; non-tunai succeeds', async () => {
+  it('cash shortfall returns 400 INSUFFICIENT_CASH and unknown unit returns 400; non-cash succeeds', async () => {
     const { product } = await createProductWithBatch({
       sku: `PAY-${Date.now()}`,
       name: 'Pay Product',
@@ -562,7 +562,7 @@ describe.skipIf(!runDb)('REST checkout integration', () => {
       branchId: fx.branchId,
       deviceId: isolatedDevice.id,
       role: 'kasir',
-      userId: fx.kasirId,
+      userId: fx.cashierId,
       userName: 'Recent Kasir',
     });
     const isolatedHeaders = headersFor(
@@ -648,7 +648,7 @@ describe.skipIf(!runDb)('REST checkout integration', () => {
       branchId: fx.branchId,
       deviceId: device.id,
       role: 'kasir',
-      userId: fx.kasirId,
+      userId: fx.cashierId,
       userName: 'Legacy Kasir',
     });
     const legacyId = randomUUID();

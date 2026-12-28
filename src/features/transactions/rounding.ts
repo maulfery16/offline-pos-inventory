@@ -1,6 +1,6 @@
 const roundMoney = (value: number) => Math.round(value * 100) / 100;
 
-/** Pembulatan yang sah hanya Rp100 terdekat, atau nol saat pembulatan tidak dipakai. */
+/** Valid rounding is only to the nearest Rp100, or zero when rounding is disabled. */
 export function isValidRoundingAmount(gross: number, rounding: number): boolean {
   if (!Number.isFinite(gross) || !Number.isFinite(rounding) || gross <= 0) {
     return Math.abs(rounding) < 0.005;

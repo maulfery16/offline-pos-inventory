@@ -22,7 +22,7 @@ import { cn } from '@/shared/utils';
 type ApiFieldError = { field: string; message: string };
 
 interface SupplierFormDialogProps {
-  mode: 'tambah' | 'edit';
+  mode: 'create' | 'edit';
   open: boolean;
   onOpenChange: (_open: boolean) => void;
   record?: SupplierRow | null;
@@ -135,9 +135,9 @@ export function SupplierFormDialog({
 
     try {
       const url =
-        mode === 'tambah' ? '/api/suppliers' : `/api/suppliers/${record!.id}`;
+        mode === 'create' ? '/api/suppliers' : `/api/suppliers/${record!.id}`;
       const res = await apiFetch(url, {
-        method: mode === 'tambah' ? 'POST' : 'PATCH',
+        method: mode === 'create' ? 'POST' : 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       });
@@ -165,7 +165,7 @@ export function SupplierFormDialog({
       const saved = (await res.json()) as SupplierRow;
       toast.success(
         `Supplier "${saved.name}" berhasil ${
-          mode === 'tambah' ? 'ditambahkan' : 'diperbarui'
+          mode === 'create' ? 'ditambahkan' : 'diperbarui'
         }`,
       );
       onSuccess();
@@ -194,13 +194,13 @@ export function SupplierFormDialog({
           {/* Header stays put; only the field body scrolls. */}
           <div className="flex-none border-b border-[#e2e6ec] px-5 pb-3 pr-12 pt-5">
             <DialogTitle className="text-[17px] font-semibold text-[#182230]">
-              {mode === 'tambah' ? 'Tambah Supplier' : 'Ubah Supplier'}
+              {mode === 'create' ? 'Tambah Supplier' : 'Ubah Supplier'}
             </DialogTitle>
             <DialogDescription
               id="supplier-form-description"
               className="mt-1 text-[13px] text-[#5a6675]"
             >
-              {mode === 'tambah'
+              {mode === 'create'
                 ? 'Supplier baru langsung tersedia pada penerimaan barang.'
                 : 'Perbarui data supplier.'}
             </DialogDescription>
@@ -341,7 +341,7 @@ export function SupplierFormDialog({
                 isLoading={isSubmitting}
                 disabled={isSubmitting}
               >
-                {mode === 'tambah' ? 'Tambah Supplier' : 'Simpan Perubahan'}
+                {mode === 'create' ? 'Tambah Supplier' : 'Simpan Perubahan'}
               </Button>
             </div>
           </form>

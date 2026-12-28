@@ -118,7 +118,7 @@ export default function PosPage() {
   const [cashSummary, setCashSummary] = useState<{
     cashSales: number; openingCash: number; cashIn: number; cashOut: number; expectedCash: number;
     transactionCount: number;
-    paymentBreakdown?: { tunai: number; qris: number; kartu: number; other: number };
+    paymentBreakdown?: { cash: number; qris: number; card: number; other: number };
   } | null>(null);
   const [openingCashInput, setOpeningCashInput] = useState('');
   const [cashMoveType, setCashMoveType] = useState<'in' | 'out'>('in');
@@ -155,7 +155,7 @@ export default function PosPage() {
     print: printReceipt,
   } = usePrinter();
 
-  // Master data untuk resolusi harga kasir berasal dari katalog REST.
+  // Master data for POS price resolution comes from the REST catalog.
   const rawProducts = useMemo(() => catalog?.products ?? [], [catalog]);
   const allBatches = useMemo(() => catalog?.batches ?? [], [catalog]);
   const units = useMemo(() => catalog?.units ?? [], [catalog]);
@@ -361,7 +361,7 @@ export default function PosPage() {
       unitId: unit.unitId,
       unitCode: unit.unitCode,
       unitFactor: unit.unitFactor,
-      // Harga mengikuti skema untuk qty baris setelah penambahan (BY_QTY)
+      // Price follows the scheme for row quantity after increment (BY_QTY)
       sellingPrice: priceFor(product, unit.unitId, nextQty),
       expiryStatus: product.days <= 0 ? 'blocked' : product.days <= 7 ? 'warning' : 'ok',
     });
@@ -494,7 +494,7 @@ export default function PosPage() {
     setCashReceived(0);
   };
 
-  // processPayment — checkout melalui REST; server memvalidasi stok, harga, dan total.
+  // processPayment — checkout via REST; server validates stock, prices, and total.
   const processPayment = useCallback(async () => {
     if (payingRef.current) return;
     if (cartItems.length === 0) return;
@@ -1245,7 +1245,7 @@ export default function PosPage() {
                 </div>
                 <div className="flex items-baseline justify-between text-sm">
                   <span className="text-[#5a6675]">Kembalian</span>
-                  {/* A11y-C: aria-live on kembalian */}
+                  {/* A11y-C: aria-live on change amount */}
                   <strong className="tabular-nums text-[#182230] font-semibold" aria-live="polite" aria-atomic="true">{formatIDR(change)}</strong>
                 </div>
               </>
@@ -1261,7 +1261,7 @@ export default function PosPage() {
                 <Pause className="w-4 h-4" />
                 Tahan
               </button>
-              {/* P1-B: Kosongkan triggers confirmation */}
+              {/* P1-B: Clear triggers confirmation */}
               <button
                 type="button"
                 onClick={() => setShowClearConfirm(true)}
@@ -1438,8 +1438,8 @@ export default function PosPage() {
                   {(cashSummary.paymentBreakdown?.qris ?? 0) > 0 && (
                     <div className="flex justify-between"><span>Pembayaran QRIS</span><span className="tabular-nums">{formatIDR(cashSummary.paymentBreakdown!.qris)}</span></div>
                   )}
-                  {(cashSummary.paymentBreakdown?.kartu ?? 0) > 0 && (
-                    <div className="flex justify-between"><span>Kartu debit/kredit</span><span className="tabular-nums">{formatIDR(cashSummary.paymentBreakdown!.kartu)}</span></div>
+                  {(cashSummary.paymentBreakdown?.card ?? 0) > 0 && (
+                    <div className="flex justify-between"><span>Kartu debit/kredit</span><span className="tabular-nums">{formatIDR(cashSummary.paymentBreakdown!.card)}</span></div>
                   )}
                   <div className="flex justify-between"><span>Kas masuk / keluar</span><span className="tabular-nums">+{formatIDR(cashSummary.cashIn)} / −{formatIDR(cashSummary.cashOut)}</span></div>
                   <div className="flex justify-between font-semibold text-[#182230]"><span>Kas seharusnya</span><span className="tabular-nums">{formatIDR(cashSummary.expectedCash)}</span></div>

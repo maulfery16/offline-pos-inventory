@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 9.1 */
+/** Feature: master-customers, Task 9.1 */
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
@@ -34,7 +34,7 @@ import { Button } from '@/shared/components/ui/button';
 // ---------------------------------------------------------------------------
 
 interface CustomerFormDialogProps {
-  mode: 'tambah' | 'edit';
+  mode: 'create' | 'edit';
   open: boolean;
   onOpenChange: (_open: boolean) => void;
   record?: CustomerRow | null;
@@ -67,7 +67,7 @@ export function CustomerFormDialog({
   record,
   onSuccess,
 }: CustomerFormDialogProps) {
-  // --- Next-code state (tambah mode only) ----------------------------------
+  // --- Next-code state (create mode only) -----------------------------------
   const [nextCode, setNextCode] = useState<string>('');
   const [nextCodeLoading, setNextCodeLoading] = useState(false);
 
@@ -109,7 +109,7 @@ export function CustomerFormDialog({
     },
   });
 
-  // --- Wilayah value for WilayahCascadeSearchable --------------------------
+  // --- Region value for RegionCascadeSearchable -----------------------------
   const provinceId = watch('provinceId') ?? null;
   const regencyId = watch('regencyId') ?? null;
   const districtId = watch('districtId') ?? null;
@@ -156,7 +156,7 @@ export function CustomerFormDialog({
           // ignore abort or network errors — don't block editing
         }
       })();
-    } else if (mode === 'tambah') {
+    } else if (mode === 'create') {
       // Reset to empty
       reset({
         name: '',
@@ -206,10 +206,10 @@ export function CustomerFormDialog({
 
     try {
       const url =
-        mode === 'tambah'
+        mode === 'create'
           ? '/api/customers'
           : `/api/customers/${record!.id}`;
-      const method = mode === 'tambah' ? 'POST' : 'PATCH';
+      const method = mode === 'create' ? 'POST' : 'PATCH';
 
       const res = await apiFetch(url, {
         method,
@@ -254,7 +254,7 @@ export function CustomerFormDialog({
       }
 
       const saved = await res.json() as CustomerRow;
-      const label = mode === 'tambah' ? 'ditambahkan' : 'diperbarui';
+      const label = mode === 'create' ? 'ditambahkan' : 'diperbarui';
       toast.success(`Pelanggan "${saved.name}" berhasil ${label}`);
 
       onSuccess();
@@ -279,10 +279,10 @@ export function CustomerFormDialog({
       <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {mode === 'tambah' ? 'Tambah Pelanggan' : 'Ubah Pelanggan'}
+            {mode === 'create' ? 'Tambah Pelanggan' : 'Ubah Pelanggan'}
           </DialogTitle>
           <DialogDescription>
-            {mode === 'tambah'
+            {mode === 'create'
               ? 'Isi data pelanggan baru.'
               : 'Perbarui data pelanggan.'}
           </DialogDescription>
@@ -303,7 +303,7 @@ export function CustomerFormDialog({
           noValidate
           className="flex flex-col gap-5 mt-1"
         >
-          {/* ── Kode ──────────────────────────────────────────────────── */}
+          {/* ── Code ──────────────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium text-[#182230]">
               Kode Pelanggan
@@ -323,7 +323,7 @@ export function CustomerFormDialog({
             />
           </div>
 
-          {/* ── Nama ──────────────────────────────────────────────────── */}
+          {/* ── Name ──────────────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="cfd-name" className="text-sm font-medium text-[#182230]">
               Nama <span className="text-[#a52b22]">*</span>
@@ -339,7 +339,7 @@ export function CustomerFormDialog({
             <FieldError>{errors.name?.message}</FieldError>
           </div>
 
-          {/* ── Alamat ────────────────────────────────────────────────── */}
+          {/* ── Address ───────────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="cfd-address" className="text-sm font-medium text-[#182230]">
               Alamat
@@ -354,7 +354,7 @@ export function CustomerFormDialog({
             <FieldError>{errors.address?.message}</FieldError>
           </div>
 
-          {/* ── No. Handphone ─────────────────────────────────────────── */}
+          {/* ── Phone Number ──────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="cfd-phone" className="text-sm font-medium text-[#182230]">
               No. Handphone <span className="text-[#a52b22]">*</span>
@@ -403,7 +403,7 @@ export function CustomerFormDialog({
             <FieldError>{errors.email?.message}</FieldError>
           </div>
 
-          {/* ── Wilayah ───────────────────────────────────────────────── */}
+          {/* ── Region ────────────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-[#182230]">Wilayah</span>
             <RegionCascadeSearchable
@@ -416,13 +416,13 @@ export function CustomerFormDialog({
               }}
               disabled={isSubmitting}
             />
-            {/* Wilayah-level errors (from superRefine) */}
+            {/* Region-level errors (from superRefine) */}
             <FieldError>{errors.regencyId?.message}</FieldError>
             <FieldError>{errors.districtId?.message}</FieldError>
             <FieldError>{errors.villageId?.message}</FieldError>
           </div>
 
-          {/* ── Grup Pelanggan ────────────────────────────────────────── */}
+          {/* ── Customer Group ────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="cfd-group" className="text-sm font-medium text-[#182230]">
               Grup Pelanggan <span className="text-[#a52b22]">*</span>
@@ -449,7 +449,7 @@ export function CustomerFormDialog({
             <FieldError>{errors.customerGroupId?.message}</FieldError>
           </div>
 
-          {/* ── Tipe Potongan ─────────────────────────────────────────── */}
+          {/* ── Discount Type ─────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="cfd-discount" className="text-sm font-medium text-[#182230]">
               Tipe Potongan <span className="text-[#a52b22]">*</span>
@@ -512,7 +512,7 @@ export function CustomerFormDialog({
               isLoading={isSubmitting}
               disabled={isSubmitting || recordDeleted}
             >
-              {mode === 'tambah' ? 'Tambah' : 'Simpan'}
+              {mode === 'create' ? 'Tambah' : 'Simpan'}
             </Button>
           </div>
         </form>

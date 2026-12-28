@@ -15,7 +15,7 @@ interface SupplierRow {
   supplierName: string;
   invoiceCount: number;
   totalQty: number;
-  totalHpp: number;
+  totalCogs: number;
 }
 
 interface ItemRow {
@@ -23,7 +23,7 @@ interface ItemRow {
   sku: string;
   productName: string;
   qty: number;
-  totalHpp: number;
+  totalCogs: number;
 }
 
 interface ReturnRow {
@@ -41,7 +41,7 @@ interface PurchaseReport {
   summary: {
     invoiceCount: number;
     totalQty: number;
-    totalHpp: number;
+    totalCogs: number;
     returnCount: number;
     totalReturns: number;
   };
@@ -271,7 +271,7 @@ export default function PurchaseReportPage() {
               </div>
             ))
           : [
-              { label: 'Total pembelian', value: formatIDR(summary?.totalHpp ?? 0), sub: 'Nilai HPP pembelian' },
+              { label: 'Total pembelian', value: formatIDR(summary?.totalCogs ?? 0), sub: 'Nilai HPP pembelian' },
               { label: 'Jumlah faktur', value: String(summary?.invoiceCount ?? 0), sub: 'Faktur barang masuk' },
               { label: 'Total qty', value: String(summary?.totalQty ?? 0), sub: 'Unit diterima' },
               {
@@ -299,7 +299,7 @@ export default function PurchaseReportPage() {
                 <td className="p-3 font-semibold">{row.supplierName}</td>
                 <td className="p-3 text-right tabular-nums">{row.invoiceCount}</td>
                 <td className="p-3 text-right tabular-nums">{row.totalQty}</td>
-                <td className="p-3 text-right tabular-nums">{formatIDR(row.totalHpp)}</td>
+                <td className="p-3 text-right tabular-nums">{formatIDR(row.totalCogs)}</td>
               </tr>
             )),
         <>
@@ -336,7 +336,7 @@ export default function PurchaseReportPage() {
                   <span className="block text-xs text-[#5a6675] font-mono">{row.sku}</span>
                 </td>
                 <td className="p-3 text-right tabular-nums">{row.qty}</td>
-                <td className="p-3 text-right tabular-nums">{formatIDR(row.totalHpp)}</td>
+                <td className="p-3 text-right tabular-nums">{formatIDR(row.totalCogs)}</td>
               </tr>
             )),
         <>

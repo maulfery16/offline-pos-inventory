@@ -176,7 +176,7 @@ export async function POST(request: NextRequest) {
         const baseCost = parseFloat(String(getCol(baseRowData, 'Harga Pokok', 'harga pokok')).replace(/[^0-9.-]/g, '')) || 0;
         const basePrice = parseFloat(String(getCol(baseRowData, 'Harga Jual', 'harga jual')).replace(/[^0-9.-]/g, '')) || 0;
         const note = getCol(baseRowData, 'Keterangan');
-        const barcodeBase = getCol(baseRowData, 'Barcode') || null;
+        const baseBarcode = getCol(baseRowData, 'Barcode') || null;
         const rawTrackExpiry = getCol(
           baseRowData,
           'Lacak Kedaluwarsa',
@@ -212,19 +212,19 @@ export async function POST(request: NextRequest) {
 
         // Barcode uniqueness check for base barcode
         const productBarcodes = new Set<string>();
-        if (barcodeBase) {
-          if (importBarcodes.has(barcodeBase)) {
+        if (baseBarcode) {
+          if (importBarcodes.has(baseBarcode)) {
             errors.push({ row: baseRows[0].rowNum, itemCode, reason: 'DUPLICATE_BARCODE' });
             skipped++;
             continue;
           }
           const existingBarcode = await tx.product.findFirst({
-            where: { tenantId, baseBarcode: barcodeBase, deletedAt: null, NOT: { sku: itemCode } },
+            where: { tenantId, baseBarcode: baseBarcode, deletedAt: null, NOT: { sku: itemCode } },
           });
           const existingConvBarcode = await tx.unitConversion.findFirst({
             where: {
               tenantId,
-              barcode: barcodeBase,
+              barcode: baseBarcode,
               deletedAt: null,
               ...(existing ? { NOT: { productId: existing.id } } : {}),
             },
@@ -234,7 +234,7 @@ export async function POST(request: NextRequest) {
             skipped++;
             continue;
           }
-          productBarcodes.add(barcodeBase);
+          productBarcodes.add(baseBarcode);
         }
 
         // Validate every conversion row before changing the product or its old rows.
@@ -355,7 +355,7 @@ export async function POST(request: NextRequest) {
               name: itemName,
               itemType: itemType,
               note: note || null,
-              baseBarcode: barcodeBase,
+              baseBarcode: baseBarcode,
               rack: rack || null,
               baseUnitId,
               categoryId,
@@ -385,7 +385,7 @@ export async function POST(request: NextRequest) {
               itemType: itemType,
               note: note || null,
               baseCost: baseCost,
-              baseBarcode: barcodeBase,
+              baseBarcode: baseBarcode,
               rack: rack || null,
               priceScheme: importedPriceScheme,
               basePrice: basePrice,

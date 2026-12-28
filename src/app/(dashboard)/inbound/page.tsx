@@ -60,7 +60,7 @@ interface ReceivingUnit {
   code: string;
   /** Base units per this unit (1 for the base unit). */
   factor: number;
-  /** HPP per this unit from the product master. */
+  /** COGS per this unit from the product master. */
   unitCost: number;
 }
 

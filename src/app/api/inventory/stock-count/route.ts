@@ -102,7 +102,7 @@ export async function GET(request: NextRequest) {
 //
 // Posts a per-batch physical count. Existing batches are locked and checked
 // against the qty the counter saw, so a sale that happened mid-count cannot be
-// swallowed by a stale opname. A batch found without a system record is added
+// swallowed by a stale stock count. A batch found without a system record is added
 // only when the counter enters a positive qty.
 export async function POST(request: NextRequest) {
   const auth = await authenticateRole(request, ['admin']);

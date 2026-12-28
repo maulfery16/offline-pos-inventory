@@ -243,7 +243,7 @@ export default function BrandsPage() {
   const [deleting, setDeleting] = useState(false);
   const isAnyActive = state.isAddingNew || state.editingId !== null;
   // -------------------------------------------------------------------------
-  // Handlers — Tambah Merek
+  // Handlers — Add Brand
   // -------------------------------------------------------------------------
   const handleStartAdd = () => {
     setState({ ...IDLE, isAddingNew: true });
@@ -365,9 +365,9 @@ export default function BrandsPage() {
     }
   };
   // -------------------------------------------------------------------------
-  // Tambah Merek button
+  // Add Brand button
   // -------------------------------------------------------------------------
-  const TambahButton = ({ className }: { className?: string }) => (
+  const AddButton = ({ className }: { className?: string }) => (
     <button
       onClick={handleStartAdd}
       disabled={isAnyActive}
@@ -395,7 +395,7 @@ export default function BrandsPage() {
               Kelola merek/brand produk.
             </p>
           </div>
-          <TambahButton />
+          <AddButton />
         </div>
         {/* Search */}
         {!isLoading && (brands.length > 0 || Boolean(search.trim())) && (
@@ -437,7 +437,7 @@ export default function BrandsPage() {
             <p className="text-[13px] text-[#8a94a3]">
               Belum ada merek. Tambahkan merek pertama.
             </p>
-            <TambahButton />
+            <AddButton />
           </div>
         ) : filteredBrands.length === 0 && !state.isAddingNew ? (
           /* No match */

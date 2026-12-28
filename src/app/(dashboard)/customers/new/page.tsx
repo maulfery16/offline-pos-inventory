@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan */
+/** Feature: master-customers */
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
@@ -93,7 +93,7 @@ export default function NewCustomerPage() {
     },
   });
 
-  // --- Wilayah values -------------------------------------------------------
+  // --- Region values --------------------------------------------------------
   const provinceId = watch('provinceId') ?? null;
   const regencyId = watch('regencyId') ?? null;
   const districtId = watch('districtId') ?? null;
@@ -233,7 +233,7 @@ export default function NewCustomerPage() {
         </h1>
 
         <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-5">
-          {/* ── Kode ──────────────────────────────────────────────────────── */}
+          {/* ── Code ──────────────────────────────────────────────────────── */}
           <div className="grid grid-cols-3 gap-5">
             <div className="flex flex-col gap-1.5 col-span-1">
               <label className="text-sm font-medium text-[#182230]">
@@ -251,7 +251,7 @@ export default function NewCustomerPage() {
           </div>
 
           <div className="grid min-[900px]:grid-cols-3 grid-cols-1 gap-5">
-            {/* ── Nama ──────────────────────────────────────────────────────── */}
+            {/* ── Name ──────────────────────────────────────────────────────── */}
             <div>
               <label htmlFor="tp-name" className="text-sm font-medium text-[#182230]">
                 Nama <span className="text-[#a52b22]">*</span>
@@ -267,7 +267,7 @@ export default function NewCustomerPage() {
               <FieldError>{errors.name?.message}</FieldError>
             </div>
 
-            {/* ── No. Handphone ─────────────────────────────────────────────── */}
+            {/* ── Phone Number ──────────────────────────────────────────────── */}
             <div>
               <label htmlFor="tp-phone" className="text-sm font-medium text-[#182230]">
                 No. Handphone <span className="text-[#a52b22]">*</span>
@@ -315,7 +315,7 @@ export default function NewCustomerPage() {
             </div>
           </div>
 
-          {/* ── Alamat ────────────────────────────────────────────────────── */}
+          {/* ── Address ───────────────────────────────────────────────────── */}
           <div className="grid grid-cols-3 gap-5">
             <div className="min-[900px]:col-span-2 col-span-3">
               <label htmlFor="tp-address" className="text-sm font-medium text-[#182230]">
@@ -334,7 +334,7 @@ export default function NewCustomerPage() {
 
           <hr />
 
-          {/* ── Wilayah ───────────────────────────────────────────────────── */}
+          {/* ── Region ────────────────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-[#182230]">Wilayah</span>
             <RegionCascadeSearchable
@@ -354,7 +354,7 @@ export default function NewCustomerPage() {
 
           <hr />
 
-          {/* ── Grup Pelanggan ────────────────────────────────────────────── */}
+          {/* ── Customer Group ────────────────────────────────────────────── */}
           <div className="grid min-[900px]:grid-cols-2 grid-cols-1 gap-5">
             <div>
               <div className="space-y-2">
@@ -407,7 +407,7 @@ export default function NewCustomerPage() {
               <FieldError>{errors.customerGroupId?.message}</FieldError>
             </div>
 
-            {/* ── Tipe Potongan (hanya tampil jika grup punya diskon) ────────── */}
+            {/* ── Discount Type (shown only when the group has a discount) ─── */}
             {groupHasDiscount && (
               <div>
                 <div className="space-y-2">

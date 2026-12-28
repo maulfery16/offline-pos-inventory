@@ -7,10 +7,10 @@ export interface CartItem {
   productId: string
   name: string
   sku: string
-  /** Satuan jual baris ini ('' jika produk belum punya satuan dasar) */
+  /** Selling unit for this line ('' if the product has no base unit) */
   unitId: string
   unitCode: string
-  /** Jumlah satuan dasar per satuan jual */
+  /** Number of base units per selling unit */
   unitFactor: number
   quantity: number
   sellingPrice: number

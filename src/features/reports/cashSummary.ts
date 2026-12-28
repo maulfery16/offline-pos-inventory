@@ -23,7 +23,7 @@ export interface CashSummary {
   cashSales: number;
   totalRevenue: number;
   transactionCount: number;
-  paymentBreakdown: { tunai: number; qris: number; kartu: number };
+  paymentBreakdown: { cash: number; qris: number; card: number };
   shiftCount: number;
   expectedCash: number;
   physicalCash: number;
@@ -54,23 +54,23 @@ export function summarizeCashGroups(
 
   let totalRevenue = 0;
   let transactionCount = 0;
-  const paymentBreakdown = { tunai: 0, qris: 0, kartu: 0 };
+  const paymentBreakdown = { cash: 0, qris: 0, card: 0 };
   for (const group of transactions) {
     const amount = num(group.totalAmount);
     const count = Number(group.count) || 0;
     totalRevenue += amount;
     transactionCount += count;
     const method = String(group.paymentMethod ?? '').toLowerCase();
-    if (method === 'tunai') paymentBreakdown.tunai += amount;
+    if (method === 'tunai') paymentBreakdown.cash += amount;
     else if (method === 'qris') paymentBreakdown.qris += amount;
-    else if (method === 'kartu') paymentBreakdown.kartu += amount;
+    else if (method === 'kartu') paymentBreakdown.card += amount;
   }
 
   return {
     openingCash,
     cashIn,
     cashOut,
-    cashSales: paymentBreakdown.tunai,
+    cashSales: paymentBreakdown.cash,
     totalRevenue,
     transactionCount,
     paymentBreakdown,

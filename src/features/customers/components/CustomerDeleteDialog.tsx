@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 10.1 */
+/** Feature: master-customers, Task 10.1 */
 'use client'
 
 import { useState } from 'react'

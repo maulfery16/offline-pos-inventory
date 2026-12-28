@@ -22,7 +22,7 @@ async function enterPinAndSubmit(page: Page, pin: string) {
   await page.getByRole('button', { name: 'Masuk', exact: true }).click();
 }
 
-test('kasir sale via REST, shift closes, and held cart survives reload', async ({ browser }) => {
+test('cashier sale via REST, shift closes, and held cart survives reload', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
   const stamp = Date.now();

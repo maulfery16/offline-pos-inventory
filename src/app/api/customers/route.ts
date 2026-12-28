@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 5.1 */
+/** Feature: master-customers, Task 5.1 */
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 

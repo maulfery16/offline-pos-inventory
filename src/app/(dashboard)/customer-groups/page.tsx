@@ -184,7 +184,7 @@ function InlineEditRow({
   const [discount, setDiscount] = useState(initialDiscount);
   const [priceLevel, setPriceLevel] = useState(initialPriceLevel);
 
-  // Auto-focus the "Kode" field when the new row is added (Req 3.3).
+  // Auto-focus the code field when the new row is added (Req 3.3).
   // Only focus when the desktop table is actually visible — on mobile the
   // hidden input must not steal focus from the mobile card form.
   useEffect(() => {
@@ -197,7 +197,7 @@ function InlineEditRow({
 
   return (
     <TableRow className="bg-[#f8fafb]">
-      {/* Kode — auto-uppercase (new); readonly/disabled (edit, code immutable) */}
+      {/* Code — auto-uppercase (new); readonly/disabled (edit, code immutable) */}
       <TableCell className="py-2">
         <div className="grid gap-1">
           <input
@@ -222,7 +222,7 @@ function InlineEditRow({
         </div>
       </TableCell>
 
-      {/* Nama grup */}
+      {/* Group name */}
       <TableCell className="py-2">
         <div className="grid gap-1">
           <input
@@ -245,7 +245,7 @@ function InlineEditRow({
         </div>
       </TableCell>
 
-      {/* Potongan */}
+      {/* Discount */}
       <TableCell className="py-2">
         <div className="grid gap-1">
           <input
@@ -271,7 +271,7 @@ function InlineEditRow({
         </div>
       </TableCell>
 
-      {/* Level harga */}
+      {/* Price level */}
       <TableCell className="py-2">
         <div className="grid gap-1">
           <input
@@ -379,7 +379,7 @@ function MobileGroupForm({
 
   return (
     <div className="grid gap-3">
-      {/* Kode — auto-uppercase + autofocus (new); disabled (edit, immutable) */}
+      {/* Code — auto-uppercase + autofocus (new); disabled (edit, immutable) */}
       <div className="grid gap-1">
         <label htmlFor={`mobile-code-${mode}`} className={labelClass}>Kode</label>
         <input
@@ -402,7 +402,7 @@ function MobileGroupForm({
         {errors.code && <p className={errorTextClass}>{errors.code}</p>}
       </div>
 
-      {/* Nama grup */}
+      {/* Group name */}
       <div className="grid gap-1">
         <label htmlFor={`mobile-name-${mode}`} className={labelClass}>Nama grup</label>
         <input
@@ -420,7 +420,7 @@ function MobileGroupForm({
         {errors.name && <p className={errorTextClass}>{errors.name}</p>}
       </div>
 
-      {/* Potongan */}
+      {/* Discount */}
       <div className="grid gap-1">
         <label htmlFor={`mobile-discount-${mode}`} className={labelClass}>Potongan (%)</label>
         <input
@@ -441,7 +441,7 @@ function MobileGroupForm({
         {errors.discount && <p className={errorTextClass}>{errors.discount}</p>}
       </div>
 
-      {/* Level harga */}
+      {/* Price level */}
       <div className="grid gap-1">
         <label htmlFor={`mobile-priceLevel-${mode}`} className={labelClass}>Level harga</label>
         <input
@@ -462,7 +462,7 @@ function MobileGroupForm({
         {errors.priceLevel && <p className={errorTextClass}>{errors.priceLevel}</p>}
       </div>
 
-      {/* Actions — Simpan (flex-1) + Batal (fixed width) */}
+      {/* Actions — Save (flex-1) + Cancel (fixed width) */}
       <div className="flex gap-2">
         <button
           onClick={onSave}
@@ -485,7 +485,7 @@ function MobileGroupForm({
 }
 
 // ---------------------------------------------------------------------------
-// GrupPelangganPage
+// CustomerGroupsPage
 // ---------------------------------------------------------------------------
 
 export default function CustomerGroupsPage() {
@@ -501,7 +501,7 @@ export default function CustomerGroupsPage() {
   const [deletingGroup, setDeletingGroup] = useState<CustomerGroupRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Refs for focus-on-error (Req 3.9) — order: Kode → Grup → Potongan → Level Harga
+  // Refs for focus-on-error (Req 3.9) — order: code → group → discount → price level
   const [inputRefs] = useState(() => ({
     code: { current: null as HTMLInputElement | null },
     name: { current: null as HTMLInputElement | null },
@@ -580,7 +580,7 @@ export default function CustomerGroupsPage() {
   };
 
   // -------------------------------------------------------------------------
-  // Draft validation (Req 3.4–3.10) — runs on Simpan, collects ALL field errors
+  // Draft validation (Req 3.4–3.10) — runs on Save, collects ALL field errors
   // simultaneously, focuses the first invalid field. Code is immutable in edit
   // mode, so only name/discount/priceLevel are validated there.
   // -------------------------------------------------------------------------
@@ -639,7 +639,7 @@ export default function CustomerGroupsPage() {
   };
 
   /**
-   * 409 duplicate-code handler (Req 3.13) — shows "Kode sudah digunakan"
+   * 409 duplicate-code handler (Req 3.13) — shows the Indonesian duplicate-code error
    * under the code field and keeps the row open. Task 7.4 save handlers call
    * this when the API responds 409:
    *
@@ -759,8 +759,8 @@ export default function CustomerGroupsPage() {
       });
 
       if (!res.ok) {
-        // 400: grup masih digunakan pelanggan aktif — pesan dari server (Req 5.4).
-        // Errors lain (network/server) — pesan umum (Req 5.5). Tutup dialog.
+        // 400: group is still used by active customers — message comes from the server (Req 5.4).
+        // Other errors (network/server) — generic message (Req 5.5). Close dialog.
         const err = await res.json().catch(() => ({})) as { error?: string };
         setDeletingGroup(null);
         if (res.status === 400 && err.error) {
@@ -790,10 +790,10 @@ export default function CustomerGroupsPage() {
   };
 
   // -------------------------------------------------------------------------
-  // Tambah Grup button — disabled while editing/adding (Req 3.12)
+  // Add Group button — disabled while editing/adding (Req 3.12)
   // -------------------------------------------------------------------------
 
-  const TambahButton = ({ className }: { className?: string }) => (
+  const AddButton = ({ className }: { className?: string }) => (
     <button
       onClick={handleStartAdd}
       disabled={isAnyActive}
@@ -823,7 +823,7 @@ export default function CustomerGroupsPage() {
               Kelola klasifikasi pelanggan beserta potongan dan level harga.
             </p>
           </div>
-          <TambahButton />
+          <AddButton />
         </div>
 
         {/* Loading */}
@@ -850,7 +850,7 @@ export default function CustomerGroupsPage() {
             <p className="text-[13px] text-[#8a94a3]">
               Belum ada grup pelanggan. Tambahkan grup pertama.
             </p>
-            <TambahButton />
+            <AddButton />
           </div>
         ) : (
           <>
@@ -1003,7 +1003,7 @@ export default function CustomerGroupsPage() {
         )}
       </div>
 
-      {/* Delete confirmation dialog (Req 5.1) — nama + kode grup */}
+      {/* Delete confirmation dialog (Req 5.1) — group name + code */}
       <AlertDialog
         open={deletingGroup !== null}
         onOpenChange={open => {

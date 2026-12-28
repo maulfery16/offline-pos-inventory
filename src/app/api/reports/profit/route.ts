@@ -167,15 +167,15 @@ export async function GET(request: NextRequest) {
       }))
       .sort((a, b) => b.totalRevenue - a.totalRevenue);
     // Payment method breakdown — sum totalAmount per method
-    const paymentBreakdown = { tunai: 0, qris: 0, kartu: 0 };
+    const paymentBreakdown = { cash: 0, qris: 0, card: 0 };
     const cashierMap = new Map<string, { transactionCount: number; totalRevenue: number }>();
     const customerMap = new Map<string, { transactionCount: number; totalRevenue: number }>();
     for (const tx of transactions) {
       const method = tx.paymentMethod.toLowerCase();
       const amount = Number(tx.totalAmount);
-      if (method === 'tunai') paymentBreakdown.tunai += amount;
+      if (method === 'tunai') paymentBreakdown.cash += amount;
       else if (method === 'qris') paymentBreakdown.qris += amount;
-      else if (method === 'kartu') paymentBreakdown.kartu += amount;
+      else if (method === 'kartu') paymentBreakdown.card += amount;
 
       const cashierKey = tx.cashierId ?? 'unknown';
       const cashier = cashierMap.get(cashierKey) ?? { transactionCount: 0, totalRevenue: 0 };

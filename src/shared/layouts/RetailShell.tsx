@@ -428,7 +428,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
   const branchName = tenantInfo?.branchName ?? 'Cabang';
 
   // Fail closed while the role is unknown (one frame): showing the admin rail to
-  // a kasir and then collapsing it is the bug this avoids.
+  // a cashier and then collapsing it is the bug this avoids.
   const canSee = (item: NavigationItem) =>
     !!userRole &&
     (!item.roles ||

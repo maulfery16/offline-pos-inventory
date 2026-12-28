@@ -1,4 +1,4 @@
-/** Shared props contract for Pengaturan page components */
+/** Shared props contract for Settings page components */
 export interface TabProps {
   tenantId: string;
   branchId: string;

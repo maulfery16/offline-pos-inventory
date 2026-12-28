@@ -11,12 +11,12 @@ export function buildPurchaseCsv(input: {
   const line = (cells: Array<string | number | null>) => cells.map(escapeCsvCell).join(',');
   return [
     line(['Tanggal', `${from} s/d ${to}`]),
-    line(['Total pembelian', summary.totalHpp]),
+    line(['Total pembelian', summary.totalCogs]),
     line(['Jumlah faktur', summary.invoiceCount]),
     line(['Total qty', summary.totalQty]),
     line(['Retur pembelian', summary.totalReturns]),
     '',
     line(['SKU', 'Nama Item', 'Qty', 'Total HPP']),
-    ...perItem.map((item) => line([item.sku, item.productName, item.qty, item.totalHpp])),
+    ...perItem.map((item) => line([item.sku, item.productName, item.qty, item.totalCogs])),
   ].join('\n');
 }

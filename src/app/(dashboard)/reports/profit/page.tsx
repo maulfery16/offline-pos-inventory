@@ -27,7 +27,7 @@ interface ReportData {
   grossProfit: number;
   grossMarginPct: string;
   transactionCount: number;
-  paymentBreakdown: { tunai: number; qris: number; kartu: number };
+  paymentBreakdown: { cash: number; qris: number; card: number };
   items: ReportItem[];
   daily?: Array<{ date: string; revenue: number; grossProfit: number; transactionCount: number }>;
   branchBreakdown?: Array<{

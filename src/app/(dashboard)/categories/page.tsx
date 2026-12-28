@@ -243,7 +243,7 @@ export default function CategoriesPage() {
   const [deleting, setDeleting] = useState(false);
   const isAnyActive = state.isAddingNew || state.editingId !== null;
   // -------------------------------------------------------------------------
-  // Handlers — Tambah Jenis
+  // Handlers — Add Category
   // -------------------------------------------------------------------------
   const handleStartAdd = () => {
     setState({ ...IDLE, isAddingNew: true });
@@ -365,9 +365,9 @@ export default function CategoriesPage() {
     }
   };
   // -------------------------------------------------------------------------
-  // Tambah Jenis button
+  // Add Category button
   // -------------------------------------------------------------------------
-  const TambahButton = ({ className }: { className?: string }) => (
+  const AddButton = ({ className }: { className?: string }) => (
     <button
       onClick={handleStartAdd}
       disabled={isAnyActive}
@@ -395,7 +395,7 @@ export default function CategoriesPage() {
               Kelola jenis/kategori produk.
             </p>
           </div>
-          <TambahButton />
+          <AddButton />
         </div>
         {/* Search */}
         {!isLoading && (categories.length > 0 || Boolean(search.trim())) && (
@@ -437,7 +437,7 @@ export default function CategoriesPage() {
             <p className="text-[13px] text-[#8a94a3]">
               Belum ada jenis. Tambahkan jenis pertama.
             </p>
-            <TambahButton />
+            <AddButton />
           </div>
         ) : filteredCategories.length === 0 && !state.isAddingNew ? (
           /* No match */

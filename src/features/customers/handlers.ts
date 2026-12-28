@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 3.1 */
+/** Feature: master-customers, Task 3.1 */
 
 import { Prisma } from '@prisma/client';
 import type { Customer } from '@prisma/client';
@@ -44,7 +44,7 @@ export function buildCustomerWhere(
   return where;
 }
 
-/** Feature: master-pelanggan, Task 5.4 */
+/** Feature: master-customers, Task 5.4 */
 
 import { prisma } from '@/core/db/prisma';
 import type { CustomerInput } from './schemas';

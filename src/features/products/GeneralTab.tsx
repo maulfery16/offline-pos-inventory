@@ -31,7 +31,7 @@ export function GeneralTab({
   const [extraBrands, setExtraBrands] = useState<SearchableSelectOption[]>([]);
   return (
     <div className="grid gap-5">
-      {/* Tipe Item */}
+      {/* Item Type */}
       <div className="grid gap-2">
         <label className="text-[12px] font-medium text-[#5a6675]">
           Tipe Item <span className="text-[#a52b22]">*</span>
@@ -77,7 +77,7 @@ export function GeneralTab({
         )}
       </div>
 
-      {/* Lacak batch & kedaluwarsa */}
+      {/* Track batch & expiry */}
       <Controller
         control={control}
         name="trackExpiry"
@@ -101,7 +101,7 @@ export function GeneralTab({
         )}
       />
 
-      {/* Kode Item */}
+      {/* Item Code */}
       <Controller
         control={control}
         name="sku"
@@ -118,7 +118,7 @@ export function GeneralTab({
         )}
       />
 
-      {/* Nama Item */}
+      {/* Item Name */}
       <Controller
         control={control}
         name="name"
@@ -135,7 +135,7 @@ export function GeneralTab({
         )}
       />
 
-      {/* Jenis & Merek — 2 kolom */}
+      {/* Category & Brand — 2 columns */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="grid gap-1.5">
           <label htmlFor="produk-jenis" className="text-[12px] font-medium text-[#5a6675]">Jenis</label>
@@ -211,7 +211,7 @@ export function GeneralTab({
         </div>
       </div>
 
-      {/* Stok minimum */}
+      {/* Minimum stock */}
       <Controller
         control={control}
         name="reorderPoint"
@@ -229,7 +229,7 @@ export function GeneralTab({
         )}
       />
 
-      {/* Rak */}
+      {/* Rack */}
       <Controller
         control={control}
         name="rack"
@@ -246,7 +246,7 @@ export function GeneralTab({
         )}
       />
 
-      {/* Keterangan */}
+      {/* Notes */}
       <Controller
         control={control}
         name="note"

@@ -81,7 +81,7 @@ export function UnitsTab({
 
   return (
     <div className="grid gap-5">
-      {/* Satuan Dasar */}
+      {/* Base Unit */}
       <div className="grid gap-1.5">
         <label className="text-[12px] font-medium text-[#5a6675]">
           Satuan Dasar <span className="text-[#a52b22]">*</span>
@@ -139,7 +139,7 @@ export function UnitsTab({
         )}
       </div>
 
-      {/* Harga Pokok */}
+      {/* Cost */}
       <div className="grid gap-1.5">
         <label className="text-[12px] font-medium text-[#5a6675]">
           Harga Pokok <span className="text-[#a52b22]">*</span>
@@ -166,7 +166,7 @@ export function UnitsTab({
         {errors.baseCost && <p className="text-[11px] text-[#a52b22]">{errors.baseCost.message}</p>}
       </div>
 
-      {/* Barcode Satuan Dasar */}
+      {/* Base Unit Barcode */}
       <div className="grid gap-1.5">
         <label className="text-[12px] font-medium text-[#5a6675]">Barcode</label>
         <Controller

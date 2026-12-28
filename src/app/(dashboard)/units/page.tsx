@@ -265,7 +265,7 @@ export default function UnitsPage() {
   const isAnyActive = state.isAddingNew || state.editingId !== null;
 
   // -------------------------------------------------------------------------
-  // Handlers — Tambah Satuan
+  // Handlers — Add Unit
   // -------------------------------------------------------------------------
 
   const handleStartAdd = () => {
@@ -407,10 +407,10 @@ export default function UnitsPage() {
   };
 
   // -------------------------------------------------------------------------
-  // Tambah Satuan button — shared between header and empty state
+  // Add Unit button — shared between header and empty state
   // -------------------------------------------------------------------------
 
-  const TambahButton = ({ className }: { className?: string }) => (
+  const AddButton = ({ className }: { className?: string }) => (
     <button
       onClick={handleStartAdd}
       disabled={isAnyActive}
@@ -440,7 +440,7 @@ export default function UnitsPage() {
               Kelola satuan pengukuran (Unit of Measure) untuk produk.
             </p>
           </div>
-          <TambahButton />
+          <AddButton />
         </div>
 
         {/* Search */}
@@ -483,7 +483,7 @@ export default function UnitsPage() {
             <p className="text-[13px] text-[#8a94a3]">
               Belum ada satuan. Tambahkan satuan pertama.
             </p>
-            <TambahButton />
+            <AddButton />
           </div>
         ) : filteredUnits.length === 0 && !state.isAddingNew ? (
           /* No match */

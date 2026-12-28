@@ -1,5 +1,5 @@
 /**
- * Property-Based Tests — Master Data Grup Pelanggan (Customer Groups)
+ * Property-Based Tests — Customer Groups Master Data
  *
  * Framework : vitest + fast-check
  * Scope     : Pure in-memory sort logic — no database, no Prisma.
@@ -11,7 +11,7 @@ import { NextRequest } from 'next/server';
 import * as fc from 'fast-check';
 import { sortCustomerGroups } from '../lib/sortCustomerGroups';
 
-/* Feature: master-data-grup-pelanggan, Property 3: Table sort order */
+/* Feature: master-data-customer-groups, Property 3: Table sort order */
 
 interface GeneratedGroup {
   code: string;
@@ -63,7 +63,7 @@ describe('Property 3 — Table sort order', () => {
   });
 });
 
-/* Feature: master-data-grup-pelanggan, Property 6: Validation rejects all invalid inputs */
+/* Feature: master-data-customer-groups, Property 6: Validation rejects all invalid inputs */
 
 import { newCustomerGroupSchema } from '../schemas';
 
@@ -159,9 +159,9 @@ describe('Property 6 — Validation rejects all invalid inputs', () => {
   });
 });
 
-/* Feature: master-data-grup-pelanggan, Property 7: Duplicate code rejection */
+/* Feature: master-data-customer-groups, Property 7: Duplicate code rejection */
 
-/* Feature: master-data-grup-pelanggan, Property 9: Soft delete prerequisite check */
+/* Feature: master-data-customer-groups, Property 9: Soft delete prerequisite check */
 
 /**
  * Property 9 — Soft delete prerequisite check
@@ -256,7 +256,7 @@ describe('Property 9 — Soft delete prerequisite check', () => {
  * (src/app/api/customer-groups/route.ts): the handler normalizes code with
  * `.trim().toUpperCase()`, then relies on the Prisma unique constraint
  * `@@unique([tenantId, code])` (schema.prisma). A constraint violation
- * (P2002) is translated into HTTP 409 with error "Kode sudah digunakan".
+ * (P2002) is translated into HTTP 409 with the Indonesian duplicate-code error.
  *
  * Because codes are always stored uppercase, comparing any case variation
  * of an existing code is effectively case-insensitive. The test invokes the
@@ -475,7 +475,7 @@ describe('Property 7 — Duplicate code rejection', () => {
   });
 });
 
-/* Feature: master-data-grup-pelanggan, Property 11: Backend range validation */
+/* Feature: master-data-customer-groups, Property 11: Backend range validation */
 
 /**
  * Property 11 — Backend range validation
@@ -571,10 +571,10 @@ describe('Property 11 — Backend range validation', () => {
   });
 });
 
-/* Feature: master-data-grup-pelanggan, Property 7: Duplicate code rejection */
+/* Feature: master-data-customer-groups, Property 7: Duplicate code rejection */
 
 
-/* Feature: master-data-grup-pelanggan, Property 10: Discount calculation formula */
+/* Feature: master-data-customer-groups, Property 10: Discount calculation formula */
 
 import { calculateDiscount } from '../lib/calculateDiscount';
 

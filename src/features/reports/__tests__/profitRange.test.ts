@@ -29,9 +29,9 @@ describe('summarizeShift', () => {
     expect(summary.totalRevenue).toBe(250000);
     expect(summary.transactionCount).toBe(4);
     expect(summary.paymentBreakdown).toEqual({
-      tunai: 75000,
+      cash: 75000,
       qris: 100000,
-      kartu: 75000,
+      card: 75000,
       other: 0,
     });
   });

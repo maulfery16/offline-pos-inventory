@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 4.4 */
+/** Feature: master-customers, Task 4.4 */
 import { describe, it, expect } from 'vitest';
 import { customerSchema } from '../schemas';
 
@@ -8,7 +8,7 @@ const valid = {
 };
 
 describe('customerSchema — invalid inputs (Requirements 3.2, 3.4, 3.5, 3.7, 3.9, 3.11, 4.9)', () => {
-  // ── Nama ──────────────────────────────────────────────────────────────────
+  // ── Name ──────────────────────────────────────────────────────────────────
 
   it('rejects name longer than 255 characters', () => {
     const result = customerSchema.safeParse({
@@ -76,7 +76,7 @@ describe('customerSchema — invalid inputs (Requirements 3.2, 3.4, 3.5, 3.7, 3.
     }
   });
 
-  // ── Alamat ────────────────────────────────────────────────────────────────
+  // ── Address ───────────────────────────────────────────────────────────────
 
   it('rejects address longer than 500 characters', () => {
     const result = customerSchema.safeParse({
@@ -91,7 +91,7 @@ describe('customerSchema — invalid inputs (Requirements 3.2, 3.4, 3.5, 3.7, 3.
     }
   });
 
-  // ── Wilayah prefix rule ───────────────────────────────────────────────────
+  // ── Region prefix rule ────────────────────────────────────────────────────
 
   it('rejects regencyId without provinceId', () => {
     const result = customerSchema.safeParse({

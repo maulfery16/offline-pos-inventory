@@ -47,7 +47,7 @@ describe('isPathActive', () => {
   it('matches exact paths and real sub-paths only', () => {
     expect(isPathActive('/pos', '/pos')).toBe(true);
     expect(isPathActive('/pos/struk', '/pos')).toBe(true);
-    expect(isPathActive('/pos-lama', '/pos')).toBe(false);
+    expect(isPathActive('/pos-old', '/pos')).toBe(false);
     expect(isPathActive(null, '/pos')).toBe(false);
   });
 

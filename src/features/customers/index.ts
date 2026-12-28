@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan */
+/** Feature: master-customers */
 
 export {
   parseCodeSuffix,

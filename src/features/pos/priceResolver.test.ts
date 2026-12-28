@@ -39,18 +39,18 @@ describe('resolveSellingPrice', () => {
     expect(effectiveBasePrice(0, 0)).toBe(0);
   });
 
-  it('SINGLE selalu memakai harga dasar', () => {
+  it('SINGLE always uses the base price', () => {
     expect(resolve({ scheme: 'SINGLE', tiers: [tier({ price: 999 })] })).toBe(5000);
   });
 
-  it('BY_UNIT memakai tier satuan yang cocok, fallback harga dasar', () => {
+  it('BY_UNIT uses the matching unit tier and falls back to base price', () => {
     expect(
       resolve({ scheme: 'BY_UNIT', unitId: DUS_UNIT, tiers: [tier({ unitId: DUS_UNIT, price: 45000 })] }),
     ).toBe(45000);
     expect(resolve({ scheme: 'BY_UNIT', unitId: DUS_UNIT, tiers: [] })).toBe(5000);
   });
 
-  it('BY_QTY memilih rentang yang memuat qty, termasuk batas atas dan open-ended', () => {
+  it('BY_QTY picks the range containing qty, including upper bounds and open-ended ranges', () => {
     const tiers = [
       tier({ priceScheme: 'BY_QTY', qtyFrom: 1, qtyTo: 9, price: 5000 }),
       tier({ priceScheme: 'BY_QTY', qtyFrom: 10, qtyTo: null, price: 4500 }),
@@ -60,18 +60,18 @@ describe('resolveSellingPrice', () => {
     expect(resolve({ scheme: 'BY_QTY', quantity: 999, tiers })).toBe(4500);
   });
 
-  it('BY_QTY memakai harga dasar saat tidak ada rentang yang cocok', () => {
+  it('BY_QTY uses the base price when no range matches', () => {
     const tiers = [tier({ priceScheme: 'BY_QTY', qtyFrom: 10, qtyTo: 20, price: 4500 })];
     expect(resolve({ scheme: 'BY_QTY', quantity: 3, tiers })).toBe(5000);
   });
 
-  it('BY_QTY menilai qty dalam satuan baris, bukan satuan dasar', () => {
+  it('BY_QTY evaluates qty in the line unit, not the base unit', () => {
     const tiers = [tier({ unitId: DUS_UNIT, priceScheme: 'BY_QTY', qtyFrom: 2, qtyTo: null, price: 44000 })];
     expect(resolve({ scheme: 'BY_QTY', unitId: DUS_UNIT, quantity: 2, tiers })).toBe(44000);
     expect(resolve({ scheme: 'BY_QTY', unitId: BASE_UNIT, quantity: 2, tiers })).toBe(5000);
   });
 
-  it('BY_LEVEL memakai tier grup pelanggan, fallback harga dasar tanpa/level tak cocok', () => {
+  it('BY_LEVEL uses the customer group tier and falls back to base price when missing or unmatched', () => {
     const tiers = [
       tier({ priceScheme: 'BY_LEVEL', customerGroupId: GROUP_A, price: 4000 }),
       tier({ priceScheme: 'BY_LEVEL', customerGroupId: 'group-b', price: 3500 }),
