@@ -1,3 +1,7 @@
+/**
+ * Builds CSV export rows for the sales-by-item report.
+ */
+
 import { escapeCsvCell } from '@/shared/utils/csv';
 import { roundMoney } from '@/shared/utils/currency';
 
@@ -12,6 +16,15 @@ export interface SalesByItemCsvRow {
   marginPct: number;
 }
 
+/**
+ * Builds the sales-by-item report CSV from summary and item rows.
+ *
+ * @param from - Start date.
+ * @param to - End date.
+ * @param summary - Report totals.
+ * @param rows - Per-item sales rows.
+ * @returns CSV string.
+ */
 export function buildSalesByItemCsv(
   from: string,
   to: string,

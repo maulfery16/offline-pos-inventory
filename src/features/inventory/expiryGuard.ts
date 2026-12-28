@@ -1,3 +1,7 @@
+/**
+ * Expiry eligibility and blocking checks for products and inventory batches.
+ */
+
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 
 export interface ExpiryBatch {
@@ -14,6 +18,12 @@ export type ExpiryCheckResult =
 
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 
+/**
+ * Formats an instant as a YYYY-MM-DD calendar day in WIB, saturating out-of-range dates.
+ *
+ * @param date - Date to format.
+ * @returns WIB date string or empty string for invalid input.
+ */
 export function wibDay(date: Date): string {
   const ms = date.getTime();
   if (!Number.isFinite(ms)) return '';

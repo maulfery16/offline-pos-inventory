@@ -1,4 +1,6 @@
-/** Feature: master-pelanggan, Task 3.1 */
+/**
+ * Server-side data access and mutation helpers for customers.
+ */
 
 import { Prisma } from '@prisma/client';
 import type { Customer } from '@prisma/client';
@@ -44,7 +46,7 @@ export function buildCustomerWhere(
   return where;
 }
 
-/** Feature: master-pelanggan, Task 5.4 */
+/** Feature: master-customers, Task 5.4 */
 
 import { prisma } from '@/core/db/prisma';
 import type { CustomerInput } from './schemas';
@@ -93,10 +95,10 @@ export async function createCustomer(
           address: input.address ?? null,
           phone: input.phone,
           email: input.email ? input.email : null,
-          provinsiId: input.provinsiId ?? null,
-          kabupatenId: input.kabupatenId ?? null,
-          kecamatanId: input.kecamatanId ?? null,
-          kelurahanId: input.kelurahanId ?? null,
+          provinceId: input.provinceId ?? null,
+          regencyId: input.regencyId ?? null,
+          districtId: input.districtId ?? null,
+          villageId: input.villageId ?? null,
           customerGroupId: input.customerGroupId as string,
           discountType: input.discountType ?? null,
         },
@@ -140,10 +142,10 @@ export async function updateCustomer(
       address: data.address ?? null,
       phone: data.phone,
       email: data.email ?? null,
-      provinsiId: data.provinsiId ?? null,
-      kabupatenId: data.kabupatenId ?? null,
-      kecamatanId: data.kecamatanId ?? null,
-      kelurahanId: data.kelurahanId ?? null,
+      provinceId: data.provinceId ?? null,
+      regencyId: data.regencyId ?? null,
+      districtId: data.districtId ?? null,
+      villageId: data.villageId ?? null,
       ...(data.customerGroupId != null && data.customerGroupId !== ''
         ? { customerGroupId: data.customerGroupId }
         : {}),

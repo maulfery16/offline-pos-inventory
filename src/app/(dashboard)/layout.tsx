@@ -1,3 +1,8 @@
+/**
+ * Authenticated dashboard shell: session refresh and the RetailShell layout.
+ * Triggered by: navigation to protected dashboard routes.
+ */
+
 'use client';
 
 import { RetailShell } from '@/shared/layouts';
@@ -19,7 +24,7 @@ export default function DashboardLayout({
       setAuthState('authorized');
     } else {
       setAuthState('redirecting');
-      router.replace('/masuk');
+      router.replace('/login');
     }
   }, [router]);
 

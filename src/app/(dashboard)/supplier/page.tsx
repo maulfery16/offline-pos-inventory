@@ -75,7 +75,7 @@ export default function SupplierPage() {
 
   // --- Dialog state ---------------------------------------------------------
   const [formState, setFormState] = useState<{
-    mode: 'tambah' | 'edit';
+    mode: 'create' | 'edit';
     record: SupplierRow | null;
   } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SupplierRow | null>(null);
@@ -112,7 +112,7 @@ export default function SupplierPage() {
             </div>
           </div>
           <button
-            onClick={() => setFormState({ mode: 'tambah', record: null })}
+            onClick={() => setFormState({ mode: 'create', record: null })}
             className="flex items-center gap-1.5 rounded-[10px] bg-[#0f6d5f] px-3 py-2 text-[13px] font-medium text-white transition-opacity hover:opacity-90 active:opacity-80"
           >
             <PlusCircle className="h-4 w-4" />
@@ -169,7 +169,7 @@ export default function SupplierPage() {
                 </button>
               ) : (
                 <button
-                  onClick={() => setFormState({ mode: 'tambah', record: null })}
+                  onClick={() => setFormState({ mode: 'create', record: null })}
                   className="rounded-[8px] border border-[#e2e6ec] px-4 py-2 text-[13px] text-[#5a6675] hover:border-[#0f6d5f] hover:text-[#0f6d5f] transition-colors"
                 >
                   Tambah supplier pertama
@@ -351,7 +351,7 @@ export default function SupplierPage() {
       </div>
 
       <SupplierFormDialog
-        mode={formState?.mode ?? 'tambah'}
+        mode={formState?.mode ?? 'create'}
         open={formState !== null}
         onOpenChange={(open) => {
           if (!open) setFormState(null);

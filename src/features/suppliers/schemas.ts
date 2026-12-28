@@ -1,6 +1,6 @@
 /** Feature: master-supplier */
 import { z } from 'zod';
-import { wilayahPrefixRule } from '@/features/wilayah/schemas';
+import { regionPrefixRule } from '@/features/regions/schemas';
 
 const phoneField = z
   .string()
@@ -28,13 +28,13 @@ const supplierFields = {
   address: z.string().max(500, 'Alamat maksimal 500 karakter').optional().nullable(),
   phone: phoneField,
   email: emailField,
-  provinsiId: z.string().optional().nullable(),
-  kabupatenId: z.string().optional().nullable(),
-  kecamatanId: z.string().optional().nullable(),
-  kelurahanId: z.string().optional().nullable(),
+  provinceId: z.string().optional().nullable(),
+  regencyId: z.string().optional().nullable(),
+  districtId: z.string().optional().nullable(),
+  villageId: z.string().optional().nullable(),
 };
 
-export const supplierSchema = z.object(supplierFields).superRefine(wilayahPrefixRule);
+export const supplierSchema = z.object(supplierFields).superRefine(regionPrefixRule);
 
 export type SupplierInput = z.infer<typeof supplierSchema>;
 
@@ -42,9 +42,9 @@ export type SupplierInput = z.infer<typeof supplierSchema>;
 export const supplierUpdateSchema = z
   .object(supplierFields)
   .partial()
-  .superRefine(wilayahPrefixRule);
+  .superRefine(regionPrefixRule);
 
-/** Quick-add from the barang-masuk supplier picker: name required, phone optional. */
+/** Quick-add from the inbound supplier picker: name required, phone optional. */
 export const newSupplierSchema = z.object({
   name: z
     .string()

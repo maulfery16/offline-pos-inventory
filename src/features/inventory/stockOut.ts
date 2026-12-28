@@ -1,3 +1,7 @@
+/**
+ * Validation schemas and reason labels for stock-out documents.
+ */
+
 import { z } from 'zod';
 import { dateOnlySchema } from './documents';
 

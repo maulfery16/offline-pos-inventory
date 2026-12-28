@@ -15,6 +15,14 @@ interface UseBrandsParams {
   search?: string;
 }
 
+/**
+ * Loads paginated brand master data from the REST API and exposes loading, error, and refetch state.
+ *
+ * @param page - One-based page.
+ * @param limit - Rows per page.
+ * @param search - Optional search query.
+ * @returns Brand list state and refetch helper.
+ */
 export function useBrands({
   page = 1,
   limit = 200,

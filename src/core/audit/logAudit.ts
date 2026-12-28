@@ -1,3 +1,7 @@
+/**
+ * Writes append-only audit log entries for sensitive actions.
+ */
+
 import type { NextRequest } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/core/db/prisma';

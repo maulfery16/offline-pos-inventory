@@ -9,12 +9,12 @@ interface BreadcrumbItem {
 
 export interface PageHeaderProps {
   /**
-   * Judul halaman utama
+   * Main page title
    */
   title: string;
 
   /**
-   * Deskripsi atau subtitle halaman
+   * Page description or subtitle
    */
   description?: string;
 
@@ -24,21 +24,24 @@ export interface PageHeaderProps {
   breadcrumbs?: BreadcrumbItem[];
 
   /**
-   * Action buttons atau komponen lain di sebelah kanan
+   * Action buttons or other components on the right
    */
   actions?: React.ReactNode;
 
   /**
-   * Additional content di bawah title dan description
+   * Additional content below the title and description
    */
   children?: React.ReactNode;
 
   /**
-   * Custom className untuk wrapper
+   * Custom className for the wrapper
    */
   className?: string;
 }
 
+/**
+ * Renders a page header with title, optional breadcrumbs, description, actions, and footer content.
+ */
 export const PageHeader: React.FC<PageHeaderProps> = ({
   title,
   description,

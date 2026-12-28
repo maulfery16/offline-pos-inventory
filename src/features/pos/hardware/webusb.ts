@@ -29,6 +29,12 @@ function notify() {
   for (const listener of listeners) listener(snapshot);
 }
 
+/**
+ * Subscribes to printer connection state changes.
+ *
+ * @param listener - Callback invoked with the latest printer state.
+ * @returns Unsubscribe function.
+ */
 export function subscribePrinter(listener: (_state: PrinterState) => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -165,6 +171,11 @@ export async function reconnectPrinter(): Promise<boolean> {
   }
 }
 
+/**
+ * Releases the current WebUSB printer interface, closes the device, and clears connection state.
+ *
+ * @returns Resolves after cleanup attempts finish.
+ */
 export async function disconnectPrinter(): Promise<void> {
   if (!state.device) return;
   const device = state.device;
@@ -214,6 +225,11 @@ export async function sendBuffer(buffer: Uint8Array): Promise<void> {
   await device.transferOut(endpointNumber, buffer);
 }
 
+/**
+ * Returns a snapshot of the current WebUSB printer state.
+ *
+ * @returns Copied printer state.
+ */
 export function getPrinterState(): PrinterState {
   return { ...state };
 }

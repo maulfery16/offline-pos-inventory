@@ -21,6 +21,9 @@ interface SupplierDeleteDialogProps {
   onSuccess: () => void;
 }
 
+/**
+ * Renders the confirmation dialog for soft-deleting a supplier.
+ */
 export function SupplierDeleteDialog({
   supplier,
   onClose,

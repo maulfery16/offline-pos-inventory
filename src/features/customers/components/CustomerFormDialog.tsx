@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 9.1 */
+/** Feature: master-customers, Task 9.1 */
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 import { customerSchema, type CustomerInput } from '@/features/customers/schemas';
 import type { CustomerRow } from '@/features/customers/types';
 import { apiFetch } from '@/core/auth/client';
-import { WilayahCascadeSearchable } from '@/features/wilayah/components/WilayahCascadeSearchable';
+import { RegionCascadeSearchable } from '@/features/regions/components/RegionCascadeSearchable';
 import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import {
   Select,
@@ -34,7 +34,7 @@ import { Button } from '@/shared/components/ui/button';
 // ---------------------------------------------------------------------------
 
 interface CustomerFormDialogProps {
-  mode: 'tambah' | 'edit';
+  mode: 'create' | 'edit';
   open: boolean;
   onOpenChange: (_open: boolean) => void;
   record?: CustomerRow | null;
@@ -60,6 +60,9 @@ function stripNonDigits(value: string): string {
 // Component
 // ---------------------------------------------------------------------------
 
+/**
+ * Renders the create/edit customer dialog with validation, region cascade, and REST submission.
+ */
 export function CustomerFormDialog({
   mode,
   open,
@@ -67,7 +70,7 @@ export function CustomerFormDialog({
   record,
   onSuccess,
 }: CustomerFormDialogProps) {
-  // --- Next-code state (tambah mode only) ----------------------------------
+  // --- Next-code state (create mode only) -----------------------------------
   const [nextCode, setNextCode] = useState<string>('');
   const [nextCodeLoading, setNextCodeLoading] = useState(false);
 
@@ -100,20 +103,20 @@ export function CustomerFormDialog({
       address: '',
       phone: '',
       email: '',
-      provinsiId: null,
-      kabupatenId: null,
-      kecamatanId: null,
-      kelurahanId: null,
+      provinceId: null,
+      regencyId: null,
+      districtId: null,
+      villageId: null,
       customerGroupId: '',
       discountType: undefined,
     },
   });
 
-  // --- Wilayah value for WilayahCascadeSearchable --------------------------
-  const provinsiId = watch('provinsiId') ?? null;
-  const kabupatenId = watch('kabupatenId') ?? null;
-  const kecamatanId = watch('kecamatanId') ?? null;
-  const kelurahanId = watch('kelurahanId') ?? null;
+  // --- Region value for RegionCascadeSearchable -----------------------------
+  const provinceId = watch('provinceId') ?? null;
+  const regencyId = watch('regencyId') ?? null;
+  const districtId = watch('districtId') ?? null;
+  const villageId = watch('villageId') ?? null;
 
   // --- On open: hydrate form or fetch next-code ----------------------------
   useEffect(() => {
@@ -136,10 +139,10 @@ export function CustomerFormDialog({
         address: record.address ?? '',
         phone: record.phone,
         email: record.email ?? '',
-        provinsiId: record.provinsiId ?? null,
-        kabupatenId: record.kabupatenId ?? null,
-        kecamatanId: record.kecamatanId ?? null,
-        kelurahanId: record.kelurahanId ?? null,
+        provinceId: record.provinceId ?? null,
+        regencyId: record.regencyId ?? null,
+        districtId: record.districtId ?? null,
+        villageId: record.villageId ?? null,
         customerGroupId: record.customerGroupId,
         discountType: record.discountType,
       });
@@ -156,17 +159,17 @@ export function CustomerFormDialog({
           // ignore abort or network errors — don't block editing
         }
       })();
-    } else if (mode === 'tambah') {
+    } else if (mode === 'create') {
       // Reset to empty
       reset({
         name: '',
         address: '',
         phone: '',
         email: '',
-        provinsiId: null,
-        kabupatenId: null,
-        kecamatanId: null,
-        kelurahanId: null,
+        provinceId: null,
+        regencyId: null,
+        districtId: null,
+        villageId: null,
         customerGroupId: '',
         discountType: undefined,
       });
@@ -206,10 +209,10 @@ export function CustomerFormDialog({
 
     try {
       const url =
-        mode === 'tambah'
+        mode === 'create'
           ? '/api/customers'
           : `/api/customers/${record!.id}`;
-      const method = mode === 'tambah' ? 'POST' : 'PATCH';
+      const method = mode === 'create' ? 'POST' : 'PATCH';
 
       const res = await apiFetch(url, {
         method,
@@ -254,7 +257,7 @@ export function CustomerFormDialog({
       }
 
       const saved = await res.json() as CustomerRow;
-      const label = mode === 'tambah' ? 'ditambahkan' : 'diperbarui';
+      const label = mode === 'create' ? 'ditambahkan' : 'diperbarui';
       toast.success(`Pelanggan "${saved.name}" berhasil ${label}`);
 
       onSuccess();
@@ -279,10 +282,10 @@ export function CustomerFormDialog({
       <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {mode === 'tambah' ? 'Tambah Pelanggan' : 'Ubah Pelanggan'}
+            {mode === 'create' ? 'Tambah Pelanggan' : 'Ubah Pelanggan'}
           </DialogTitle>
           <DialogDescription>
-            {mode === 'tambah'
+            {mode === 'create'
               ? 'Isi data pelanggan baru.'
               : 'Perbarui data pelanggan.'}
           </DialogDescription>
@@ -303,7 +306,7 @@ export function CustomerFormDialog({
           noValidate
           className="flex flex-col gap-5 mt-1"
         >
-          {/* ── Kode ──────────────────────────────────────────────────── */}
+          {/* ── Code ──────────────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium text-[#182230]">
               Kode Pelanggan
@@ -323,7 +326,7 @@ export function CustomerFormDialog({
             />
           </div>
 
-          {/* ── Nama ──────────────────────────────────────────────────── */}
+          {/* ── Name ──────────────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="cfd-name" className="text-sm font-medium text-[#182230]">
               Nama <span className="text-[#a52b22]">*</span>
@@ -339,7 +342,7 @@ export function CustomerFormDialog({
             <FieldError>{errors.name?.message}</FieldError>
           </div>
 
-          {/* ── Alamat ────────────────────────────────────────────────── */}
+          {/* ── Address ───────────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="cfd-address" className="text-sm font-medium text-[#182230]">
               Alamat
@@ -354,7 +357,7 @@ export function CustomerFormDialog({
             <FieldError>{errors.address?.message}</FieldError>
           </div>
 
-          {/* ── No. Handphone ─────────────────────────────────────────── */}
+          {/* ── Phone Number ──────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="cfd-phone" className="text-sm font-medium text-[#182230]">
               No. Handphone <span className="text-[#a52b22]">*</span>
@@ -403,26 +406,26 @@ export function CustomerFormDialog({
             <FieldError>{errors.email?.message}</FieldError>
           </div>
 
-          {/* ── Wilayah ───────────────────────────────────────────────── */}
+          {/* ── Region ────────────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-[#182230]">Wilayah</span>
-            <WilayahCascadeSearchable
-              value={{ provinsiId, kabupatenId, kecamatanId, kelurahanId }}
+            <RegionCascadeSearchable
+              value={{ provinceId, regencyId, districtId, villageId }}
               onChange={val => {
-                setValue('provinsiId', val.provinsiId, { shouldValidate: false });
-                setValue('kabupatenId', val.kabupatenId, { shouldValidate: false });
-                setValue('kecamatanId', val.kecamatanId, { shouldValidate: false });
-                setValue('kelurahanId', val.kelurahanId, { shouldValidate: false });
+                setValue('provinceId', val.provinceId, { shouldValidate: false });
+                setValue('regencyId', val.regencyId, { shouldValidate: false });
+                setValue('districtId', val.districtId, { shouldValidate: false });
+                setValue('villageId', val.villageId, { shouldValidate: false });
               }}
               disabled={isSubmitting}
             />
-            {/* Wilayah-level errors (from superRefine) */}
-            <FieldError>{errors.kabupatenId?.message}</FieldError>
-            <FieldError>{errors.kecamatanId?.message}</FieldError>
-            <FieldError>{errors.kelurahanId?.message}</FieldError>
+            {/* Region-level errors (from superRefine) */}
+            <FieldError>{errors.regencyId?.message}</FieldError>
+            <FieldError>{errors.districtId?.message}</FieldError>
+            <FieldError>{errors.villageId?.message}</FieldError>
           </div>
 
-          {/* ── Grup Pelanggan ────────────────────────────────────────── */}
+          {/* ── Customer Group ────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="cfd-group" className="text-sm font-medium text-[#182230]">
               Grup Pelanggan <span className="text-[#a52b22]">*</span>
@@ -449,7 +452,7 @@ export function CustomerFormDialog({
             <FieldError>{errors.customerGroupId?.message}</FieldError>
           </div>
 
-          {/* ── Tipe Potongan ─────────────────────────────────────────── */}
+          {/* ── Discount Type ─────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="cfd-discount" className="text-sm font-medium text-[#182230]">
               Tipe Potongan <span className="text-[#a52b22]">*</span>
@@ -512,7 +515,7 @@ export function CustomerFormDialog({
               isLoading={isSubmitting}
               disabled={isSubmitting || recordDeleted}
             >
-              {mode === 'tambah' ? 'Tambah' : 'Simpan'}
+              {mode === 'create' ? 'Tambah' : 'Simpan'}
             </Button>
           </div>
         </form>

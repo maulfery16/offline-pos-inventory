@@ -1,3 +1,7 @@
+/**
+ * Zustand store for the POS cart, held transactions, and shift payment state.
+ */
+
 'use client'
 import { create } from 'zustand'
 import { v4 as uuidv4 } from 'uuid'
@@ -7,16 +11,23 @@ export interface CartItem {
   productId: string
   name: string
   sku: string
-  /** Satuan jual baris ini ('' jika produk belum punya satuan dasar) */
+  /** Selling unit for this line ('' if the product has no base unit) */
   unitId: string
   unitCode: string
-  /** Jumlah satuan dasar per satuan jual */
+  /** Number of base units per selling unit */
   unitFactor: number
   quantity: number
   sellingPrice: number
   expiryStatus: string // 'ok' | 'warning' | 'blocked'
 }
 
+/**
+ * Builds the stable cart line key from product and selling unit IDs.
+ *
+ * @param productId - Product ID.
+ * @param unitId - Selling unit ID.
+ * @returns Composite cart line key.
+ */
 export const cartKey = (productId: string, unitId: string) => `${productId}|${unitId}`
 
 export interface HeldTransaction {

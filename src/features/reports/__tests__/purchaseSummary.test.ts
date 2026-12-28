@@ -30,17 +30,17 @@ describe('summarizePurchases', () => {
     expect(result.summary).toEqual({
       invoiceCount: 2,
       totalQty: 19,
-      totalHpp: 26000,
+      totalCogs: 26000,
       returnCount: 2,
       totalReturns: 3500,
     });
     expect(result.perSupplier).toEqual([
-      { supplierId: 's1', supplierName: 'PT A', invoiceCount: 1, totalQty: 15, totalHpp: 20000 },
-      { supplierId: 's2', supplierName: 'PT B', invoiceCount: 1, totalQty: 4, totalHpp: 6000 },
+      { supplierId: 's1', supplierName: 'PT A', invoiceCount: 1, totalQty: 15, totalCogs: 20000 },
+      { supplierId: 's2', supplierName: 'PT B', invoiceCount: 1, totalQty: 4, totalCogs: 6000 },
     ]);
     expect(result.perItem).toEqual([
-      { productId: 'p1', sku: 'A1', productName: 'Item A', qty: 14, totalHpp: 16000 },
-      { productId: 'p2', sku: 'B1', productName: 'Item B', qty: 5, totalHpp: 10000 },
+      { productId: 'p1', sku: 'A1', productName: 'Item A', qty: 14, totalCogs: 16000 },
+      { productId: 'p2', sku: 'B1', productName: 'Item B', qty: 5, totalCogs: 10000 },
     ]);
     expect(result.returns.map((r) => r.id)).toEqual(['c2', 'c1']);
   });
@@ -50,7 +50,7 @@ describe('summarizePurchases', () => {
     expect(result.summary).toEqual({
       invoiceCount: 0,
       totalQty: 0,
-      totalHpp: 0,
+      totalCogs: 0,
       returnCount: 0,
       totalReturns: 0,
     });
@@ -72,8 +72,8 @@ describe('summarizePurchases', () => {
       ],
       [],
     );
-    expect(result.summary.totalHpp).toBe(139.93);
-    expect(result.perSupplier[0]?.totalHpp).toBe(139.93);
-    expect(result.perItem[0]?.totalHpp).toBe(139.93);
+    expect(result.summary.totalCogs).toBe(139.93);
+    expect(result.perSupplier[0]?.totalCogs).toBe(139.93);
+    expect(result.perItem[0]?.totalCogs).toBe(139.93);
   });
 });

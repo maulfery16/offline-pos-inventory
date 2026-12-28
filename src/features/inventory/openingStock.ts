@@ -1,3 +1,7 @@
+/**
+ * Zod validation schemas for opening stock payloads.
+ */
+
 import { z } from 'zod';
 import { dateOnlySchema } from './documents';
 

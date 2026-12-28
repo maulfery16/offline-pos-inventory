@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 3.3 */
+/** Feature: master-customers, Task 3.3 */
 
 import { describe, it, expect } from 'vitest';
 import { generateNextCode } from '../handlers';

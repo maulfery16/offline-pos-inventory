@@ -1,9 +1,13 @@
+/**
+ * Server-authoritative checkout logic: validation, FEFO deduction, ledger writes, and transaction persistence.
+ */
+
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { applyFefoDeduction } from '@/features/inventory/fefoDeduction';
 import { recordMovement } from '@/features/inventory/movements';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { resolveSellingPrice, type PriceTierRule } from '@/features/pos/priceResolver';
-import { resolveBranchPricing, selectPriceTiers } from '@/features/produk/branchPricing';
+import { resolveBranchPricing, selectPriceTiers } from '@/features/products/branchPricing';
 import { isValidRoundingAmount } from '@/features/transactions/rounding';
 import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 

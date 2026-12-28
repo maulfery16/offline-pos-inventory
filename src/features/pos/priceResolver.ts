@@ -1,6 +1,6 @@
 /**
- * Resolusi harga jual di kasir.
- * Aturan sama dengan design: SINGLE/BY_UNIT/BY_QTY/BY_LEVEL, fallback ke harga dasar.
+ * Selling-price resolution at POS.
+ * Same rules as design: SINGLE/BY_UNIT/BY_QTY/BY_LEVEL, fallback to base price.
  */
 export interface PriceTierRule {
   unitId: string;
@@ -11,7 +11,7 @@ export interface PriceTierRule {
   price: number;
 }
 
-/** Harga dasar efektif: data lama hanya punya defaultPrice, basePrice masih 0. */
+/** Effective base price: legacy data only has defaultPrice, basePrice is still 0. */
 export function effectiveBasePrice(basePrice: unknown, defaultPrice?: unknown): number {
   const primary = Number(basePrice);
   if (Number.isFinite(primary) && primary > 0) return primary;
@@ -19,6 +19,12 @@ export function effectiveBasePrice(basePrice: unknown, defaultPrice?: unknown): 
   return Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
 }
 
+/**
+ * Resolves the POS selling price for a scheme using unit, quantity, or customer-level tiers with base-price fallback.
+ *
+ * @param input - Scheme, base price, selling unit, quantity, customer group, and price tiers.
+ * @returns Resolved unit selling price.
+ */
 export function resolveSellingPrice(input: {
   scheme: string;
   basePrice: number;

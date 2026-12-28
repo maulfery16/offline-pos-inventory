@@ -1,3 +1,8 @@
+/**
+ * Next.js Edge proxy that verifies JWTs and injects tenant/branch/device headers for API routes.
+ * Triggered by: API requests matched by the proxy config.
+ */
+
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyJWT } from '@/core/auth';
 import type { JWTPayload } from '@/core/auth/types';
@@ -21,8 +26,8 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Wilayah endpoints serve global public reference data (no auth required — Requirement 3.6)
-  if (pathname.startsWith('/api/wilayah/')) {
+  // Region endpoints serve global public reference data (no auth required — Requirement 3.6)
+  if (pathname.startsWith('/api/regions/')) {
     return NextResponse.next();
   }
 

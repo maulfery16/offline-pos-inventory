@@ -25,10 +25,24 @@ function clientIp(request: Request): string {
   return 'shared';
 }
 
+/**
+ * Builds the database bucket key for a credential rate-limit subject.
+ *
+ * @param request - Incoming request used to resolve the trusted client IP.
+ * @param scope - Endpoint or action namespace.
+ * @param subject - Account identifier or other subject key.
+ * @returns Rate-limit bucket key.
+ */
 export function rateLimitKey(request: Request, scope: string, subject: string): string {
   return `${scope}:${clientIp(request)}:${subject.slice(0, 200)}`;
 }
 
+/**
+ * Checks whether a rate-limit bucket is currently allowed to proceed.
+ *
+ * @param key - Bucket key returned by rateLimitKey.
+ * @returns ok when allowed, otherwise retryAfter seconds.
+ */
 export async function checkRateLimit(
   key: string,
 ): Promise<{ ok: true } | { ok: false; retryAfter: number }> {
@@ -39,6 +53,11 @@ export async function checkRateLimit(
   return { ok: false, retryAfter: Math.max(1, Math.ceil((bucket.resetAt.getTime() - now.getTime()) / 1000)) };
 }
 
+/**
+ * Records one failed credential attempt and starts or extends the bucket window.
+ *
+ * @param key - Bucket key returned by rateLimitKey.
+ */
 export async function recordRateLimitFailure(key: string): Promise<void> {
   const now = new Date();
   const resetAt = new Date(now.getTime() + WINDOW_MS);
@@ -57,6 +76,11 @@ export async function recordRateLimitFailure(key: string): Promise<void> {
   `;
 }
 
+/**
+ * Deletes a rate-limit bucket after a successful credential check.
+ *
+ * @param key - Bucket key to clear.
+ */
 export async function clearRateLimit(key: string): Promise<void> {
   await prisma.rateLimitBucket.deleteMany({ where: { key } });
 }
@@ -68,6 +92,12 @@ export async function cleanupExpiredRateLimits(): Promise<number> {
   return result.count;
 }
 
+/**
+ * Builds the standard HTTP 429 response with a retry-after header.
+ *
+ * @param retryAfter - Seconds until the bucket resets.
+ * @returns 429 NextResponse.
+ */
 export function rateLimitedResponse(retryAfter: number): NextResponse {
   return NextResponse.json(
     { error: 'Terlalu banyak percobaan. Coba lagi nanti.' },

@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 1.3 */
+/** Feature: master-customers, Task 1.3 */
 
 /**
  * Integration tests — Prisma constraint simulation for Customer model

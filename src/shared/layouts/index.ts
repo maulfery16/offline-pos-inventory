@@ -1,6 +1,6 @@
 /**
  * Layout Components
- * Ekspor semua layout components untuk penggunaan yang mudah
+ * Exports all layout components for easy use
  */
 
 export { RetailShell } from './RetailShell';

@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 10.1 */
+/** Feature: master-customers, Task 10.1 */
 'use client'
 
 import { useState } from 'react'
@@ -22,6 +22,9 @@ interface CustomerDeleteDialogProps {
   onSuccess: () => void
 }
 
+/**
+ * Renders the confirmation dialog for soft-deleting a customer.
+ */
 export function CustomerDeleteDialog({
   customer,
   onClose,

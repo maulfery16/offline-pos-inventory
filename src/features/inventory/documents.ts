@@ -1,3 +1,7 @@
+/**
+ * Shared date, date-stamp, document-number, and void-reason helpers for inventory documents.
+ */
+
 import { z } from 'zod';
 
 /** YYYY-MM-DD string used by document headers. */
@@ -17,6 +21,14 @@ export function dateStampWIB(date: Date): string {
     .replace(/-/g, '');
 }
 
+/**
+ * Builds a document number from a prefix, WIB date, and uppercase suffix.
+ *
+ * @param prefix - Document type prefix.
+ * @param date - Document date.
+ * @param suffix - Unique suffix such as a request ID fragment.
+ * @returns Formatted document number.
+ */
 export function makeDocNumber(prefix: string, date: Date, suffix: string): string {
   return `${prefix}-${dateStampWIB(date)}-${suffix.toUpperCase()}`;
 }

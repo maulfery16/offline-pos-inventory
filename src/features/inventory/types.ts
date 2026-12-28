@@ -25,6 +25,6 @@ export interface InboundReceipt {
   userName: string | null;
   lineCount: number;
   totalQty: number;
-  totalHpp: number;
+  totalCogs: number;
   lines: InboundReceiptLine[];
 }

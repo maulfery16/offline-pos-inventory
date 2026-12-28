@@ -1,4 +1,4 @@
-/** Feature: master-pelanggan, Task 12.2 */
+/** Feature: master-customers, Task 12.2 */
 
 /**
  * Smoke test: full customer lifecycle using mocked Prisma.
@@ -30,10 +30,10 @@ const store = vi.hoisted(() => {
     address: string | null;
     phone: string;
     email: string | null;
-    provinsiId: string | null;
-    kabupatenId: string | null;
-    kecamatanId: string | null;
-    kelurahanId: string | null;
+    provinceId: string | null;
+    regencyId: string | null;
+    districtId: string | null;
+    villageId: string | null;
     customerGroupId: string;
     discountType: 'PER_ITEM' | 'PER_FAKTUR';
     createdAt: Date;
@@ -115,10 +115,10 @@ vi.mock('@/core/db/prisma', () => ({
           address?: string | null;
           phone: string;
           email?: string | null;
-          provinsiId?: string | null;
-          kabupatenId?: string | null;
-          kecamatanId?: string | null;
-          kelurahanId?: string | null;
+          provinceId?: string | null;
+          regencyId?: string | null;
+          districtId?: string | null;
+          villageId?: string | null;
           customerGroupId: string;
           discountType: 'PER_ITEM' | 'PER_FAKTUR';
         };
@@ -140,10 +140,10 @@ vi.mock('@/core/db/prisma', () => ({
           address: data.address ?? null,
           phone: data.phone,
           email: data.email ?? null,
-          provinsiId: data.provinsiId ?? null,
-          kabupatenId: data.kabupatenId ?? null,
-          kecamatanId: data.kecamatanId ?? null,
-          kelurahanId: data.kelurahanId ?? null,
+          provinceId: data.provinceId ?? null,
+          regencyId: data.regencyId ?? null,
+          districtId: data.districtId ?? null,
+          villageId: data.villageId ?? null,
           customerGroupId: data.customerGroupId,
           discountType: data.discountType,
           createdAt: now,
@@ -164,10 +164,10 @@ vi.mock('@/core/db/prisma', () => ({
           address: string | null;
           phone: string;
           email: string | null;
-          provinsiId: string | null;
-          kabupatenId: string | null;
-          kecamatanId: string | null;
-          kelurahanId: string | null;
+          provinceId: string | null;
+          regencyId: string | null;
+          districtId: string | null;
+          villageId: string | null;
           customerGroupId: string;
           discountType: 'PER_ITEM' | 'PER_FAKTUR';
           deletedAt: Date;
@@ -227,10 +227,10 @@ const validInput = {
   discountType: 'PER_ITEM' as const,
   address: null,
   email: null,
-  provinsiId: null,
-  kabupatenId: null,
-  kecamatanId: null,
-  kelurahanId: null,
+  provinceId: null,
+  regencyId: null,
+  districtId: null,
+  villageId: null,
 };
 
 // ---------------------------------------------------------------------------

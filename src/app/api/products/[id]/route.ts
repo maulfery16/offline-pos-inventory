@@ -4,15 +4,15 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole, requireActiveDevice } from '@/core/auth/requireRole';
-import { validateProductReferences } from '@/features/produk/references';
+import { validateProductReferences } from '@/features/products/references';
 import {
   resolveBranchPricing,
   selectPriceTiers,
   unitConversionCost,
-} from '@/features/produk/branchPricing';
+} from '@/features/products/branchPricing';
 import { logError } from '@/core/observability/logger';
 import { writeAudit } from '@/core/audit/logAudit';
-import { recordPriceChange } from '@/features/produk/priceHistory';
+import { recordPriceChange } from '@/features/products/priceHistory';
 import { effectiveBasePrice } from '@/features/pos/priceResolver';
 
 
@@ -163,7 +163,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     }
 
     // 2. Parse + validate body
-    const { productFormSchema } = await import('@/features/produk/schemas');
+    const { productFormSchema } = await import('@/features/products/schemas');
     const body = await request.json();
     const parsed = productFormSchema.safeParse(body);
     if (!parsed.success) {

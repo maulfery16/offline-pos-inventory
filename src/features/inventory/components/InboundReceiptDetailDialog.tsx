@@ -22,6 +22,9 @@ interface InboundReceiptDetailDialogProps {
   onClose: () => void;
 }
 
+/**
+ * Renders a read-only dialog with inbound receipt header and line details.
+ */
 export function InboundReceiptDetailDialog({
   receipt,
   onClose,
@@ -60,7 +63,7 @@ export function InboundReceiptDetailDialog({
                   <div>
                     <dt className="text-[#8a94a3]">Total HPP</dt>
                     <dd className="m-0 font-medium tabular-nums text-[#182230]">
-                      {receipt.totalQty} unit · {formatIDR(receipt.totalHpp)}
+                      {receipt.totalQty} unit · {formatIDR(receipt.totalCogs)}
                     </dd>
                   </div>
                   {receipt.discountAmount > 0 && (

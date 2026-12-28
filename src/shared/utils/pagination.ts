@@ -9,6 +9,14 @@ export interface PaginationMeta {
   totalPages: number;
 }
 
+/**
+ * Parses page and limit query parameters with bounds and safe defaults.
+ *
+ * @param searchParams - Request query parameters.
+ * @param defaultLimit - Fallback limit when absent or invalid.
+ * @param maxLimit - Maximum allowed limit.
+ * @returns Normalized page, limit, and skip.
+ */
 export function parsePagination(
   searchParams: URLSearchParams,
   defaultLimit: number = DEFAULT_PAGE_SIZE,
@@ -24,6 +32,14 @@ export function parsePagination(
   return { page, limit, skip: (page - 1) * limit };
 }
 
+/**
+ * Builds pagination metadata from page, limit, and total row count.
+ *
+ * @param page - Current one-based page.
+ * @param limit - Rows per page.
+ * @param total - Total matching rows.
+ * @returns Pagination metadata.
+ */
 export function buildPagination(page: number, limit: number, total: number): PaginationMeta {
   return {
     page,

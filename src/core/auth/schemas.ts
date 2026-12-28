@@ -1,3 +1,7 @@
+/**
+ * Zod schemas for device registration, login, and user forms.
+ */
+
 import { z } from 'zod';
 
 export const deviceRegistrationSchema = z.object({
@@ -7,15 +11,15 @@ export const deviceRegistrationSchema = z.object({
   adminPassword: z.string().min(1, 'Kata sandi admin wajib diisi'),
 });
 
-export const kasirLoginSchema = z.object({
-  kasirId: z.string().min(1, 'Pilih kasir aktif terlebih dahulu'),
+export const cashierLoginSchema = z.object({
+  cashierId: z.string().min(1, 'Pilih kasir aktif terlebih dahulu'),
   pin: z.string().optional(),
 });
 
 export const adminLoginSchema = z.object({
   email: z.string().email('Format email tidak valid'),
   password: z.string().min(1, 'Kata sandi wajib diisi'),
-  cabang: z.string().min(1, 'Pilih cabang'),
+  branch: z.string().min(1, 'Pilih cabang'),
   rememberDevice: z.boolean(),
 });
 
@@ -32,7 +36,7 @@ export const cashierAddSchema = z.object({
 });
 
 export type DeviceRegistrationForm = z.infer<typeof deviceRegistrationSchema>;
-export type KasirLoginForm = z.infer<typeof kasirLoginSchema>;
+export type CashierLoginForm = z.infer<typeof cashierLoginSchema>;
 export type AdminLoginForm = z.infer<typeof adminLoginSchema>;
 export type CashierAddForm = z.infer<typeof cashierAddSchema>;
 export type UserAddForm = z.infer<typeof userAddSchema>;

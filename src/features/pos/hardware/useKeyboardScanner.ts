@@ -1,3 +1,7 @@
+/**
+ * React hook that captures keyboard-emulator barcode scans and restores focused inputs.
+ */
+
 'use client';
 import { useEffect, useRef } from 'react';
 
@@ -9,7 +13,7 @@ const DEFAULT_IGNORE_SELECTOR =
 
 interface KeyboardScannerOptions {
   enabled?: boolean;
-  /** Izinkan scanner saat fokus di input biasa (qty/tanggal). Input akan dikembalikan kalau ternyata scan. */
+  /** Allow the scanner while focus is in regular inputs (qty/date). The input is restored if it turns out to be a scan. */
   captureInputs?: boolean;
   minLength?: number;
   ignoreSelector?: string;

@@ -1,9 +1,9 @@
 /**
  * Design Tokens - TypeScript constants exported from tailwind.config.ts
- * Menyediakan akses programmatic ke design tokens dan CSS variable helpers
+ * Provides programmatic access to design tokens and CSS variable helpers
  */
 
-// Colors - dari tailwind.config.ts
+// Colors - from tailwind.config.ts
 export const colors = {
   primary: {
     DEFAULT: '#0f6d5f',
@@ -43,7 +43,7 @@ export const colors = {
   },
 } as const;
 
-// Spacing - dari tailwind.config.ts
+// Spacing - from tailwind.config.ts
 export const spacing = {
   1: '4px',
   2: '8px',
@@ -55,7 +55,7 @@ export const spacing = {
   10: '40px',
 } as const;
 
-// Border Radius - dari tailwind.config.ts
+// Border Radius - from tailwind.config.ts
 export const borderRadius = {
   sm: '6px',
   md: '10px',
@@ -66,16 +66,23 @@ export const borderRadius = {
 
 // CSS Variable Helpers
 /**
- * Menghasilkan CSS variable dengan format HSL
- * Contoh: cssVar('primary') => 'hsl(var(--primary))'
+ * Returns an HSL CSS variable reference for a design token name.
+ * Example: `cssVar('primary')` returns `'hsl(var(--primary))'`.
+ *
+ * @param name - Token name without the -- prefix.
+ * @returns HSL var() expression.
  */
 export const cssVar = (name: string): string => {
   return `hsl(var(--${name}))`;
 };
 
 /**
- * Menghasilkan CSS variable dengan opacity
- * Contoh: cssVarWithOpacity('primary', 0.5) => 'hsl(var(--primary) / 0.5)'
+ * Returns an HSL CSS variable reference with an explicit opacity.
+ * Example: `cssVarWithOpacity('primary', 0.5)` returns `'hsl(var(--primary) / 0.5)'`.
+ *
+ * @param name - Token name without the -- prefix.
+ * @param opacity - Opacity between 0 and 1.
+ * @returns HSL var() expression with alpha.
  */
 export const cssVarWithOpacity = (name: string, opacity: number): string => {
   return `hsl(var(--${name}) / ${opacity})`;
@@ -87,7 +94,7 @@ export const touchTarget = {
   minWidth: '44px',
 } as const;
 
-// Typography Scale (dapat ditambahkan sesuai kebutuhan)
+// Typography Scale (add more as needed)
 export const typography = {
   fontSize: {
     xs: '0.75rem',    // 12px

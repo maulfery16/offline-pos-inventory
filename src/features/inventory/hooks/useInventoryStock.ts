@@ -58,10 +58,18 @@ export interface InventoryStock {
 
 export const INVENTORY_CHANGED_EVENT = 'inventory:changed';
 
+/**
+ * Dispatches the browser event that tells inventory hooks to refresh.
+ */
 export function notifyInventoryChanged(): void {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(INVENTORY_CHANGED_EVENT));
 }
 
+/**
+ * Loads the current inventory stock snapshot and subscribes to inventory change events.
+ *
+ * @returns Stock snapshot, loading state, error, and refetch helper.
+ */
 export function useInventoryStock(): {
   stock: InventoryStock | null;
   isLoading: boolean;

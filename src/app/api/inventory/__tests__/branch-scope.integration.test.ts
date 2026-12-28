@@ -39,12 +39,12 @@ interface Ctx {
   admin1Id: string;
   admin2Id: string;
   ownerId: string;
-  legacyKasirId: string;
+  legacyCashierId: string;
   legacyAdminId: string;
   admin1Token: string;
   ownerToken: string;
   device1Token: string;
-  kasirToken: string;
+  cashierToken: string;
 }
 
 let fx: Ctx;
@@ -118,7 +118,7 @@ describe.skipIf(!run)('branch scope integration', () => {
         passwordHash: pwd,
       },
     });
-    const kasir1 = await prisma.user.create({
+    const cashier1 = await prisma.user.create({
       data: {
         tenantId: tenant.id,
         branchId: branch1.id,
@@ -127,7 +127,7 @@ describe.skipIf(!run)('branch scope integration', () => {
         pinHash: pin,
       },
     });
-    const legacyKasir = await prisma.user.create({
+    const legacyCashier = await prisma.user.create({
       data: {
         tenantId: tenant.id,
         name: 'Legacy Kasir',
@@ -168,13 +168,13 @@ describe.skipIf(!run)('branch scope integration', () => {
       deviceId: device1.id,
       role: 'device',
     });
-    const kasirToken = await signToken({
+    const cashierToken = await signToken({
       tenantId: tenant.id,
       branchId: branch1.id,
       deviceId: device1.id,
       role: 'kasir',
-      userId: kasir1.id,
-      userName: kasir1.name,
+      userId: cashier1.id,
+      userName: cashier1.name,
     });
 
     fx = {
@@ -186,12 +186,12 @@ describe.skipIf(!run)('branch scope integration', () => {
       admin1Id: admin1.id,
       admin2Id: admin2.id,
       ownerId: owner.id,
-      legacyKasirId: legacyKasir.id,
+      legacyCashierId: legacyCashier.id,
       legacyAdminId: legacyAdmin.id,
       admin1Token,
       ownerToken,
       device1Token,
-      kasirToken,
+      cashierToken,
     };
   });
 
@@ -578,7 +578,7 @@ describe.skipIf(!run)('branch scope integration', () => {
           'Content-Type': 'application/json',
           'x-forwarded-for': TEST_IP,
         },
-        body: JSON.stringify({ userId: fx.legacyKasirId, pin: '1234' }),
+        body: JSON.stringify({ userId: fx.legacyCashierId, pin: '1234' }),
       }),
     );
     expect(pinVerify.status).toBe(403);

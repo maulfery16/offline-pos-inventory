@@ -12,7 +12,7 @@ import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { isRequestIdConflict } from '@/features/inventory/idempotency';
 import { roundMoney } from '@/features/inventory/receiving';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
-import { resolveBranchPricing } from '@/features/produk/branchPricing';
+import { resolveBranchPricing } from '@/features/products/branchPricing';
 import { logError } from '@/core/observability/logger';
 import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
@@ -247,7 +247,7 @@ export async function POST(request: NextRequest) {
           totalCost += row.qty * row.unitCost;
         }
 
-        // Opening stock sets this branch's HPP to the weighted average of this
+        // Opening stock sets this branch's COGS to the weighted average of this
         // branch's batches only.
         for (const productId of productIds) {
           const product = productById.get(productId)!;

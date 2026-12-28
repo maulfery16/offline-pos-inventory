@@ -37,24 +37,24 @@ describe('supplierSchema', () => {
     expect(result.success).toBe(false);
   });
 
-  it('rejects a child wilayah without its parent', () => {
+  it('rejects a child region without its parent', () => {
     const result = supplierSchema.safeParse({
       name: 'CV Aneka',
-      kabupatenId: '3204',
+      regencyId: '3204',
     });
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.error.issues[0].path).toEqual(['kabupatenId']);
+      expect(result.error.issues[0].path).toEqual(['regencyId']);
     }
   });
 
-  it('accepts a full wilayah cascade', () => {
+  it('accepts a full region cascade', () => {
     const result = supplierSchema.safeParse({
       name: 'CV Aneka',
-      provinsiId: '32',
-      kabupatenId: '3204',
-      kecamatanId: '320401',
-      kelurahanId: '3204010001',
+      provinceId: '32',
+      regencyId: '3204',
+      districtId: '320401',
+      villageId: '3204010001',
     });
     expect(result.success).toBe(true);
   });

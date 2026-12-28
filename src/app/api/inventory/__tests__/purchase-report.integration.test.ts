@@ -219,15 +219,15 @@ describe.skipIf(!run)('purchase report integration', () => {
     expect(json.summary).toEqual({
       invoiceCount: 1,
       totalQty: 10,
-      totalHpp: 10000,
+      totalCogs: 10000,
       returnCount: 1,
       totalReturns: 3000,
     });
     expect(json.perSupplier).toEqual([
-      { supplierId: supplier1Id, supplierName: 'Supplier One', invoiceCount: 1, totalQty: 10, totalHpp: 10000 },
+      { supplierId: supplier1Id, supplierName: 'Supplier One', invoiceCount: 1, totalQty: 10, totalCogs: 10000 },
     ]);
     expect(json.perItem).toEqual([
-      { productId, sku: `PRD-${suffix}`, productName: 'Purchase Item', qty: 10, totalHpp: 10000 },
+      { productId, sku: `PRD-${suffix}`, productName: 'Purchase Item', qty: 10, totalCogs: 10000 },
     ]);
     expect(json.returns.map((r: { id: string }) => r.id)).toEqual([credit1Id]);
   });
@@ -242,7 +242,7 @@ describe.skipIf(!run)('purchase report integration', () => {
     const json = await res.json();
     expect(json.summary.invoiceCount).toBe(2);
     expect(json.summary.totalQty).toBe(15);
-    expect(json.summary.totalHpp).toBe(20000);
+    expect(json.summary.totalCogs).toBe(20000);
     expect(json.summary.returnCount).toBe(2);
     expect(json.summary.totalReturns).toBe(3500);
     expect(new Set(json.returns.map((r: { id: string }) => r.id))).toEqual(new Set([credit1Id, credit2Id]));

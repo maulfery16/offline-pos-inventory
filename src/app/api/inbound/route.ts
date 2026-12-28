@@ -7,8 +7,8 @@ import type { Prisma } from '@prisma/client';
 import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving';
 import { recordMovement } from '@/features/inventory/movements';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
-import { resolveBranchPricing } from '@/features/produk/branchPricing';
-import { recordPriceChange } from '@/features/produk/priceHistory';
+import { resolveBranchPricing } from '@/features/products/branchPricing';
+import { recordPriceChange } from '@/features/products/priceHistory';
 import { authenticateRole } from '@/core/auth/requireRole';
 import {
   isDuplicateInvoiceConflict,
@@ -71,7 +71,7 @@ function summarizeReceipt(receipt: ReceiptSummaryInput, replayed = false) {
     invoiceNumber: receipt.invoiceNumber,
     batchesCreated: receipt.batches.length,
     batchIds: receipt.batches.map((batch) => batch.id),
-    totalHPP: roundMoney(
+    totalCogs: roundMoney(
       receipt.batches.reduce(
         (sum, batch) => sum + batch.initialQty * Number(batch.unitCost),
         0,
@@ -363,7 +363,7 @@ export async function POST(request: NextRequest) {
 
     const createdBatches: string[] = [];
     let receiptId = '';
-    let totalHPP = 0;
+    let totalCogs = 0;
 
     await prisma.$transaction(async (prismaTx: Prisma.TransactionClient) => {
       const receipt = await prismaTx.goodsReceipt.create({
@@ -405,7 +405,7 @@ export async function POST(request: NextRequest) {
         });
 
         createdBatches.push(batch.id);
-        totalHPP += cost.baseQty * cost.baseUnitCost;
+        totalCogs += cost.baseQty * cost.baseUnitCost;
 
         await recordMovement(prismaTx, {
           tenantId,
@@ -422,7 +422,7 @@ export async function POST(request: NextRequest) {
           createdAt: receivedDate,
         });
 
-        // iPos-style: purchasing updates HPP for this branch only. When the item
+        // iPos-style: purchasing updates COGS for this branch only. When the item
         // opts in, its branch selling price is recalculated from the branch margin.
         const updatedPrice = line.autoUpdatePrice
           ? sellingPriceFromMargin(cost.baseUnitCost, line.margin)
@@ -494,7 +494,7 @@ export async function POST(request: NextRequest) {
         invoiceNumber,
         batchesCreated: createdBatches.length,
         batchIds: createdBatches,
-        totalHPP: roundMoney(totalHPP),
+        totalCogs: roundMoney(totalCogs),
       },
       { status: 201 }
     );

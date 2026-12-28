@@ -1,3 +1,8 @@
+/**
+ * One-release cleanup shim for legacy offline/sync storage artifacts.
+ * Triggered by: app load and device eject/re-register.
+ */
+
 const LEGACY_OFFLINE_KEYS = [
   'offlineCredentials',
   'offlineBranches',

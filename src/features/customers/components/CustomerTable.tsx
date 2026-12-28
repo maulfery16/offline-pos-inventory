@@ -1,5 +1,5 @@
 'use client'
-/** Feature: master-pelanggan, Task 8.2 */
+/** Feature: master-customers, Task 8.2 */
 import { useState } from 'react'
 import { ChevronDown, ChevronUp, Loader2, Pencil, Trash2 } from 'lucide-react'
 import { cn } from '@/shared/utils/index'
@@ -70,6 +70,9 @@ function SortIcon({
 // ---------------------------------------------------------------------------
 // CustomerTable
 // ---------------------------------------------------------------------------
+/**
+ * Renders the customer list table with group labels, discount formatting, and edit/delete actions.
+ */
 export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)

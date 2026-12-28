@@ -1,3 +1,7 @@
+/**
+ * Structured JSON logger and webhook error alerting.
+ */
+
 /* eslint-disable no-console -- structured logger intentionally writes JSON to stdout/stderr */
 import { NextRequest } from 'next/server';
 
@@ -24,14 +28,35 @@ function emit(level: LogLevel, scope: string, message: string, meta?: Record<str
   else console.log(line, process.env.NODE_ENV === 'production' ? '' : (meta ?? ''));
 }
 
+/**
+ * Writes a structured info log entry.
+ *
+ * @param scope - Logical subsystem or route identifier.
+ * @param message - Human-readable log message.
+ * @param meta - Optional structured fields.
+ */
 export function logInfo(scope: string, message: string, meta?: Record<string, unknown>): void {
   emit('info', scope, message, meta);
 }
 
+/**
+ * Writes a structured warning log entry.
+ *
+ * @param scope - Logical subsystem or route identifier.
+ * @param message - Human-readable log message.
+ * @param meta - Optional structured fields.
+ */
 export function logWarn(scope: string, message: string, meta?: Record<string, unknown>): void {
   emit('warn', scope, message, meta);
 }
 
+/**
+ * Writes a structured error log entry and may send configured alerts.
+ *
+ * @param scope - Logical subsystem or route identifier.
+ * @param error - Thrown error or error-like value.
+ * @param meta - Optional structured fields.
+ */
 export function logError(scope: string, error: unknown, meta?: Record<string, unknown>): void {
   emit('error', scope, error instanceof Error ? error.message : String(error), {
     ...(meta ?? {}),
@@ -77,6 +102,12 @@ export async function reportError(
   await sendAlert(scope, error, meta);
 }
 
+/**
+ * Extracts request metadata safe for structured logs.
+ *
+ * @param request - Incoming Next.js request.
+ * @returns Log-safe request metadata.
+ */
 export function requestMeta(request: NextRequest): Record<string, unknown> {
   return {
     path: request.nextUrl.pathname,

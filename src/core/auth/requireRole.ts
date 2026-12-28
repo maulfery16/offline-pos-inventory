@@ -1,3 +1,7 @@
+/**
+ * Server-side authentication/role guards and throttled device last-seen updates.
+ */
+
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyJWT } from './index';
 import { prisma } from '@/core/db/prisma';
@@ -191,6 +195,13 @@ export async function authenticateRole(
   return result;
 }
 
+/**
+ * Requires the request to carry an authenticated role; returns a 401/403 response when denied.
+ *
+ * @param request - Incoming API request.
+ * @param roles - Roles allowed to access the route; owner implicitly includes admin.
+ * @returns Error response when denied, otherwise null.
+ */
 export async function requireRole(
   request: NextRequest,
   roles: UserRole[],

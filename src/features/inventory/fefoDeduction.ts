@@ -1,3 +1,7 @@
+/**
+ * FEFO batch deduction calculations for inventory sales.
+ */
+
 import type { ItemType } from '@/shared/constants/itemType';
 
 export interface FefoBatch {
@@ -12,7 +16,7 @@ export interface FefoDeduction {
   costApplied: number;
 }
 
-// SRV dan NON-INV tidak menyentuh stok fisik — tidak ada batch yang dipotong.
+// SRV and NON-INV do not touch physical stock — no batch is deducted.
 const NON_STOCK_ITEM_TYPES: string[] = ['SRV', 'NON-INV'];
 
 /**

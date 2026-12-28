@@ -2,12 +2,12 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
-import { productFormSchema } from '@/features/produk/schemas';
-import { resolveBranchPricing } from '@/features/produk/branchPricing';
+import { productFormSchema } from '@/features/products/schemas';
+import { resolveBranchPricing } from '@/features/products/branchPricing';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { authenticateRole, requireActiveDevice } from '@/core/auth/requireRole';
-import { recordPriceChange } from '@/features/produk/priceHistory';
-import { validateProductReferences } from '@/features/produk/references';
+import { recordPriceChange } from '@/features/products/priceHistory';
+import { validateProductReferences } from '@/features/products/references';
 import { logError } from '@/core/observability/logger';
 // GET /api/products?search=&page=&limit=&sort=&order=
 export async function GET(request: NextRequest) {
@@ -217,7 +217,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Satu satuan konversi hanya boleh muncul sekali per produk
+    // A conversion unit may appear only once per product
     const convUnitIds = conversions.map((c) => c.unitId);
     if (new Set(convUnitIds).size !== convUnitIds.length) {
       return NextResponse.json(

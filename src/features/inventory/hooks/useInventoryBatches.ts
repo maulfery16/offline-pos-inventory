@@ -47,6 +47,20 @@ const EMPTY_PAGINATION: PaginationMeta = {
   totalPages: 1,
 };
 
+/**
+ * Loads paginated inventory batches with filter, search, and optional category/rack constraints.
+ *
+ * @param page - One-based page.
+ * @param limit - Rows per page.
+ * @param search - Optional search query.
+ * @param includeEmpty - Include batches with zero quantity.
+ * @param positiveOnly - Return only batches with positive quantity.
+ * @param categoryId - Optional category filter.
+ * @param rack - Optional rack filter.
+ * @param batchId - Optional batch filter.
+ * @param enabled - Whether fetching is enabled.
+ * @returns Batch list state and refetch helper.
+ */
 export function useInventoryBatches({
   page,
   limit,

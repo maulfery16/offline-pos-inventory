@@ -1,7 +1,7 @@
-/** Feature: master-pelanggan, Property 9 */
+/** Feature: master-customers, Property 9 */
 
 /**
- * Property-Based Test: Migrasi backfill mempertahankan data
+ * Property-Based Test: Backfill migration preserves data
  *
  * Validates: Requirements 1.3, 1.4
  *

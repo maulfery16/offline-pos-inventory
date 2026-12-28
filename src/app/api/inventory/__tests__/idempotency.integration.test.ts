@@ -14,8 +14,8 @@ import { POST as transferPost } from '../transfer/route';
 import { POST as transferVoid } from '../transfer/[id]/void/route';
 import { POST as openingPost } from '../opening/route';
 import { POST as openingVoid } from '../opening/[id]/void/route';
-import { POST as opnamePost } from '../opname/route';
-import { POST as opnameVoid } from '../opname/[id]/void/route';
+import { POST as stockCountPost } from '../stock-count/route';
+import { POST as stockCountVoid } from '../stock-count/[id]/void/route';
 import { GET as reportGet } from '../../reports/inventory/route';
 import { POST as inboundPost } from '../../inbound/route';
 import { GET as receiptsGet } from '../../inbound/receipts/route';
@@ -33,7 +33,7 @@ interface Fixture {
   token: string;
   ownerToken: string;
   owner2Token: string;
-  kasirToken: string;
+  cashierToken: string;
   adminName: string;
   adminEmail: string;
   unitId: string;
@@ -222,7 +222,7 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
       .setExpirationTime('1h')
       .sign(new TextEncoder().encode(process.env.JWT_SECRET));
 
-    const kasirToken = await new SignJWT({
+    const cashierToken = await new SignJWT({
       tenantId: device.tenantId,
       branchId: device.branchId,
       deviceId: device.id,
@@ -244,7 +244,7 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
       token,
       ownerToken,
       owner2Token,
-      kasirToken,
+      cashierToken,
       adminName: admin.name,
       adminEmail: admin.email ?? '',
       unitId: unit.id,
@@ -268,7 +268,7 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
     await prisma.stockOut.deleteMany({ where: { items: { some: { productId: { in: products } } } } });
     await prisma.stockTransfer.deleteMany({ where: { items: { some: { productId: { in: products } } } } });
     await prisma.openingStock.deleteMany({ where: { items: { some: { productId: { in: products } } } } });
-    await prisma.stockOpname.deleteMany({ where: { items: { some: { productId: { in: products } } } } });
+    await prisma.stockCount.deleteMany({ where: { items: { some: { productId: { in: products } } } } });
     await prisma.stockMovement.deleteMany({ where: { productId: { in: products } } });
     await prisma.inventoryBatch.deleteMany({ where: { productId: { in: products } } });
     await prisma.product.deleteMany({ where: { id: { in: products } } });
@@ -442,8 +442,8 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
   });
 
   it('scopes receipt history to the branch and to admin/owner only', async () => {
-    const kasir = await receiptsRequest(fx.kasirToken);
-    expect(kasir.status).toBe(403);
+    const cashier = await receiptsRequest(fx.cashierToken);
+    expect(cashier.status).toBe(403);
 
     const adminAll = await receiptsRequest(fx.token, 'branchId=all');
     expect(adminAll.status).toBe(403);
@@ -576,7 +576,7 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
     expect(after?.deletedAt).not.toBeNull();
   });
 
-  it('replays an opname and voids it idempotently', async () => {
+  it('replays a stock count and voids it idempotently', async () => {
     const requestId = randomUUID();
     const body = {
       requestId,
@@ -589,8 +589,8 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
         reason: 'opname_mismatch',
       }],
     };
-    const first = await call(opnamePost as never, '/api/inventory/opname', body);
-    const second = await call(opnamePost as never, '/api/inventory/opname', body);
+    const first = await call(stockCountPost as never, '/api/inventory/stock-count', body);
+    const second = await call(stockCountPost as never, '/api/inventory/stock-count', body);
     expect(first.status).toBe(201);
     expect(second.status).toBe(200);
     expect(second.body.documentNumber).toBe(first.body.documentNumber);
@@ -598,12 +598,12 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
 
     const adjusted = await prisma.inventoryBatch.findUnique({ where: { id: fx.batchD }, select: { currentQty: true } });
     expect(adjusted?.currentQty).toBe(8);
-    const doc = await prisma.stockOpname.findUnique({
+    const doc = await prisma.stockCount.findUnique({
       where: { tenantId_requestId: { tenantId: fx.tenantId, requestId } },
       select: { id: true },
     });
-    const voided = await call(opnameVoid as never, `/api/inventory/opname/${doc!.id}/void`, { reason: 'test' }, doc!.id);
-    const voidedAgain = await call(opnameVoid as never, `/api/inventory/opname/${doc!.id}/void`, { reason: 'test' }, doc!.id);
+    const voided = await call(stockCountVoid as never, `/api/inventory/stock-count/${doc!.id}/void`, { reason: 'test' }, doc!.id);
+    const voidedAgain = await call(stockCountVoid as never, `/api/inventory/stock-count/${doc!.id}/void`, { reason: 'test' }, doc!.id);
     expect(voided.status).toBe(200);
     expect(voidedAgain.status).toBe(200);
     const restored = await prisma.inventoryBatch.findUnique({ where: { id: fx.batchD }, select: { currentQty: true } });

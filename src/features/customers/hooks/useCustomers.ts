@@ -1,5 +1,5 @@
 'use client'
-/** Feature: master-pelanggan, Task 8.1 */
+/** Feature: master-customers, Task 8.1 */
 import { useState, useEffect, useCallback } from 'react'
 import { apiFetch } from '@/core/auth/client'
 import type { CustomerRow, SortField } from '../types'
@@ -21,6 +21,12 @@ interface UseCustomersResult {
   isError: boolean
 }
 
+/**
+ * Loads paginated customers with search and sorting and exposes loading, error, and refetch state.
+ *
+ * @param params - Pagination, search, sort, and order parameters.
+ * @returns Customer list state and refetch helper.
+ */
 export function useCustomers(params: UseCustomersParams): UseCustomersResult {
   const { q, page, pageSize, sort, order, customerGroupId } = params
 

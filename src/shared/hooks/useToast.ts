@@ -13,6 +13,11 @@
 
 import { toast } from 'sonner';
 
+/**
+ * Provides toast state and helpers for legacy toast consumers.
+ *
+ * @returns Toast list and show/hide controls.
+ */
 export const useToast = () => {
   return {
     success: (message: string, description?: string) => 

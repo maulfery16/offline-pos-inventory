@@ -1,3 +1,7 @@
+/**
+ * JWT signing, verification, and auth helper exports.
+ */
+
 import { SignJWT, jwtVerify } from 'jose';
 import type { JWTPayload } from './types';
 
@@ -39,6 +43,13 @@ export interface VerifyJWTOptions {
   clockTolerance?: number | string;
 }
 
+/**
+ * Verifies a JWT signature and expiration and returns its decoded payload.
+ *
+ * @param token - Signed JWT string.
+ * @param options - Optional verification constraints such as accepted roles.
+ * @returns Decoded JWT payload; throws when verification fails.
+ */
 export async function verifyJWT(token: string, options?: VerifyJWTOptions): Promise<JWTPayload> {
   const secret = getSecret();
   const { payload } = await jwtVerify(token, secret, {

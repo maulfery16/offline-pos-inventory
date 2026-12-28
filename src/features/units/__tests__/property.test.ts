@@ -1,5 +1,5 @@
 /**
- * Property-Based Tests — Master Data Satuan (Unit of Measure)
+ * Property-Based Tests — Master Data Units (Unit of Measure)
  *
  * Framework : vitest + fast-check
  * Scope     : Pure in-memory logic — no database, no Prisma.
@@ -32,9 +32,9 @@ interface ProductRecord {
 }
 
 // ---------------------------------------------------------------------------
-// Property 1 — Keunikan kode satuan per tenant
+// Property 1 — Unique unit code per tenant
 // ---------------------------------------------------------------------------
-// Feature: master-data-satuan, Property 1: Keunikan kode satuan per tenant
+// Feature: master-data-units, Property 1: Unique unit code per tenant
 
 /** In-memory "units store" for a single tenant. */
 function makeUnitStore() {
@@ -55,7 +55,7 @@ function makeUnitStore() {
   return { create, count, has };
 }
 
-describe('Property 1 — Keunikan kode satuan per tenant', () => {
+describe('Property 1 — Unique unit code per tenant', () => {
   it('duplicate code (case-insensitive) is always rejected; unique code always succeeds', () => {
     fc.assert(
       fc.property(
@@ -116,7 +116,7 @@ describe('Property 1 — Keunikan kode satuan per tenant', () => {
 // ---------------------------------------------------------------------------
 // Property 2 — Referential guard (soft delete blocked by active products)
 // ---------------------------------------------------------------------------
-// Feature: master-data-satuan, Property 2: Soft delete tidak memutus integritas referensial
+// Feature: master-data-units, Property 2: Soft delete preserves referential integrity
 
 function softDeleteUnit(
   unit: UnitRecord,
@@ -191,13 +191,13 @@ describe('Property 2 — Referential guard', () => {
 // ---------------------------------------------------------------------------
 // Property 3 — Soft-deleted units never appear in active query
 // ---------------------------------------------------------------------------
-// Feature: master-data-satuan, Property 3: Unit yang dihapus tidak muncul di query aktif
+// Feature: master-data-units, Property 3: Deleted units do not appear in active queries
 
 function queryActiveUnits(units: UnitRecord[]): UnitRecord[] {
   return units.filter((u) => u.deletedAt === null);
 }
 
-describe('Property 3 — Soft delete tidak muncul di query aktif', () => {
+describe('Property 3 — Soft-deleted units do not appear in active queries', () => {
   it('only units with deletedAt === null appear in active query results', () => {
     fc.assert(
       fc.property(
@@ -242,7 +242,7 @@ describe('Property 3 — Soft delete tidak muncul di query aktif', () => {
 // ---------------------------------------------------------------------------
 // Property 4 — Idempotency seed data
 // ---------------------------------------------------------------------------
-// Feature: master-data-satuan, Property 4: Idempotency seed data
+// Feature: master-data-units, Property 4: Idempotency seed data
 
 const SEED_UNITS = [
   { code: 'PCS',    name: 'Pieces / Satuan' },
@@ -325,9 +325,9 @@ describe('Property 4 — Idempotency seed data', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Property 6 — Konsistensi data migration unit string ke FK
+// Property 6 — Consistency of unit string to FK data migration
 // ---------------------------------------------------------------------------
-// Feature: master-data-satuan, Property 6: Konsistensi data migration unit string ke FK
+// Feature: master-data-units, Property 6: Consistency of unit string to FK data migration
 
 interface MigrationUnit {
   id: string;

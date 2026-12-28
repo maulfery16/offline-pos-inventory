@@ -6,12 +6,12 @@
  *   - 1 Branch  : Rumah Beku Bu Lilim  (code: BGBGN)
  *   - 1 TenantAdmin (device registration password: admin123)
  *   - 3 Users:
- *       kasir   → Budi Santoso     PIN: 1234
+ *       cashier (role: kasir) → Budi Santoso  PIN: 1234
  *       admin   → Siti Rahayu      email: siti@rbbl.id   password: admin123
  *       owner   → Ahmad Wijaya     email: ahmad@rbbl.id  password: owner123
  *   - 7 Units
- *   - 7 Categories (Jenis)
- *   - 10 Brands (Merek)
+ *   - 7 Categories
+ *   - 10 Brands
  *   - 15 Products with InventoryBatches (linked to unit, category, brand)
  *
  * Run:
@@ -29,15 +29,15 @@ import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
-// ── CSV types (wilayah) ───────────────────────────────────────────────────────
+// ── CSV types (regions) ──────────────────────────────────────────────────────
 interface ProvinceRow { id: string; name: string }
 interface RegencyRow  { id: string; province_id: string; name: string }
 interface DistrictRow { id: string; regency_id: string;  name: string }
 interface VillageRow  { id: string; district_id: string; name: string }
 
-// ── CSV parser (prisma/wilayah) ──────────────────────────────────────────────
+// ── CSV parser (prisma/regions) ──────────────────────────────────────────────
 function parseCsv<T>(filename: string): T[] {
-  const filePath = path.join(process.cwd(), 'prisma', 'wilayah', filename);
+  const filePath = path.join(process.cwd(), 'prisma', 'regions', filename);
   if (!existsSync(filePath)) {
     throw new Error(`File CSV wilayah tidak ditemukan: ${filePath}`);
   }
@@ -53,10 +53,10 @@ function parseCsv<T>(filename: string): T[] {
   }) as T[];
 }
 
-// ── seedWilayah (wilayah) ─────────────────────────────────────────────────────
-async function seedWilayah(prisma: PrismaClient): Promise<void> {
+// ── seedRegions (regions) ────────────────────────────────────────────────────
+async function seedRegions(prisma: PrismaClient): Promise<void> {
   // Idempotency guard
-  const count = await prisma.provinsi.count();
+  const count = await prisma.province.count();
   if (count > 0) {
     console.log('  –  Wilayah sudah ada, dilewati');
     return;
@@ -64,37 +64,37 @@ async function seedWilayah(prisma: PrismaClient): Promise<void> {
 
   // Provinces
   const provinces = parseCsv<ProvinceRow>('provinces.csv');
-  await prisma.provinsi.createMany({
+  await prisma.province.createMany({
     data: provinces.map((p) => ({ id: p.id, name: p.name })),
     skipDuplicates: true,
   });
 
   // Guard: regencies need provinces
-  if ((await prisma.provinsi.count()) === 0) {
+  if ((await prisma.province.count()) === 0) {
     throw new Error('Tabel provinsis kosong, jalankan seed provinces dulu');
   }
 
   // Regencies
   const regencies = parseCsv<RegencyRow>('regencies.csv');
-  await prisma.kabupaten.createMany({
-    data: regencies.map((r) => ({ id: r.id, provinsiId: r.province_id, name: r.name })),
+  await prisma.regency.createMany({
+    data: regencies.map((r) => ({ id: r.id, provinceId: r.province_id, name: r.name })),
     skipDuplicates: true,
   });
 
   // Guard: districts need regencies
-  if ((await prisma.kabupaten.count()) === 0) {
+  if ((await prisma.regency.count()) === 0) {
     throw new Error('Tabel kabupatens kosong, jalankan seed regencies dulu');
   }
 
   // Districts
   const districts = parseCsv<DistrictRow>('districts.csv');
-  await prisma.kecamatan.createMany({
-    data: districts.map((d) => ({ id: d.id, kabupatenId: d.regency_id, name: d.name })),
+  await prisma.district.createMany({
+    data: districts.map((d) => ({ id: d.id, regencyId: d.regency_id, name: d.name })),
     skipDuplicates: true,
   });
 
   // Guard: villages need districts
-  if ((await prisma.kecamatan.count()) === 0) {
+  if ((await prisma.district.count()) === 0) {
     throw new Error('Tabel kecamatans kosong, jalankan seed districts dulu');
   }
 
@@ -106,10 +106,10 @@ async function seedWilayah(prisma: PrismaClient): Promise<void> {
 
   for (let i = 0; i < villages.length; i += BATCH_SIZE) {
     const chunk = villages.slice(i, i + BATCH_SIZE);
-    await prisma.kelurahan.createMany({
+    await prisma.village.createMany({
       data: chunk.map((v) => ({
         id: v.id,
-        kecamatanId: v.district_id,
+        districtId: v.district_id,
         name: v.name,
       })),
       skipDuplicates: true,
@@ -138,7 +138,7 @@ const SEED_UNITS = [
   { code: 'GRAM',   name: 'Gram'     },
 ] as const;
 
-// ── Categories (Jenis) ────────────────────────────────────────────────────────
+// ── Categories ────────────────────────────────────────────────────────────────
 const SEED_CATEGORIES = [
   { name: 'MAKANAN INSTAN',    note: 'Mie, bihun, dan produk instan lainnya' },
   { name: 'MINUMAN',           note: 'Air mineral, jus, minuman isotonic' },
@@ -149,7 +149,7 @@ const SEED_CATEGORIES = [
   { name: 'CAMILAN',           note: 'Keripik, biskuit, permen, cokelat' },
 ] as const;
 
-// ── Brands (Merek) ────────────────────────────────────────────────────────────
+// ── Brands ────────────────────────────────────────────────────────────────────
 const SEED_BRANDS = [
   { name: 'INDOFOOD',   note: 'PT Indofood Sukses Makmur Tbk' },
   { name: 'AQUA',       note: 'PT Tirta Investama (Danone)' },
@@ -370,9 +370,9 @@ const PRODUCTS = [
 async function main() {
   console.log('🌱  Seeding database…\n');
 
-  // ── Wilayah (static reference data) ────────────────────────────────────────
+  // ── Regions (static reference data) ─────────────────────────────────────────
   console.log('  Seeding wilayah…');
-  await seedWilayah(prisma);
+  await seedRegions(prisma);
 
   // ── Tenant ─────────────────────────────────────────────────────────────────
   let tenant = await prisma.tenant.findUnique({ where: { code: 'RBBL' } });
@@ -425,13 +425,13 @@ async function main() {
   // Unusable PIN for email-only accounts; never share a known default PIN.
   const dummyHash = await bcrypt.hash(`unused-${randomUUID()}-${Math.random()}`, 12);
 
-  const existingKasir = await prisma.user.findUnique({
+  const existingCashier = await prisma.user.findUnique({
     where: { tenantId_email: { tenantId: tenant.id, email: 'budi@rbbl.id' } },
   });
-  if (!existingKasir) {
-    const kasirPinHash = await bcrypt.hash('1234', 12);
+  if (!existingCashier) {
+    const cashierPinHash = await bcrypt.hash('1234', 12);
     await prisma.user.create({
-      data: { tenantId: tenant.id, branchId: branch.id, name: 'Budi Santoso', email: 'budi@rbbl.id', pinHash: kasirPinHash, role: 'kasir', isActive: true },
+      data: { tenantId: tenant.id, branchId: branch.id, name: 'Budi Santoso', email: 'budi@rbbl.id', pinHash: cashierPinHash, role: 'kasir', isActive: true },
     });
     console.log('  ✔  Kasir dibuat: Budi Santoso — PIN: 1234');
   } else {

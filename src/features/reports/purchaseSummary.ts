@@ -1,3 +1,7 @@
+/**
+ * Aggregates purchase receipts, supplier credits, and per-item purchase totals.
+ */
+
 import { roundMoney } from '@/shared/utils/currency';
 
 export interface PurchaseBatchLike {
@@ -25,7 +29,7 @@ export interface PurchaseSummaryResult {
   summary: {
     invoiceCount: number;
     totalQty: number;
-    totalHpp: number;
+    totalCogs: number;
     returnCount: number;
     totalReturns: number;
   };
@@ -34,14 +38,14 @@ export interface PurchaseSummaryResult {
     supplierName: string;
     invoiceCount: number;
     totalQty: number;
-    totalHpp: number;
+    totalCogs: number;
   }>;
   perItem: Array<{
     productId: string;
     sku: string;
     productName: string;
     qty: number;
-    totalHpp: number;
+    totalCogs: number;
   }>;
   returns: Array<{
     id: string;
@@ -60,7 +64,7 @@ export function summarizePurchases(
   credits: PurchaseCreditLike[],
 ): PurchaseSummaryResult {
   let totalQty = 0;
-  let totalHpp = 0;
+  let totalCogs = 0;
   const supplierMap = new Map<string, PurchaseSummaryResult['perSupplier'][number]>();
   const itemMap = new Map<string, PurchaseSummaryResult['perItem'][number]>();
 
@@ -70,7 +74,7 @@ export function summarizePurchases(
       supplierName: receipt.supplier?.name ?? receipt.supplierId,
       invoiceCount: 0,
       totalQty: 0,
-      totalHpp: 0,
+      totalCogs: 0,
     };
     supplier.invoiceCount += 1;
 
@@ -78,19 +82,19 @@ export function summarizePurchases(
       const qty = num(batch.initialQty);
       const value = roundMoney(qty * num(batch.unitCost));
       totalQty += qty;
-      totalHpp = roundMoney(totalHpp + value);
+      totalCogs = roundMoney(totalCogs + value);
       supplier.totalQty += qty;
-      supplier.totalHpp = roundMoney(supplier.totalHpp + value);
+      supplier.totalCogs = roundMoney(supplier.totalCogs + value);
 
       const item = itemMap.get(batch.productId) ?? {
         productId: batch.productId,
         sku: batch.product?.sku ?? batch.productId,
         productName: batch.product?.name ?? batch.productId,
         qty: 0,
-        totalHpp: 0,
+        totalCogs: 0,
       };
       item.qty += qty;
-      item.totalHpp = roundMoney(item.totalHpp + value);
+      item.totalCogs = roundMoney(item.totalCogs + value);
       itemMap.set(batch.productId, item);
     }
     supplierMap.set(receipt.supplierId, supplier);
@@ -103,12 +107,12 @@ export function summarizePurchases(
     summary: {
       invoiceCount: receipts.length,
       totalQty,
-      totalHpp,
+      totalCogs,
       returnCount: credits.length,
       totalReturns,
     },
-    perSupplier: Array.from(supplierMap.values()).sort((a, b) => b.totalHpp - a.totalHpp),
-    perItem: Array.from(itemMap.values()).sort((a, b) => b.totalHpp - a.totalHpp),
+    perSupplier: Array.from(supplierMap.values()).sort((a, b) => b.totalCogs - a.totalCogs),
+    perItem: Array.from(itemMap.values()).sort((a, b) => b.totalCogs - a.totalCogs),
     returns: credits
       .map((credit) => ({
         id: credit.id,

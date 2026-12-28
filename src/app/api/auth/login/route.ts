@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
     }
     await clearRateLimit(limitKey);
 
-    // Only allow non-kasir roles through this endpoint
+    // Only allow non-cashier roles through this endpoint
     if (user.role === 'kasir') {
       return NextResponse.json(
         { error: 'Kasir harus masuk dengan PIN, bukan email.' },

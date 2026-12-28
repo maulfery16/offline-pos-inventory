@@ -1,4 +1,7 @@
-/** Feature: master-supplier — receiving unit conversion helpers */
+/**
+ * Receipt cost allocation and unit-conversion helpers for inbound goods.
+ */
+
 import { roundMoney } from '@/shared/utils/currency';
 
 export { roundMoney };
@@ -35,9 +38,9 @@ export interface ReceiptCostLineResult extends ReceiptCostLineInput {
   lineNet: number;
   /** lineNet after the receipt-level discount/freight allocation. */
   allocatedNet: number;
-  /** Net HPP per base unit. */
+  /** Net COGS per base unit. */
   baseUnitCost: number;
-  /** Net HPP per received unit. */
+  /** Net COGS per received unit. */
   unitNetCost: number;
 }
 

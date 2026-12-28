@@ -1,6 +1,6 @@
-/** Feature: master-pelanggan, Task 4.1 */
+/** Feature: master-customers, Task 4.1 */
 import { z } from 'zod';
-import { wilayahPrefixRule } from '@/features/wilayah/schemas';
+import { regionPrefixRule } from '@/features/regions/schemas';
 
 export const customerSchema = z
   .object({
@@ -30,10 +30,10 @@ export const customerSchema = z
       .optional()
       .or(z.literal(''))
       .nullable(),
-    provinsiId: z.string().optional().nullable(),
-    kabupatenId: z.string().optional().nullable(),
-    kecamatanId: z.string().optional().nullable(),
-    kelurahanId: z.string().optional().nullable(),
+    provinceId: z.string().optional().nullable(),
+    regencyId: z.string().optional().nullable(),
+    districtId: z.string().optional().nullable(),
+    villageId: z.string().optional().nullable(),
     customerGroupId: z
       .string()
       .uuid('Format ID grup pelanggan tidak valid')
@@ -45,7 +45,7 @@ export const customerSchema = z
       .optional()
       .nullable(),
   })
-  .superRefine(wilayahPrefixRule);
+  .superRefine(regionPrefixRule);
 
 export type CustomerInput = z.infer<typeof customerSchema>;
 
@@ -74,10 +74,10 @@ export const customerUpdateSchema = z
       .optional()
       .or(z.literal(''))
       .nullable(),
-    provinsiId: z.string().optional().nullable(),
-    kabupatenId: z.string().optional().nullable(),
-    kecamatanId: z.string().optional().nullable(),
-    kelurahanId: z.string().optional().nullable(),
+    provinceId: z.string().optional().nullable(),
+    regencyId: z.string().optional().nullable(),
+    districtId: z.string().optional().nullable(),
+    villageId: z.string().optional().nullable(),
     customerGroupId: z
       .string()
       .uuid('Format ID grup pelanggan tidak valid')
@@ -90,4 +90,4 @@ export const customerUpdateSchema = z
       .nullable(),
   })
   .partial()
-  .superRefine(wilayahPrefixRule);
+  .superRefine(regionPrefixRule);

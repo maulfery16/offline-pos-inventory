@@ -1,55 +1,55 @@
 # Production Runbook
 
-Panduan operasional production untuk POS & Inventory.
+Operational guide for the production POS & Inventory deployment.
 
 ## 1. Environment variables
 
-Wajib:
-- `DATABASE_URL` — PostgreSQL connection string (gunakan pooled connection bila serverless).
-- `JWT_SECRET` — secret HS256 acak minimal 32 byte; rotasi akan memaksa semua perangkat/sesi login ulang.
+Required:
+- `DATABASE_URL` — PostgreSQL connection string (use a pooled connection when serverless).
+- `JWT_SECRET` — random HS256 secret, at least 32 bytes; rotating it forces every device/session to log in again.
 
-Opsional:
-- `ALERT_WEBHOOK_URL` — URL webhook (Slack/Discord/ops) untuk alert health DB dan error server.
-- `NEXT_PUBLIC_COMMIT_SHA` atau `GIT_COMMIT_SHA` / `VERCEL_GIT_COMMIT_SHA` — ikut tampil di `/api/health`.
+Optional:
+- `ALERT_WEBHOOK_URL` — webhook URL (Slack/Discord/ops) for DB health and server error alerts.
+- `NEXT_PUBLIC_COMMIT_SHA` or `GIT_COMMIT_SHA` / `VERCEL_GIT_COMMIT_SHA` — shown in `/api/health`.
 - `BACKUP_DIR` (default `./backups`), `BACKUP_RETENTION_DAYS` (default `14`).
 
-Jangan commit `.env`; simpan secret di secret manager platform deploy.
+Do not commit `.env`; store secrets in the deploy platform's secret manager.
 
-## 2. Urutan deploy & staging
+## 2. Deployment order & staging
 
-1. Jalankan CI (`.github/workflows/ci.yml`): lint, typecheck, unit test, DB integration test, build, E2E.
-2. Deploy ke **staging** dulu dengan database staging; smoke test:
+1. Run CI (`.github/workflows/ci.yml`): lint, typecheck, unit tests, DB integration tests, build, E2E.
+2. Deploy to **staging** first with a staging database; smoke test:
    - `GET /api/health` → 200 `{"status":"ok","db":"ok"}`
-   - login kasir + satu transaksi POS via REST
-   - buka `/pengaturan/audit` memastikan audit tercatat.
-3. Production deploy order: backup DB → `prisma migrate deploy` → `next build/start` (script `npm run build` sudah menjalankan generate + migrate deploy + build).
-4. Rollback aplikasi: deploy ulang build sebelumnya. Rollback migrasi hanya lewat backup/restore atau migrasi perbaikan; **jangan** drop kolom saat rollback aplikasi.
+   - cashier login + one POS transaction via REST
+   - open `/settings/audit` and confirm the audit entry is recorded.
+3. Production deploy order: backup DB → `prisma migrate deploy` → `next build/start` (the `npm run build` script runs generate + migrate deploy + build).
+4. App rollback: redeploy the previous build. Migration rollback only via backup/restore or a corrective migration; **do not** drop columns when rolling back the app.
 
 ## 3. Backup & restore
 
-Script:
+Scripts:
 ```bash
-npm run db:backup                    # membuat backups/pos-YYYYMMDDTHHMMSSZ.dump (format custom)
+npm run db:backup                    # creates backups/pos-YYYYMMDDTHHMMSSZ.dump (custom format)
 npm run db:restore -- --confirm backups/pos-YYYYMMDDTHHMMSSZ.dump
 ```
-- Jadwalkan `db:backup` harian (cron/platform scheduler) + simpan copy di luar server DB.
-- Uji restore berkala di database kosong/staging; catat hasilnya.
-- Restore bersifat menimpa objek DB pada `DATABASE_URL`; script menolak jalan tanpa `--confirm`.
+- Schedule `db:backup` daily (cron/platform scheduler) + keep a copy outside the DB server.
+- Test restore periodically into an empty/staging database; record the result.
+- Restore overwrites objects in the database at `DATABASE_URL`; the script refuses to run without `--confirm`.
 
-## 4. Observability & alert
+## 4. Observability & alerts
 
-- **Structured log**: `src/core/observability/logger.ts` mengeluarkan JSON (`time`, `level`, `scope`, `message`, `error`) di production.
-- **Error tracking**: hook `onRequestError` di `src/instrumentation.ts` + `process` unhandled rejection/exception otomatis memanggil `reportError`.
-- **Webhook alert**: set `ALERT_WEBHOOK_URL`. Alert dikirim untuk kegagalan health DB, error route API, dan error server.
-- **Health check**: `GET /api/health` publik (tanpa auth) untuk uptime monitor/load balancer. 503 berarti DB tidak bisa dijangkau.
-- Rekomendasi lanjutan: hubungkan output stdout JSON ke Sentry/OpenTelemetry/Datadog collector di platform deploy.
+- **Structured logs**: `src/core/observability/logger.ts` emits JSON (`time`, `level`, `scope`, `message`, `error`) in production.
+- **Error tracking**: the `onRequestError` hook in `src/instrumentation.ts` + `process` unhandled rejections/exceptions automatically call `reportError`.
+- **Webhook alerts**: set `ALERT_WEBHOOK_URL`. Alerts fire for DB health failures, API route errors, and server errors.
+- **Health check**: `GET /api/health` is public (no auth) for uptime monitors/load balancers. 503 means the DB is unreachable.
+- Suggested follow-up: forward JSON stdout to a Sentry/OpenTelemetry/Datadog collector on the deploy platform.
 
-## 5. Rate limit login/PIN
+## 5. Login/PIN rate limit
 
-- Bucket disimpan di tabel `rate_limit_buckets` (PostgreSQL), jadi konsisten di banyak instance.
-- Batas: 10 kegagalan per 15 menit per `scope + IP + subject`.
-- IP diambil HANYA dari header yang di-set reverse proxy (`TRUSTED_PROXY_IP_HEADER`, misal `x-real-ip`). Tanpa env ini, key memakai bucket bersama per subject — batas tetap berlaku, tapi tidak per-IP. JANGAN pernah percaya `x-forwarded-for` dari client.
-- Tabel lama dibersihkan oleh `cleanupExpiredRateLimits()` jika diperlukan (bisa dipanggil dari cron).
+- Buckets are stored in the `rate_limit_buckets` table (PostgreSQL), so they are consistent across instances.
+- Limit: 10 failures per 15 minutes per `scope + IP + subject`.
+- IP is read ONLY from the header set by the reverse proxy (`TRUSTED_PROXY_IP_HEADER`, e.g. `x-real-ip`). Without this env var, the key uses a shared bucket per subject — the limit still applies, just not per IP. NEVER trust `x-forwarded-for` from the client.
+- Old rows are cleaned up by `cleanupExpiredRateLimits()` when needed (callable from cron).
 
 ### `TRUSTED_PROXY_IP_HEADER` — how to pick the value (deploy note)
 
@@ -78,47 +78,46 @@ value.
 Leaving it unset is always safe: rate limits still apply, just per subject
 globally rather than per IP.
 
-## 6. Rotasi token & revoke perangkat
+## 6. Token rotation & device revocation
 
-- Device token berlaku 30 hari di localStorage. Client memanggil `POST /api/auth/refresh-device` otomatis saat masa berlaku < 7 hari (dari dashboard).
-- Refresh hanya menerima token dengan role `device`, memeriksa `isRevoked=false`, memperbarui `lastSeenAt`, dan menerbitkan token 30 hari baru.
-- Revoke perangkat: menu **Pengaturan → Perangkat → Cabut Akses** (`DELETE /api/devices/[id]`). Perangkat yang dicabut langsung ditolak di semua route API, login/PIN, dan refresh token.
-- `lastSeenAt` diperbarui dari request API terautentikasi (throttle 5 menit) dan refresh token, lalu tampil di halaman Perangkat.
-- Bila `JWT_SECRET` dirotasi: semua perangkat harus registrasi ulang (gunakan kode toko/cabang + kata sandi admin).
+- Device token is valid for 30 days in localStorage. The client calls `POST /api/auth/refresh-device` automatically when fewer than 7 days remain (from the dashboard).
+- Refresh only accepts tokens with role `device`, checks `isRevoked=false`, updates `lastSeenAt`, and issues a new 30-day token.
+- Revoke a device: **Pengaturan → Perangkat → Cabut Akses** (Settings → Devices → Revoke Access) (`DELETE /api/devices/[id]`). A revoked device is immediately rejected on all API routes, login/PIN, and token refresh.
+- `lastSeenAt` is updated from authenticated API requests (5-minute throttle) and token refresh, and shown on the Devices page.
+- If `JWT_SECRET` is rotated: every device must re-register (use tenant/branch code + admin password).
 
 ## 7. Audit log
 
-- Tabel `audit_logs` (append-only) + halaman **Pengaturan → Audit Log** (`/api/audit-logs`, admin/owner).
-- Tercatat: login password/PIN, verifikasi PIN admin, registrasi perangkat, buat/ubah/reset PIN user, revoke perangkat, ubah/hapus produk (harga/diskon), import produk, ubah tenant, void transaksi, void barang keluar/transfer/saldo awal/opname.
-- Metadata tidak menyimpan PIN/password/token.
+- `audit_logs` table (append-only) + **Pengaturan → Audit Log** (Settings → Audit Log) page (`/api/audit-logs`, admin/owner).
+- Recorded: password/PIN login, admin PIN verification, device registration, user create/update/PIN reset, device revoke, product update/delete (price/discount), product import, tenant update, transaction void, stock-out/transfer/opening-stock/stock-count void.
+- Metadata never stores PINs/passwords/tokens.
 
 ## 8. Load test
 
 Script: `scripts/load-test.mjs`.
 ```bash
-# Read test: health + katalog produk + katalog POS
+# Read test: health + product catalog + POS catalog
 LOAD_TEST_BASE_URL=http://localhost:3100 LOAD_TEST_TOKEN="<device-jwt>" \
 LOAD_TEST_MODE=read LOAD_TEST_REQUESTS=200 LOAD_TEST_CONCURRENCY=20 npm run load:test
 
-# Push test: checkout via POST /api/transactions (gunakan produk jasa/non-stok atau DB test)
+# Push test: checkout via POST /api/transactions (use a service/non-stock product or test DB)
 LOAD_TEST_BASE_URL=http://localhost:3100 LOAD_TEST_TOKEN="<device-jwt>" \
 LOAD_TEST_MODE=push LOAD_TEST_PRODUCT_ID="<uuid>" LOAD_TEST_REQUESTS=200 \
 LOAD_TEST_CONCURRENCY=20 npm run load:test
 ```
-Jalankan sebelum go-live dan setelah perubahan besar pada API checkout/DB. Catat p95/p99 dan failure rate.
+Run before go-live and after major changes to the checkout API/DB. Record p95/p99 and failure rate.
 
 ## 9. Dependency & security cadence
 
-- Jalankan `npm audit --omit=dev` berkala; high/critical harus ditangani sebelum deploy.
-- Review override di `package.json` (`overrides`) dan upgrade dependensi rutin di PR terpisah.
-- Jangan menaikkan `JWT_SECRET`/password admin ke repo; gunakan secret manager.
+- Run `npm audit --omit=dev` periodically; high/critical findings must be resolved before deploy.
+- Review `overrides` in `package.json` and upgrade dependencies regularly in separate PRs.
+- Do not commit `JWT_SECRET`/admin passwords to the repo; use a secret manager.
 
+## 10. Hardware: thermal printer & scanner
 
-## 10. Hardware: printer thermal & scanner
-
-- Printer thermal memakai WebUSB ESC/POS (Chromium/Edge desktop/Android). Browser lain memakai dialog cetak HTML.
-- Profil printer (58/80mm, CP437/CP1252) disimpan per perangkat di localStorage; atur dari tombol **Pengaturan printer** di POS, lalu **Test print**.
-- Printer yang izinnya pernah diberikan akan dicoba reconnect otomatis saat halaman dibuka (`navigator.usb.getDevices()`).
-- Struk fallback HTML sudah meng-escape input dan memuat diskon, pembulatan, total, referensi bayar.
-- Scanner keyboard-emulation bekerja global di halaman POS (tidak wajib fokus ke kolom scan) dan di Barang Masuk/Stok Opname.
-- Label produk memakai barcode Code128 (JsBarcode). Tetap lakukan uji cetak fisik untuk kalibrasi kepadatan bar, lebar kertas, dan orientasi printer sebelum go-live.
+- Thermal printers use WebUSB ESC/POS (Chromium/Edge desktop/Android). Other browsers use an HTML print dialog.
+- Printer profiles (58/80mm, CP437/CP1252) are stored per device in localStorage; configure them via the **Pengaturan printer** (Printer settings) button in POS, then **Test print**.
+- Printers with granted permission are reconnected automatically when the page opens (`navigator.usb.getDevices()`).
+- The HTML receipt fallback escapes input and includes discount, rounding, total, and payment reference.
+- Keyboard-emulation scanners work globally on the POS page (no need to focus the scan field) and on Inbound Goods/Stock Count pages.
+- Product labels use Code128 barcodes (JsBarcode). Always do a physical test print to calibrate bar density, paper width, and printer orientation before go-live.

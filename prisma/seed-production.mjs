@@ -22,7 +22,7 @@ import { parse } from 'csv-parse/sync';
 const prisma = new PrismaClient();
 
 function parseCsv(filename) {
-  const filePath = path.join(process.cwd(), 'prisma', 'wilayah', filename);
+  const filePath = path.join(process.cwd(), 'prisma', 'regions', filename);
   if (!existsSync(filePath)) throw new Error(`File CSV wilayah tidak ditemukan: ${filePath}`);
   return parse(readFileSync(filePath, 'utf-8'), {
     columns: true,
@@ -39,32 +39,32 @@ function parseCsv(filename) {
   });
 }
 
-async function seedWilayah() {
-  if ((await prisma.provinsi.count()) > 0) {
+async function seedRegions() {
+  if ((await prisma.province.count()) > 0) {
     console.log('  Wilayah sudah ada, dilewati');
     return;
   }
   const provinces = parseCsv('provinces.csv');
-  await prisma.provinsi.createMany({
+  await prisma.province.createMany({
     data: provinces.map((p) => ({ id: p.id, name: p.name })),
     skipDuplicates: true,
   });
   const regencies = parseCsv('regencies.csv');
-  await prisma.kabupaten.createMany({
-    data: regencies.map((r) => ({ id: r.id, provinsiId: r.province_id, name: r.name })),
+  await prisma.regency.createMany({
+    data: regencies.map((r) => ({ id: r.id, provinceId: r.province_id, name: r.name })),
     skipDuplicates: true,
   });
   const districts = parseCsv('districts.csv');
-  await prisma.kecamatan.createMany({
-    data: districts.map((d) => ({ id: d.id, kabupatenId: d.regency_id, name: d.name })),
+  await prisma.district.createMany({
+    data: districts.map((d) => ({ id: d.id, regencyId: d.regency_id, name: d.name })),
     skipDuplicates: true,
   });
   const villages = parseCsv('villages.csv');
   for (let i = 0; i < villages.length; i += 500) {
-    await prisma.kelurahan.createMany({
+    await prisma.village.createMany({
       data: villages.slice(i, i + 500).map((v) => ({
         id: v.id,
-        kecamatanId: v.district_id,
+        districtId: v.district_id,
         name: v.name,
       })),
       skipDuplicates: true,
@@ -105,7 +105,7 @@ async function main() {
   });
   console.log('  Branch: ' + branch.name);
 
-  await seedWilayah();
+  await seedRegions();
 
   // TenantAdmin
   const adminPasswordHash = await bcrypt.hash(adminPassword, 12);

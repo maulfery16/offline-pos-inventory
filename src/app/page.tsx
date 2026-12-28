@@ -9,9 +9,9 @@ export default function Home() {
 
   useEffect(() => {
     if (isDeviceRegistered()) {
-      router.replace('/kasir');
+      router.replace('/pos');
     } else {
-      router.replace('/masuk');
+      router.replace('/login');
     }
   }, [router]);
 
