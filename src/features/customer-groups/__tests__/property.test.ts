@@ -345,6 +345,12 @@ vi.mock('@/core/db/prisma', () => ({
         if (data.deletedAt !== undefined) row.deletedAt = data.deletedAt;
         return { ...row, updatedAt: new Date() };
       },
+      updateMany: async ({ where, data }: { where: { id: string; tenantId: string }; data: { deletedAt?: Date } }) => {
+        const row = store.groups.find((g) => g.id === where.id && g.tenantId === where.tenantId);
+        if (!row) return { count: 0 };
+        if (data.deletedAt !== undefined) row.deletedAt = data.deletedAt;
+        return { count: 1 };
+      },
     },
     customer: {
       count: async ({ where }: { where: { customerGroupId: string } }) => {

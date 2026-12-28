@@ -7,6 +7,8 @@ import { verifyJWT, signJWT } from '@/core/auth';
 import { logError } from '@/core/observability/logger';
 
 const DEVICE_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+// Sliding renewal never extends past this absolute device lifetime.
+const MAX_DEVICE_MS = 90 * 24 * 60 * 60 * 1000;
 
 // POST /api/auth/refresh-device — rotate a valid device token for another 30 days.
 export async function POST(request: NextRequest) {
@@ -39,12 +41,23 @@ export async function POST(request: NextRequest) {
       data: { lastSeenAt: new Date() },
     });
 
+    const now = Date.now();
+    const issuedAt =
+      typeof payload.deviceIssuedAt === 'number' ? payload.deviceIssuedAt : now;
+    if (now - issuedAt >= MAX_DEVICE_MS) {
+      return NextResponse.json(
+        { error: 'Device token reached its maximum lifetime. Register the device again.' },
+        { status: 401 },
+      );
+    }
+
     const nextToken = await signJWT(
       {
         tenantId: device.tenantId,
         branchId: device.branchId,
         deviceId: device.id,
         role: 'device',
+        deviceIssuedAt: issuedAt,
       },
       '30d',
     );

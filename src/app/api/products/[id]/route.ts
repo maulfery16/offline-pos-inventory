@@ -12,6 +12,8 @@ import {
 } from '@/features/produk/branchPricing';
 import { logError } from '@/core/observability/logger';
 import { writeAudit } from '@/core/audit/logAudit';
+import { recordPriceChange } from '@/features/produk/priceHistory';
+import { effectiveBasePrice } from '@/features/pos/priceResolver';
 
 
 interface RouteContext {
@@ -30,8 +32,8 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
-    const product = await prisma.product.findUnique({
-      where: { id: id },
+    const product = await prisma.product.findFirst({
+      where: { id: id, tenantId, deletedAt: null },
       include: {
         categoryRef: { select: { id: true, name: true } },
         brandRef:    { select: { id: true, name: true } },
@@ -67,7 +69,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       },
     });
 
-    if (!product || product.tenantId !== tenantId || product.deletedAt !== null) {
+    if (!product) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
@@ -284,11 +286,20 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       );
     }
 
+    const existingBranch = await prisma.productBranch.findUnique({
+      where: { tenantId_branchId_productId: { tenantId, branchId, productId: id } },
+      select: { basePrice: true },
+    });
+    const oldPrice = effectiveBasePrice(
+      existingBranch ? existingBranch.basePrice : existing.basePrice,
+      existing.defaultPrice,
+    );
+
     // 9. Atomic transaction
     await prisma.$transaction(async (tx) => {
       // Update master identity (pricing lives per branch)
-      await tx.product.update({
-        where: { id: id },
+      await tx.product.updateMany({
+        where: { id: id, tenantId },
         data: {
           sku:         data.sku,
           name:        data.name,
@@ -324,6 +335,16 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
           margin: data.margin,
           autoUpdatePrice: data.autoUpdatePrice,
         },
+      });
+
+      await recordPriceChange(tx, {
+        tenantId,
+        branchId,
+        productId: id,
+        oldPrice,
+        newPrice: data.basePrice,
+        source: 'edit',
+        changedBy: auth.payload.userName ?? null,
       });
 
       // Soft-delete existing conversions

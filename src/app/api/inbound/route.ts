@@ -8,6 +8,7 @@ import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving
 import { recordMovement } from '@/features/inventory/movements';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
 import { resolveBranchPricing } from '@/features/produk/branchPricing';
+import { recordPriceChange } from '@/features/produk/priceHistory';
 import { authenticateRole } from '@/core/auth/requireRole';
 import {
   isDuplicateInvoiceConflict,
@@ -380,6 +381,7 @@ export async function POST(request: NextRequest) {
         },
       });
       receiptId = receipt.id;
+      const pendingPriceChanges = new Map<string, { oldPrice: number; newPrice: number }>();
 
       for (let i = 0; i < resolved.length; i++) {
         const line = resolved[i];
@@ -425,6 +427,27 @@ export async function POST(request: NextRequest) {
         const updatedPrice = line.autoUpdatePrice
           ? sellingPriceFromMargin(cost.baseUnitCost, line.margin)
           : undefined;
+        let currentBranchPrice: number | null = null;
+        if (updatedPrice !== undefined) {
+          const currentBranch = await prismaTx.productBranch.findUnique({
+            where: {
+              tenantId_branchId_productId: {
+                tenantId,
+                branchId: receiptBranchId,
+                productId: line.productId,
+              },
+            },
+            select: { basePrice: true },
+          });
+          const firstTracked = pendingPriceChanges.get(line.productId);
+          currentBranchPrice = currentBranch
+            ? Number(currentBranch.basePrice)
+            : Number(line.fallbackPrice);
+          pendingPriceChanges.set(line.productId, {
+            oldPrice: firstTracked ? firstTracked.oldPrice : currentBranchPrice,
+            newPrice: updatedPrice,
+          });
+        }
         await prismaTx.productBranch.upsert({
           where: {
             tenantId_branchId_productId: {
@@ -447,6 +470,19 @@ export async function POST(request: NextRequest) {
             margin: line.margin,
             autoUpdatePrice: line.autoUpdatePrice,
           },
+        });
+      }
+      for (const [productId, change] of pendingPriceChanges) {
+        await recordPriceChange(prismaTx, {
+          tenantId,
+          branchId: receiptBranchId,
+          productId,
+          oldPrice: change.oldPrice,
+          newPrice: change.newPrice,
+          source: 'inbound',
+          referenceId: receiptId,
+          referenceLabel: invoiceNumber,
+          changedBy: auth.payload.userName ?? null,
         });
       }
     });
@@ -491,12 +527,7 @@ export async function POST(request: NextRequest) {
         { status: 409 },
       );
     }
-    const message = error instanceof Error ? error.message : 'Internal server error';
     logError('[POST /api/inbound]', error);
-    const isClientError = message.includes('not found') || message.includes('Invalid item');
-    return NextResponse.json(
-      { error: message },
-      { status: isClientError ? 400 : 500 }
-    );
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

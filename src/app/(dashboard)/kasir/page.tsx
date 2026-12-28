@@ -96,11 +96,6 @@ export default function KasirPage() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Tunai');
   const [cashReceived, setCashReceived] = useState(0);
   // heldTransactions now from Zustand store (see storeHeldTransactions above)
-  const [showVoidDialog, setShowVoidDialog] = useState(false);
-  const [voidTargetKey, setVoidTargetKey] = useState<string | null>(null);
-  const [voidPin, setVoidPin] = useState('');
-  const [voidError, setVoidError] = useState(false);
-  const [isVoidVerifying, setIsVoidVerifying] = useState(false);
   const [showReceiptDialog, setShowReceiptDialog] = useState(false);
   const [lastTransaction, setLastTransaction] = useState<{ total: number; method: PaymentMethod; cash: number; change: number; ref: string; receiptNumber: string } | null>(null);
   const [cartSnapshot, setCartSnapshot] = useState<CartSnapshot[]>([]);
@@ -115,12 +110,6 @@ export default function KasirPage() {
   const [shiftNote, setShiftNote] = useState('');
   const [isClosingShift, setIsClosingShift] = useState(false);
   const [manualDiscountInput, setManualDiscountInput] = useState('');
-  const [discountApproval, setDiscountApproval] = useState<string | null>(null);
-  const [discountApprover, setDiscountApprover] = useState('');
-  const [showDiscountDialog, setShowDiscountDialog] = useState(false);
-  const [discountPin, setDiscountPin] = useState('');
-  const [discountError, setDiscountError] = useState('');
-  const [isApprovingDiscount, setIsApprovingDiscount] = useState(false);
   const [paymentReference, setPaymentReference] = useState('');
   const [roundingEnabled, setRoundingEnabled] = useState(false);
   const [showReceiptHistory, setShowReceiptHistory] = useState(false);
@@ -482,42 +471,7 @@ export default function KasirPage() {
 
   const removeFromCart = useCallback((key: string) => {
     storeRemoveItem(key);
-    setShowVoidDialog(false);
-    setVoidTargetKey(null);
-    setVoidPin('');
-    setVoidError(false);
   }, [storeRemoveItem]);
-
-  const handleVoidRequest = (key: string) => {
-    setVoidTargetKey(key);
-    setShowVoidDialog(true);
-  };
-
-  const confirmVoid = async () => {
-    const session = getSessionInfo();
-    if (!session?.userId) {
-      setVoidError(true);
-      return;
-    }
-    setIsVoidVerifying(true);
-    try {
-      const res = await apiFetch('/api/auth/verify-admin-pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: voidPin }),
-      });
-      if (res.ok) {
-        removeFromCart(voidTargetKey!);
-        setVoidPin('');
-      } else {
-        setVoidError(true);
-      }
-    } catch {
-      setVoidError(true);
-    } finally {
-      setIsVoidVerifying(false);
-    }
-  };
 
   const holdTransaction = useCallback(() => {
     if (cartItems.length === 0) return;
@@ -552,7 +506,6 @@ export default function KasirPage() {
       paymentReference: paymentMethod === 'Tunai' ? null : paymentReference.trim() || null,
       manualDiscountAmount: manualDiscount,
       roundingAmount,
-      discountApproval: manualDiscount > 0 ? discountApproval : null,
       cashReceived: actualCash,
       expectedTotal: total,
       items: cartItems.map((item) => ({
@@ -636,14 +589,12 @@ export default function KasirPage() {
     setCustomerId('');
     setCashReceived(0);
     setManualDiscountInput('');
-    setDiscountApproval(null);
-    setDiscountApprover('');
     setPaymentReference('');
     setRoundingEnabled(false);
     void refetchCatalog();
     void refetchTransactions();
     notifyInventoryChanged();
-  }, [cartItems, paymentMethod, cashReceived, subtotal, discountApproval, manualDiscount, roundingAmount, total, storeClearCart, selectedCustomer?.id, branchName, storeName, printReceipt, paymentReference, refetchCatalog, refetchTransactions]);
+  }, [cartItems, paymentMethod, cashReceived, subtotal, manualDiscount, roundingAmount, total, storeClearCart, selectedCustomer?.id, branchName, storeName, printReceipt, paymentReference, refetchCatalog, refetchTransactions]);
 
   const fetchCashSummary = useCallback(async () => {
     try {
@@ -655,36 +606,6 @@ export default function KasirPage() {
       // ignore — dialog remains usable for manual close
     }
   }, []);
-
-  const approveManualDiscount = async () => {
-    if (!/^\d{4,6}$/.test(discountPin)) {
-      setDiscountError('PIN harus 4–6 digit angka.');
-      return;
-    }
-    setIsApprovingDiscount(true);
-    setDiscountError('');
-    try {
-      const res = await apiFetch('/api/auth/verify-admin-pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: discountPin }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.approvalToken) {
-        setDiscountError(json.error || 'PIN admin salah.');
-        return;
-      }
-      setDiscountApproval(json.approvalToken);
-      setDiscountApprover(json.approverName || 'Admin');
-      setShowDiscountDialog(false);
-      setDiscountPin('');
-      toast.success(`Diskon manual disetujui ${json.approverName || 'admin'}.`);
-    } catch {
-      setDiscountError('Gagal memverifikasi PIN admin.');
-    } finally {
-      setIsApprovingDiscount(false);
-    }
-  };
 
   const submitCashEntry = async (type: 'opening' | 'in' | 'out', amount: number, note?: string) => {
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -1162,7 +1083,7 @@ export default function KasirPage() {
                       )}
                       <button
                         type="button"
-                        onClick={() => handleVoidRequest(key)}
+                        onClick={() => removeFromCart(key)}
                         className="ml-auto px-2 py-1 text-xs font-medium text-[#a52b22] hover:bg-[#fbe8e5] rounded-[6px] cursor-pointer"
                       >
                         Hapus
@@ -1195,8 +1116,6 @@ export default function KasirPage() {
                   value={manualDiscountInput}
                   onValueChange={({ value }) => {
                     setManualDiscountInput(value);
-                    setDiscountApproval(null);
-                    setDiscountApprover('');
                   }}
                   thousandSeparator="."
                   decimalSeparator=","
@@ -1206,23 +1125,7 @@ export default function KasirPage() {
                   inputMode="numeric"
                   className="min-h-[40px] w-full px-3 text-sm tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
                 />
-                {manualDiscount > 0 && (
-                  discountApproval ? (
-                    <span className="text-xs font-medium text-[#136b3f] whitespace-nowrap">✓ {discountApprover}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => { setShowDiscountDialog(true); setDiscountPin(''); setDiscountError(''); }}
-                      className="min-h-[40px] px-3 text-xs font-semibold rounded-[10px] border border-[#0f6d5f] text-[#0f6d5f] hover:bg-[#e2f2ee] cursor-pointer whitespace-nowrap"
-                    >
-                      Otorisasi
-                    </button>
-                  )
-                )}
               </div>
-              {manualDiscount > 0 && !discountApproval && (
-                <span className="text-[11px] text-[#8a5300]">Diskon manual butuh PIN admin sebelum pembayaran.</span>
-              )}
             </div>
             {manualDiscount > 0 && (
               <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
@@ -1377,7 +1280,7 @@ export default function KasirPage() {
             <button
               type="button"
               onClick={processPayment}
-              disabled={isPaying || cart.length === 0 || (manualDiscount > 0 && !discountApproval) || (paymentMethod === 'Tunai' && cashReceived < total)}
+              disabled={isPaying || cart.length === 0 || (paymentMethod === 'Tunai' && cashReceived < total)}
               className="flex items-center justify-center gap-2 min-h-[48px] w-full px-4 text-[15px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
             >
               <Check className="w-4 h-4" />
@@ -1422,57 +1325,6 @@ export default function KasirPage() {
           </div>
         )}
       </aside>
-
-      {/* Void Dialog */}
-      {showVoidDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
-          {/* A11y-E: role/aria on void dialog */}
-          <div role="dialog" aria-modal="true" aria-labelledby="void-dialog-title" className="w-[min(440px,92vw)] bg-white border border-[#e2e6ec] rounded-[14px]">
-            <div className="p-5 grid gap-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 id="void-dialog-title" className="m-0 text-lg font-bold">Otorisasi admin</h2>
-                  <p className="m-0 mt-1 text-xs text-[#5a6675]">
-                    Hapus <strong>item</strong> dari keranjang? Masukkan PIN admin 4–6 digit.
-                  </p>
-                </div>
-              </div>
-              <div className="grid gap-1">
-                <label htmlFor="void-pin" className="text-xs font-medium text-[#5a6675]">PIN admin</label>
-                <input
-                  id="void-pin"
-                  type="password"
-                  value={voidPin}
-                  onChange={(e) => { setVoidPin(e.target.value); setVoidError(false); }}
-                  maxLength={6}
-                  className="min-h-[44px] px-3 text-[22px] tabular-nums tracking-widest text-center border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
-                />
-              </div>
-              {voidError && (
-                <p className="text-xs font-medium text-[#a52b22]">PIN salah. Coba lagi atau minta admin memasukkan PIN.</p>
-              )}
-            </div>
-            <div className="flex justify-end gap-2 p-4 lg:p-5 border-t border-[#e2e6ec] bg-[#f7f8fa]">
-              <button
-                type="button"
-                onClick={() => { setShowVoidDialog(false); setVoidPin(''); setVoidError(false); }}
-                className="min-h-[42px] px-4 text-sm font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer"
-              >
-                Batal
-              </button>
-              {/* D-A: hover:opacity-90 instead of hardcoded hover bg; D-C: text-sm */}
-              <button
-                type="button"
-                onClick={confirmVoid}
-                disabled={isVoidVerifying}
-                className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#a52b22] border border-[#a52b22] rounded-[10px] hover:opacity-90 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
-              >
-                {isVoidVerifying ? 'Memverifikasi…' : 'Hapus item'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Receipt Dialog */}
       {showReceiptDialog && lastTransaction && (
@@ -1739,39 +1591,6 @@ export default function KasirPage() {
             </div>
             <div className="flex justify-end p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
               <button type="button" onClick={() => setShowPrinterDialog(false)} className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer">Tutup</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Manual discount admin approval dialog */}
-      {showDiscountDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,22,33,0.5)]">
-          <div role="dialog" aria-modal="true" aria-labelledby="discount-dialog-title" className="w-[min(440px,92vw)] bg-white border border-[#e2e6ec] rounded-[14px]">
-            <div className="p-5 grid gap-3">
-              <h2 id="discount-dialog-title" className="m-0 text-lg font-bold">Otorisasi diskon manual</h2>
-              <p className="m-0 text-xs text-[#5a6675]">
-                Diskon manual {formatIDR(manualDiscount)} memerlukan PIN admin/owner. Otorisasi berlaku 12 jam untuk perangkat ini.
-              </p>
-              <div className="grid gap-1">
-                <label htmlFor="discount-pin" className="text-xs font-medium text-[#5a6675]">PIN admin</label>
-                <input
-                  id="discount-pin"
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={discountPin}
-                  onChange={(e) => { setDiscountPin(e.target.value.replace(/\D/g, '').slice(0, 6)); setDiscountError(''); }}
-                  className="min-h-[44px] px-3 text-center text-[22px] tabular-nums tracking-widest border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
-                />
-              </div>
-              {discountError && <p className="m-0 text-xs font-medium text-[#a52b22]">{discountError}</p>}
-            </div>
-            <div className="flex justify-end gap-2 p-4 border-t border-[#e2e6ec] bg-[#f7f8fa]">
-              <button type="button" onClick={() => setShowDiscountDialog(false)} className="min-h-[42px] px-4 text-sm font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer">Batal</button>
-              <button type="button" onClick={() => void approveManualDiscount()} disabled={isApprovingDiscount} className="min-h-[42px] px-4 text-sm font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:opacity-90 cursor-pointer disabled:opacity-55">
-                {isApprovingDiscount ? 'Memverifikasi…' : 'Setujui diskon'}
-              </button>
             </div>
           </div>
         </div>

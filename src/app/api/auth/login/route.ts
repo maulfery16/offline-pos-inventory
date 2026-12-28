@@ -17,6 +17,10 @@ import { setSessionCookie, SESSION_MAX_AGE_SECONDS } from '@/core/auth/session';
 import { writeAudit } from '@/core/audit/logAudit';
 import { logError } from '@/core/observability/logger';
 
+// Fixed hash compared when the account is absent, so response timing stays
+// constant whether or not the email exists.
+const DUMMY_BCRYPT_HASH = '$2a$10$5zxzkDq6rEHLD6hNet0f..5TYd.zynJl.X8QVSrROalFzbq4QKRem';
+
 /**
  * POST /api/auth/login
  * Email + password login for admin / owner roles.
@@ -74,6 +78,9 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
+    if (email.length > 255 || password.length > 200) {
+      return NextResponse.json({ error: 'Email atau kata sandi terlalu panjang' }, { status: 400 });
+    }
 
     const normalizedEmail = email.toLowerCase().trim();
     const limitKey = rateLimitKey(request, 'login', normalizedEmail);
@@ -91,6 +98,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (!user || !user.passwordHash) {
+      await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
       await recordRateLimitFailure(limitKey);
       return NextResponse.json({ error: 'Email atau kata sandi salah.' }, { status: 401 });
     }

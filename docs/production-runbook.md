@@ -48,7 +48,35 @@ npm run db:restore -- --confirm backups/pos-YYYYMMDDTHHMMSSZ.dump
 
 - Bucket disimpan di tabel `rate_limit_buckets` (PostgreSQL), jadi konsisten di banyak instance.
 - Batas: 10 kegagalan per 15 menit per `scope + IP + subject`.
+- IP diambil HANYA dari header yang di-set reverse proxy (`TRUSTED_PROXY_IP_HEADER`, misal `x-real-ip`). Tanpa env ini, key memakai bucket bersama per subject — batas tetap berlaku, tapi tidak per-IP. JANGAN pernah percaya `x-forwarded-for` dari client.
 - Tabel lama dibersihkan oleh `cleanupExpiredRateLimits()` jika diperlukan (bisa dipanggil dari cron).
+
+### `TRUSTED_PROXY_IP_HEADER` — how to pick the value (deploy note)
+
+`TRUSTED_PROXY_IP_HEADER` names the request header your reverse proxy sets to the
+real client IP. It must be a header the proxy **overwrites** (or strips the
+client-supplied value from) so an attacker can't spoof it. If the app is exposed
+directly with no proxy, leave it unset.
+
+| In front of the app | Set it to | Notes |
+|---------------------|-----------|-------|
+| Vercel | `x-vercel-forwarded-for` | Vercel strips client `x-forwarded-for` |
+| Nginx (self-host) | `x-real-ip` | requires `proxy_set_header X-Real-IP $remote_addr;` |
+| Cloudflare | `cf-connecting-ip` | Cloudflare sets and strips this header |
+| AWS ALB / CloudFront | verify yourself (below) | ALB appends `x-forwarded-for`; rightmost is the client IP |
+| No proxy (direct) | leave unset | fallback `shared` bucket is safe |
+
+Avoid `x-forwarded-for` unless your proxy overwrites it entirely: if it only
+appends (`$proxy_add_x_forwarded_for`), the leftmost value is client-supplied and
+spoofable.
+
+How to verify: temporarily log `request.headers` (or add a throwaway debug route),
+send a request while also sending a spoofed `x-forwarded-for: 1.2.3.4`, and check
+which header holds your real public IP and ignores the spoof. That header is your
+value.
+
+Leaving it unset is always safe: rate limits still apply, just per subject
+globally rather than per IP.
 
 ## 6. Rotasi token & revoke perangkat
 

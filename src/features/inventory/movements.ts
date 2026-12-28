@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 export const MOVEMENT_TYPE_LABELS: Record<string, string> = {
   in: 'Barang masuk',
   sale: 'Penjualan',
+  sale_void: 'Penjualan dibatalkan',
   opname: 'Stok opname',
   opname_void: 'Opname dibatalkan',
   stock_out: 'Barang keluar',

@@ -10,6 +10,11 @@ import {
   Boxes,
   CalendarClock,
   ChartLine,
+  Banknote,
+  ShoppingCart,
+  BookOpen,
+  History,
+  BarChart3,
   ReceiptText,
   Tag,
   Database,
@@ -122,8 +127,13 @@ const mainNavigationItems: NavigationItem[] = [
       { label: 'Keamanan Akun', href: '/akun/keamanan' },
     ],
   },
-  { label: 'Laporan Laba',       href: '/laporan',      icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['owner'] },
-  { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Analitik', roles: ['owner'] },
+  { label: 'Laporan Laba',       href: '/laporan-laba', icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Laporan Kas',        href: '/laporan-kas',  icon: <Banknote      className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Laporan Pembelian',  href: '/laporan-pembelian', icon: <ShoppingCart className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Laporan Master',     href: '/laporan-master', icon: <BookOpen     className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'History Harga Jual', href: '/laporan-harga-jual', icon: <History className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Laporan Penjualan Item', href: '/laporan-penjualan-item', icon: <BarChart3 className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
 ];
 
 // Settings sits at the bottom of the rail, next to the user card — the place

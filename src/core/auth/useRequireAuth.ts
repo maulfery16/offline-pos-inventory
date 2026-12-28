@@ -45,7 +45,7 @@ export function useRequireAuth(allowedRoles?: string[]) {
       if (!allowed) {
         // Redirect to correct dashboard based on actual role
         if (payload.role === 'kasir') router.replace('/kasir');
-        else if (payload.role === 'owner') router.replace('/laporan');
+        else if (payload.role === 'owner') router.replace('/laporan-laba');
         else router.replace('/inventaris');
       }
     }

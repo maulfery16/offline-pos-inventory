@@ -39,10 +39,11 @@ export async function DELETE(
       return NextResponse.json({ error: 'Device already revoked' }, { status: 409 });
     }
 
-    const updated = await prisma.device.update({
-      where: { id },
+    await prisma.device.updateMany({
+      where: { id, tenantId },
       data: { isRevoked: true },
     });
+    const updated = await prisma.device.findFirst({ where: { id, tenantId } });
 
     await writeAudit({
       tenantId,

@@ -54,13 +54,14 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       }
     }
 
-    const updated = await prisma.unit.update({
-      where: { id },
+    await prisma.unit.updateMany({
+      where: { id, tenantId },
       data: {
         ...(code !== undefined ? { code: code.trim().toUpperCase() } : {}),
         ...(name !== undefined ? { name: name?.trim() ?? null } : {}),
       },
     });
+    const updated = await prisma.unit.findFirst({ where: { id, tenantId } });
 
     return NextResponse.json(updated);
   } catch (error: unknown) {
@@ -106,8 +107,8 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       );
     }
 
-    await prisma.unit.update({
-      where: { id },
+    await prisma.unit.updateMany({
+      where: { id, tenantId },
       data: { deletedAt: new Date() },
     });
 

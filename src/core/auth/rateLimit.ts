@@ -9,10 +9,24 @@ import { prisma } from '@/core/db/prisma';
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILURES = 10;
 
+/**
+ * Client IP for rate limiting. Only trusts the header named by
+ * TRUSTED_PROXY_IP_HEADER — a reverse proxy that overwrites it with the real
+ * client IP and strips any client-supplied value. x-forwarded-for is spoofable,
+ * so when that header is unset we key on one shared bucket per subject: limits
+ * still hold, they just aren't per-IP.
+ */
+function clientIp(request: Request): string {
+  const header = process.env.TRUSTED_PROXY_IP_HEADER;
+  if (header) {
+    const ip = request.headers.get(header)?.split(',')[0]?.trim();
+    if (ip) return ip;
+  }
+  return 'shared';
+}
+
 export function rateLimitKey(request: Request, scope: string, subject: string): string {
-  const forwarded = request.headers.get('x-forwarded-for');
-  const ip = forwarded?.split(',')[0]?.trim() || request.headers.get('x-real-ip') || 'unknown';
-  return `${scope}:${ip}:${subject.slice(0, 200)}`;
+  return `${scope}:${clientIp(request)}:${subject.slice(0, 200)}`;
 }
 
 export async function checkRateLimit(

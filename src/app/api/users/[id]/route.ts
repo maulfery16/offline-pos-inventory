@@ -131,9 +131,12 @@ export async function PATCH(
       return NextResponse.json({ error: 'Tidak ada perubahan' }, { status: 400 });
     }
 
-    const updated = await prisma.user.update({
-      where: { id },
+    await prisma.user.updateMany({
+      where: { id, tenantId },
       data,
+    });
+    const updated = await prisma.user.findFirst({
+      where: { id, tenantId },
       select: {
         id: true,
         name: true,
@@ -144,6 +147,9 @@ export async function PATCH(
         createdAt: true,
       },
     });
+    if (!updated) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
 
     await writeAudit({
       tenantId,

@@ -14,6 +14,7 @@ const h = vi.hoisted(() => {
     conversions: [] as Row[],
     tiers: [] as Row[],
     productBranches: [] as Row[],
+    priceHistories: [] as Row[],
     failOn: new Set<string>(),
   };
 
@@ -53,9 +54,24 @@ const h = vi.hoisted(() => {
           ),
         };
       },
-      findFirst: async ({ where }: any) => {
+      findFirst: async ({ where, include }: any) => {
         const p = state.products.find((r) => matches(r, where));
-        return p ? { ...p } : null;
+        if (!p) return null;
+        if (!include) return { ...p };
+        return {
+          ...p,
+          categoryRef: null,
+          brandRef: null,
+          unitRef: null,
+          baseUnit: null,
+          unitConversions: state.conversions.filter(
+            (c) => c.productId === p.id && c.deletedAt === null,
+          ),
+          priceTiers: state.tiers.filter((t) => t.productId === p.id && !t.deletedAt),
+          branchProducts: state.productBranches.filter(
+            (b) => b.productId === p.id && b.branchId === 'branch-1',
+          ),
+        };
       },
       create: async ({ data }: any) => {
         if (state.failOn.has('product.create')) throw new Error('injected failure');
@@ -76,6 +92,14 @@ const h = vi.hoisted(() => {
       },
     },
     productBranch: {
+      findUnique: async ({ where }: any) => {
+        const { tenantId, branchId, productId } = where.tenantId_branchId_productId;
+        const row = state.productBranches.find(
+          (r) =>
+            r.tenantId === tenantId && r.branchId === branchId && r.productId === productId,
+        );
+        return row ? { ...row } : null;
+      },
       upsert: async ({ where, update, create }: any) => {
         const { tenantId, branchId, productId } = where.tenantId_branchId_productId;
         const existing = state.productBranches.find(
@@ -92,6 +116,13 @@ const h = vi.hoisted(() => {
         };
         state.productBranches.push(row);
         return { ...row };
+      },
+    },
+    priceHistory: {
+      create: async ({ data }: any) => {
+        const row = { id: `ph-${state.priceHistories.length + 1}`, ...data };
+        state.priceHistories.push(row);
+        return row;
       },
     },
     unitConversion: {
@@ -162,6 +193,7 @@ const h = vi.hoisted(() => {
         conversions: state.conversions,
         tiers: state.tiers,
         productBranches: state.productBranches,
+        priceHistories: state.priceHistories,
       });
       try {
         return await fn(prisma);
@@ -171,6 +203,7 @@ const h = vi.hoisted(() => {
         state.conversions = restored.conversions;
         state.tiers = restored.tiers;
         state.productBranches = restored.productBranches;
+        state.priceHistories = restored.priceHistories;
         throw err;
       }
     },
@@ -241,6 +274,7 @@ beforeEach(() => {
   h.state.conversions = [];
   h.state.tiers = [];
   h.state.productBranches = [];
+  h.state.priceHistories = [];
   h.state.failOn.clear();
 });
 
@@ -366,6 +400,18 @@ describe('POST /api/products', () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ field: 'barcode', code: 'DUPLICATE_BARCODE' });
   });
+  it('records initial price history when basePrice is positive', async () => {
+    const res = await createProduct(
+      jsonRequest('http://localhost/api/products', 'POST', basePayload),
+    );
+    expect(res.status).toBe(201);
+    expect(h.state.priceHistories).toHaveLength(1);
+    expect(h.state.priceHistories[0]).toMatchObject({
+      oldPrice: 0,
+      newPrice: 7500,
+      source: 'create',
+    });
+  });
 });
 
 describe('PATCH /api/products/[id]', () => {
@@ -427,6 +473,78 @@ describe('PATCH /api/products/[id]', () => {
       baseCost: 5000,
       basePrice: 7500,
     });
+  });
+
+  it('records edit price history and skips no-op edits', async () => {
+    h.state.products.push({
+      id: PRODUCT_ID,
+      tenantId: TENANT,
+      sku: 'SKU-001',
+      itemType: 'INV',
+      baseUnitId: UNIT_A,
+      basePrice: 5000,
+      defaultPrice: 5000,
+      deletedAt: null,
+    });
+    h.state.productBranches.push({
+      id: 'pb-1',
+      tenantId: TENANT,
+      branchId: 'branch-1',
+      productId: PRODUCT_ID,
+      baseCost: 5000,
+      basePrice: 5000,
+      priceScheme: 'SINGLE',
+      margin: 0,
+      autoUpdatePrice: false,
+    });
+
+    const patch = () =>
+      patchProduct(
+        jsonRequest(`http://localhost/api/products/${PRODUCT_ID}`, 'PATCH', basePayload),
+        { params: Promise.resolve({ id: PRODUCT_ID }) },
+      );
+
+    expect((await patch()).status).toBe(200);
+    expect(h.state.priceHistories).toHaveLength(1);
+    expect(h.state.priceHistories[0]).toMatchObject({
+      oldPrice: 5000,
+      newPrice: 7500,
+      source: 'edit',
+    });
+
+    expect((await patch()).status).toBe(200);
+    expect(h.state.priceHistories).toHaveLength(1);
+  });
+
+  it('falls back to legacy defaultPrice when branch basePrice is 0', async () => {
+    h.state.products.push({
+      id: PRODUCT_ID,
+      tenantId: TENANT,
+      sku: 'SKU-001',
+      itemType: 'INV',
+      baseUnitId: UNIT_A,
+      basePrice: 0,
+      defaultPrice: 9000,
+      deletedAt: null,
+    });
+    h.state.productBranches.push({
+      id: 'pb-1',
+      tenantId: TENANT,
+      branchId: 'branch-1',
+      productId: PRODUCT_ID,
+      baseCost: 5000,
+      basePrice: 0,
+      priceScheme: 'SINGLE',
+      margin: 0,
+      autoUpdatePrice: false,
+    });
+
+    const res = await patchProduct(
+      jsonRequest(`http://localhost/api/products/${PRODUCT_ID}`, 'PATCH', basePayload),
+      { params: Promise.resolve({ id: PRODUCT_ID }) },
+    );
+    expect(res.status).toBe(200);
+    expect(h.state.priceHistories[0]).toMatchObject({ oldPrice: 9000, newPrice: 7500 });
   });
 
   it('returns 409 SKU_INACTIVE when renaming to a soft-deleted product SKU', async () => {

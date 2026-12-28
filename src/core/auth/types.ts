@@ -4,7 +4,7 @@
  * NEVER read these from request body — always extract from verified JWT payload.
  */
 
-export type UserRole = 'device' | 'kasir' | 'admin' | 'owner' | 'approval';
+export type UserRole = 'device' | 'kasir' | 'admin' | 'owner';
 
 export interface JWTPayload {
   /** Tenant identifier — extracted from JWT only, never from request body */
@@ -20,8 +20,8 @@ export interface JWTPayload {
   userId?: string;
   /** Display name of the logged-in user */
   userName?: string;
-  /** Short-lived approval action, e.g. manual_discount */
-  action?: string;
   /** Epoch ms when the session started; refresh cannot extend past the 24h absolute cap. */
   sessionStartedAt?: number;
+  /** Epoch ms when the device token was first issued; refresh cannot extend past the 90d absolute cap. */
+  deviceIssuedAt?: number;
 }

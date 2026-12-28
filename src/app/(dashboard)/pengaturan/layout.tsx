@@ -12,7 +12,6 @@ import type { JWTPayload } from '@/core/auth/types';
 const LEGACY_ACCOUNT_PATHS = [
   '/pengaturan/kasir',
   '/pengaturan/pengguna',
-  '/pengaturan/pin-otorisasi',
 ];
 
 export default function PengaturanLayout({

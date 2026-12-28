@@ -60,8 +60,8 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       }
     }
 
-    await prisma.product.update({
-      where: { id: product.id },
+    await prisma.product.updateMany({
+      where: { id: product.id, tenantId },
       data: { deletedAt: null },
     });
 

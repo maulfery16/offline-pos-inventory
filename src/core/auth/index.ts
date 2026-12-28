@@ -7,8 +7,8 @@ import type { JWTPayload } from './types';
  */
 function getSecret(): Uint8Array {
   const secret = process.env.JWT_SECRET;
-  if (!secret) {
-    throw new Error('JWT_SECRET environment variable is not set');
+  if (!secret || secret.length < 32) {
+    throw new Error('JWT_SECRET must be set and at least 32 characters');
   }
   return new TextEncoder().encode(secret);
 }
@@ -41,10 +41,9 @@ export interface VerifyJWTOptions {
 
 export async function verifyJWT(token: string, options?: VerifyJWTOptions): Promise<JWTPayload> {
   const secret = getSecret();
-  const { payload } = await jwtVerify(
-    token,
-    secret,
-    options?.clockTolerance !== undefined ? { clockTolerance: options.clockTolerance } : undefined,
-  );
+  const { payload } = await jwtVerify(token, secret, {
+    algorithms: ['HS256'],
+    ...(options?.clockTolerance !== undefined ? { clockTolerance: options.clockTolerance } : {}),
+  });
   return payload as unknown as JWTPayload;
 }

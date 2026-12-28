@@ -53,13 +53,14 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       }
     }
 
-    const updated = await prisma.category.update({
-      where: { id },
+    await prisma.category.updateMany({
+      where: { id, tenantId },
       data: {
         ...(name !== undefined ? { name: name.trim() } : {}),
         ...(note !== undefined ? { note: note?.trim() ?? null } : {}),
       },
     });
+    const updated = await prisma.category.findFirst({ where: { id, tenantId } });
 
     return NextResponse.json(updated);
   } catch (error: unknown) {
@@ -98,7 +99,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     }
 
     const activeProductCount = await prisma.product.count({
-      where: { categoryId: id, deletedAt: null },
+      where: { tenantId, categoryId: id, deletedAt: null },
     });
     if (activeProductCount > 0) {
       return NextResponse.json(
@@ -107,8 +108,8 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       );
     }
 
-    await prisma.category.update({
-      where: { id },
+    await prisma.category.updateMany({
+      where: { id, tenantId },
       data: { deletedAt: new Date() },
     });
 

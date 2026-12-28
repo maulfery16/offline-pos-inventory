@@ -1,0 +1,22 @@
+import { escapeCsvCell } from '@/shared/utils/csv';
+import type { PurchaseSummaryResult } from './purchaseSummary';
+
+export function buildPurchaseCsv(input: {
+  from: string;
+  to: string;
+  summary: PurchaseSummaryResult['summary'];
+  perItem: PurchaseSummaryResult['perItem'];
+}): string {
+  const { from, to, summary, perItem } = input;
+  const line = (cells: Array<string | number | null>) => cells.map(escapeCsvCell).join(',');
+  return [
+    line(['Tanggal', `${from} s/d ${to}`]),
+    line(['Total pembelian', summary.totalHpp]),
+    line(['Jumlah faktur', summary.invoiceCount]),
+    line(['Total qty', summary.totalQty]),
+    line(['Retur pembelian', summary.totalReturns]),
+    '',
+    line(['SKU', 'Nama Item', 'Qty', 'Total HPP']),
+    ...perItem.map((item) => line([item.sku, item.productName, item.qty, item.totalHpp])),
+  ].join('\n');
+}
