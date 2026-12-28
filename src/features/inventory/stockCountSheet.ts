@@ -21,7 +21,7 @@ export function escapeHtml(value: string): string {
 }
 
 /** Printable count sheet: system qty pre-filled, physical column left blank. */
-export function buildOpnameSheetHtml({
+export function buildStockCountSheetHtml({
   date,
   rows,
 }: {
@@ -81,7 +81,7 @@ export function buildOpnameSheetHtml({
 }
 
 /** Spreadsheet version of the count sheet; Excel gets a UTF-8 BOM. */
-export function buildOpnameCsv(rows: SheetRow[]): string {
+export function buildStockCountCsv(rows: SheetRow[]): string {
   const header = [
     'Barang', 'SKU', 'Kategori', 'Rak', 'Batch', 'Kedaluwarsa',
     'Stok sistem', 'Fisik', 'Selisih',

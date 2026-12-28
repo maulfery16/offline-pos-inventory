@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildOpnameCsv, buildOpnameSheetHtml } from './opnameSheet';
+import { buildStockCountCsv, buildStockCountSheetHtml } from './stockCountSheet';
 
 describe('buildOpnameSheetHtml', () => {
   it('escapes product text before writing it into the print window', () => {
-    const html = buildOpnameSheetHtml({
+    const html = buildStockCountSheetHtml({
       date: '2026-12-12',
       rows: [
         {
@@ -22,7 +22,7 @@ describe('buildOpnameSheetHtml', () => {
   });
 
   it('leaves a physical column for the counter to fill by hand', () => {
-    const html = buildOpnameSheetHtml({
+    const html = buildStockCountSheetHtml({
       date: '2026-12-12',
       rows: [
         {
@@ -43,7 +43,7 @@ describe('buildOpnameSheetHtml', () => {
 
 describe('buildOpnameCsv', () => {
   it('escapes commas and quotes for spreadsheet import', () => {
-    const csv = buildOpnameCsv([
+    const csv = buildStockCountCsv([
       {
         productName: 'Gula, "Premium"',
         sku: 'SKU-9',

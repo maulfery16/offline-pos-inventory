@@ -23,9 +23,9 @@ import {
 } from '@/shared/components/ui/select';
 import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import {
-  OPNAME_REASONS, OPNAME_REASON_LABELS,
-} from '@/features/inventory/opname';
-import { buildOpnameCsv, buildOpnameSheetHtml } from '@/features/inventory/opnameSheet';
+  STOCK_COUNT_REASONS, STOCK_COUNT_REASON_LABELS,
+} from '@/features/inventory/stockCount';
+import { buildStockCountCsv, buildStockCountSheetHtml } from '@/features/inventory/stockCountSheet';
 import { scanFeedback } from '@/features/pos/hardware/feedback';
 import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
 import { resolveBarcode } from '@/features/pos/barcodeResolver';
@@ -80,7 +80,7 @@ interface HistoryEntry {
   totalDelta: number;
 }
 
-interface OpnameDetailItem {
+interface StockCountDetailItem {
   id: string;
   productName: string;
   sku: string;
@@ -93,7 +93,7 @@ interface OpnameDetailItem {
   note: string | null;
 }
 
-interface OpnameDetail {
+interface StockCountDetail {
   id: string;
   documentNumber: string;
   countedAt: string;
@@ -103,7 +103,7 @@ interface OpnameDetail {
   voidedAt: string | null;
   voidedBy: string | null;
   voidReason: string | null;
-  items: OpnameDetailItem[];
+  items: StockCountDetailItem[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
@@ -153,7 +153,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'da
   );
 }
 
-export default function StokOpnamePage() {
+export default function StockCountPage() {
   const router = useRouter();
   const { products, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
 
@@ -191,10 +191,10 @@ export default function StokOpnamePage() {
   } | null>(null);
   const [historyPageSize, setHistoryPageSize] = useState<PageSize>(10);
   const [historyError, setHistoryError] = useState(false);
-  const [detail, setDetail] = useState<OpnameDetail | null>(null);
+  const [detail, setDetail] = useState<StockCountDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailPageSize, setDetailPageSize] = useState<PageSize>(10);
-  const [voidTarget, setVoidTarget] = useState<OpnameDetail | null>(null);
+  const [voidTarget, setVoidTarget] = useState<StockCountDetail | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
   const [voidConflicts, setVoidConflicts] = useState<VoidConflict[] | null>(null);
@@ -269,7 +269,7 @@ export default function StokOpnamePage() {
 
   const knownRowList = useMemo(() => Object.values(knownRows), [knownRows]);
 
-  const handleOpnameScan = (rawCode: string) => {
+  const handleStockCountScan = (rawCode: string) => {
     const match = resolveBarcode(rawCode, products, unitConversions);
     if (match) {
       setSearch(match.product.sku);
@@ -282,7 +282,7 @@ export default function StokOpnamePage() {
     }
   };
 
-  useKeyboardScanner(handleOpnameScan, { captureInputs: true, minLength: 4 });
+  useKeyboardScanner(handleStockCountScan, { captureInputs: true, minLength: 4 });
 
   const categoryNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -366,7 +366,7 @@ export default function StokOpnamePage() {
         page: String(targetPage),
         limit: String(targetSize),
       });
-      const res = await apiFetch(`/api/inventory/opname?${params.toString()}`);
+      const res = await apiFetch(`/api/inventory/stock-count?${params.toString()}`);
       if (!res.ok) throw new Error('failed');
       setHistory(await res.json());
     } catch {
@@ -388,9 +388,9 @@ export default function StokOpnamePage() {
         page: String(targetPage),
         limit: String(targetSize),
       });
-      const res = await apiFetch(`/api/inventory/opname/${id}?${params.toString()}`);
+      const res = await apiFetch(`/api/inventory/stock-count/${id}?${params.toString()}`);
       if (!res.ok) throw new Error('failed');
-      const data = (await res.json()) as OpnameDetail;
+      const data = (await res.json()) as StockCountDetail;
       setHistoryOpen(false);
       setDetail(data);
     } catch {
@@ -418,7 +418,7 @@ export default function StokOpnamePage() {
     setIsVoiding(true);
     setVoidError('');
     try {
-      const res = await apiFetch(`/api/inventory/opname/${voidTarget.id}/void`, {
+      const res = await apiFetch(`/api/inventory/stock-count/${voidTarget.id}/void`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason: voidReason.trim() }),
@@ -452,7 +452,7 @@ export default function StokOpnamePage() {
   };
 
   const printSheet = () => {
-    const html = buildOpnameSheetHtml({
+    const html = buildStockCountSheetHtml({
       date: countedDate,
       rows: filteredRows.map((row) => ({
         productName: row.productName,
@@ -476,7 +476,7 @@ export default function StokOpnamePage() {
   };
 
   const exportCsv = () => {
-    const csv = buildOpnameCsv(
+    const csv = buildStockCountCsv(
       filteredRows.map((row) => ({
         productName: row.productName,
         sku: row.sku,
@@ -509,10 +509,10 @@ export default function StokOpnamePage() {
     setConfirmOpen(true);
   };
 
-  const postOpname = async () => {
+  const postStockCount = async () => {
     setIsPosting(true);
     try {
-      const res = await apiFetch('/api/inventory/opname', {
+      const res = await apiFetch('/api/inventory/stock-count', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -758,7 +758,7 @@ export default function StokOpnamePage() {
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault();
-                    handleOpnameScan(scanBarcode);
+                    handleStockCountScan(scanBarcode);
                   }
                 }}
                 aria-label="Scan barcode opname"
@@ -917,9 +917,9 @@ export default function StokOpnamePage() {
                                 <SelectValue placeholder="Pilih alasan" />
                               </SelectTrigger>
                               <SelectContent>
-                                {OPNAME_REASONS.map((reason) => (
+                                {STOCK_COUNT_REASONS.map((reason) => (
                                   <SelectItem key={reason} value={reason}>
-                                    {OPNAME_REASON_LABELS[reason]}
+                                    {STOCK_COUNT_REASON_LABELS[reason]}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
@@ -1018,7 +1018,7 @@ export default function StokOpnamePage() {
             </button>
             <button
               type="button"
-              onClick={postOpname}
+              onClick={postStockCount}
               disabled={isPosting}
               className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] bg-[#0f6d5f] px-4 text-[13px] font-semibold text-white hover:bg-[#0b564a] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2"
             >
@@ -1255,7 +1255,7 @@ export default function StokOpnamePage() {
                             <span className="text-[#5a6675]">{item.sku}</span>
                             {item.reason && (
                               <span className="mt-0.5 block text-[#5a6675]">
-                                {OPNAME_REASON_LABELS[item.reason as keyof typeof OPNAME_REASON_LABELS] ?? item.reason}
+                                {STOCK_COUNT_REASON_LABELS[item.reason as keyof typeof STOCK_COUNT_REASON_LABELS] ?? item.reason}
                               </span>
                             )}
                             {item.note && <span className="mt-0.5 block italic text-[#5a6675]">{item.note}</span>}

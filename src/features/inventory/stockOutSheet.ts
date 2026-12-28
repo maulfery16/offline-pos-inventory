@@ -1,5 +1,5 @@
 import { formatDate } from '@/shared/utils';
-import { escapeHtml } from './opnameSheet';
+import { escapeHtml } from './stockCountSheet';
 import { STOCK_OUT_REASON_LABELS, type StockOutReason } from './stockOut';
 
 export interface StockOutSheetItem {

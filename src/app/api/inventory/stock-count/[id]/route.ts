@@ -9,7 +9,7 @@ import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// GET /api/inventory/opname/[id] — one posted count with paginated rows.
+// GET /api/inventory/stock-count/[id] — one posted count with paginated rows.
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -28,8 +28,8 @@ export async function GET(
 
   try {
     const { page, limit, skip } = parsePagination(request.nextUrl.searchParams);
-    const [opname, total, items] = await Promise.all([
-      prisma.stockOpname.findFirst({
+    const [stockCount, total, items] = await Promise.all([
+      prisma.stockCount.findFirst({
         where: { id, tenantId, branchId },
         select: {
           id: true,
@@ -43,11 +43,11 @@ export async function GET(
           voidReason: true,
         },
       }),
-      prisma.stockOpnameItem.count({
-        where: { opnameId: id, opname: { tenantId, branchId } },
+      prisma.stockCountItem.count({
+        where: { stockCountId: id, stockCount: { tenantId, branchId } },
       }),
-      prisma.stockOpnameItem.findMany({
-        where: { opnameId: id, opname: { tenantId, branchId } },
+      prisma.stockCountItem.findMany({
+        where: { stockCountId: id, stockCount: { tenantId, branchId } },
         orderBy: { createdAt: 'asc' },
         skip,
         take: limit,
@@ -66,17 +66,17 @@ export async function GET(
       }),
     ]);
 
-    if (!opname) {
+    if (!stockCount) {
       return NextResponse.json({ error: 'Dokumen tidak ditemukan' }, { status: 404 });
     }
 
     return NextResponse.json({
-      ...opname,
+      ...stockCount,
       items,
       pagination: buildPagination(page, limit, total),
     });
   } catch (error) {
-    logError('[GET /api/inventory/opname/:id]', error);
+    logError('[GET /api/inventory/stock-count/:id]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

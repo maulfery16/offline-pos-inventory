@@ -36,7 +36,7 @@ model Tenant {
   suppliers        Supplier[]
   goodsReceipts    GoodsReceipt[]
   unitConversions  UnitConversion[]
-  stockOpnames     StockOpname[]
+  stockCounts      StockCount[]
   stockMovements   StockMovement[]
   stockOuts        StockOut[]
   stockTransfers   StockTransfer[]
@@ -63,7 +63,7 @@ model Branch {
   transactions     Transaction[]
   devices          Device[]
   shiftReports     ShiftReport[]
-  stockOpnames     StockOpname[]
+  stockCounts      StockCount[]
   stockMovements   StockMovement[]
   stockOuts        StockOut[]
   transfersFrom    StockTransfer[] @relation("TransferSource")
@@ -96,7 +96,7 @@ model User {
   updatedAt    DateTime  @updatedAt
   deletedAt    DateTime?
   tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  stockOpnames StockOpname[]
+  stockCounts  StockCount[]
   stockOuts    StockOut[]
   stockTransfers StockTransfer[]
   openingStocks  OpeningStock[]
@@ -538,7 +538,7 @@ model InventoryBatch {
 
 // A posted stock count. Items snapshot product/batch labels so the document
 // still reads correctly after a master-data rename.
-model StockOpname {
+model StockCount {
   id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId       String            @db.Uuid
   branchId       String            @db.Uuid
@@ -557,7 +557,7 @@ model StockOpname {
   tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch         Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
   user           User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
-  items          StockOpnameItem[]
+  items          StockCountItem[]
 
   @@unique([tenantId, documentNumber])
   @@unique([tenantId, requestId])
@@ -565,9 +565,9 @@ model StockOpname {
   @@map("stock_opnames")
 }
 
-model StockOpnameItem {
+model StockCountItem {
   id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  opnameId    String      @db.Uuid
+  stockCountId String     @map("opnameId") @db.Uuid
   productId   String      @db.Uuid
   productName String      @db.VarChar(255)
   sku         String      @db.VarChar(100)
@@ -582,9 +582,9 @@ model StockOpnameItem {
   /// True when this row created the batch (void must remove it, not restore qty).
   createdBatch Boolean    @default(false)
   createdAt   DateTime    @default(now())
-  opname      StockOpname @relation(fields: [opnameId], references: [id], onDelete: Cascade)
+  stockCount  StockCount @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
 
-  @@index([opnameId])
+  @@index([stockCountId])
   @@map("stock_opname_items")
 }
 

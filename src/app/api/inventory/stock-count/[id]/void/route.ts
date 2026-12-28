@@ -29,7 +29,7 @@ class VoidError extends Error {
   }
 }
 
-// POST /api/inventory/opname/[id]/void
+// POST /api/inventory/stock-count/[id]/void
 // Body: { reason }
 //
 // Reverses a posted count only while the counted batches still hold the qty
@@ -74,7 +74,7 @@ export async function POST(
           WHERE id = ${id}::uuid AND "tenantId" = ${tenantId}::uuid AND "branchId" = ${branchId}::uuid
           FOR UPDATE
         `;
-        const opname = await tx.stockOpname.findFirst({
+        const stockCount = await tx.stockCount.findFirst({
           where: { id: id, tenantId, branchId },
           select: {
             id: true,
@@ -96,18 +96,18 @@ export async function POST(
           },
         });
 
-        if (!opname) {
+        if (!stockCount) {
           throw new VoidError(404, 'Dokumen tidak ditemukan');
         }
-        if (opname.status === 'void') {
-          return { documentNumber: opname.documentNumber, status: 'void', replayed: true };
+        if (stockCount.status === 'void') {
+          return { documentNumber: stockCount.documentNumber, status: 'void', replayed: true };
         }
-        if (opname.status !== 'posted') {
+        if (stockCount.status !== 'posted') {
           throw new VoidError(409, 'Status dokumen tidak valid');
         }
 
         const batchIds = Array.from(
-          new Set(opname.items.flatMap((item) => (item.batchId ? [item.batchId] : []))),
+          new Set(stockCount.items.flatMap((item) => (item.batchId ? [item.batchId] : []))),
         );
         const locked = batchIds.length
           ? await tx.$queryRaw<LockedBatch[]>`
@@ -129,7 +129,7 @@ export async function POST(
           actualQty: number;
         }> = [];
 
-        for (const item of opname.items) {
+        for (const item of stockCount.items) {
           if (!item.batchId) continue;
           const batch = batchById.get(item.batchId);
           if (!batch) {
@@ -160,12 +160,12 @@ export async function POST(
         }
 
         const now = new Date();
-        for (const item of opname.items) {
+        for (const item of stockCount.items) {
           if (!item.batchId) continue;
           const batch = batchById.get(item.batchId)!;
-          const createdByOpname = item.createdBatch;
+          const createdByStockCount = item.createdBatch;
 
-          if (createdByOpname) {
+          if (createdByStockCount) {
             await tx.inventoryBatch.update({
               where: { id: batch.id },
               data: { currentQty: 0, deletedAt: now },
@@ -188,8 +188,8 @@ export async function POST(
               qtyDelta: -item.delta,
               unitCost: Number(batch.unitCost),
               referenceType: 'opname',
-              referenceId: opname.id,
-              referenceNumber: opname.documentNumber,
+              referenceId: stockCount.id,
+              referenceNumber: stockCount.documentNumber,
               note: reason,
               userName: auth.payload.userName ?? null,
               createdAt: now,
@@ -197,8 +197,8 @@ export async function POST(
           }
         }
 
-        await tx.stockOpname.update({
-          where: { id: opname.id },
+        await tx.stockCount.update({
+          where: { id: stockCount.id },
           data: {
             status: 'void',
             voidedAt: now,
@@ -207,7 +207,7 @@ export async function POST(
           },
         });
 
-        return { documentNumber: opname.documentNumber, status: 'void' };
+        return { documentNumber: stockCount.documentNumber, status: 'void' };
       },
       { maxWait: 5_000, timeout: 30_000 },
     );
@@ -232,7 +232,7 @@ export async function POST(
         { status: error.status },
       );
     }
-    logError('[POST /api/inventory/opname/:id/void]', error);
+    logError('[POST /api/inventory/stock-count/:id/void]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

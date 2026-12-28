@@ -10,9 +10,9 @@ import { ITEM_TYPE } from '@/shared/constants/itemType';
 import {
   countedAtFromDate,
   makeDocumentNumber,
-  opnamePayloadSchema,
-  OPNAME_REASON_LABELS,
-} from '@/features/inventory/opname';
+  stockCountPayloadSchema,
+  STOCK_COUNT_REASON_LABELS,
+} from '@/features/inventory/stockCount';
 import { isDocumentBeforeReceipt } from '@/features/inventory/documents';
 import { recordMovement } from '@/features/inventory/movements';
 import { isRequestIdConflict } from '@/features/inventory/idempotency';
@@ -29,7 +29,7 @@ interface LockedBatch {
   receivedDate: Date;
 }
 
-class OpnameError extends Error {
+class StockCountError extends Error {
   readonly status: number;
   readonly details?: unknown;
 
@@ -40,7 +40,7 @@ class OpnameError extends Error {
   }
 }
 
-// GET /api/inventory/opname — recent posted counts for this branch.
+// GET /api/inventory/stock-count — recent posted counts for this branch.
 export async function GET(request: NextRequest) {
   const auth = await authenticateRole(request, ['admin']);
   if (!auth.ok) return auth.response;
@@ -52,9 +52,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const { page, limit, skip } = parsePagination(request.nextUrl.searchParams);
-    const [total, opnames] = await Promise.all([
-      prisma.stockOpname.count({ where: { tenantId, branchId } }),
-      prisma.stockOpname.findMany({
+    const [total, stockCounts] = await Promise.all([
+      prisma.stockCount.count({ where: { tenantId, branchId } }),
+      prisma.stockCount.findMany({
         where: { tenantId, branchId },
         orderBy: { countedAt: 'desc' },
         skip,
@@ -75,29 +75,29 @@ export async function GET(request: NextRequest) {
     ]);
 
     return NextResponse.json({
-      data: opnames.map((opname) => ({
-        id: opname.id,
-        documentNumber: opname.documentNumber,
-        countedAt: opname.countedAt,
-        userName: opname.userName,
-        notes: opname.notes,
-        status: opname.status,
-        voidedAt: opname.voidedAt,
-        voidedBy: opname.voidedBy,
-        voidReason: opname.voidReason,
-        countedRows: opname.items.length,
-        adjustedRows: opname.items.filter((item) => item.delta !== 0).length,
-        totalDelta: opname.items.reduce((sum, item) => sum + item.delta, 0),
+      data: stockCounts.map((stockCount) => ({
+        id: stockCount.id,
+        documentNumber: stockCount.documentNumber,
+        countedAt: stockCount.countedAt,
+        userName: stockCount.userName,
+        notes: stockCount.notes,
+        status: stockCount.status,
+        voidedAt: stockCount.voidedAt,
+        voidedBy: stockCount.voidedBy,
+        voidReason: stockCount.voidReason,
+        countedRows: stockCount.items.length,
+        adjustedRows: stockCount.items.filter((item) => item.delta !== 0).length,
+        totalDelta: stockCount.items.reduce((sum, item) => sum + item.delta, 0),
       })),
       pagination: buildPagination(page, limit, total),
     });
   } catch (error) {
-    logError('[GET /api/inventory/opname]', error);
+    logError('[GET /api/inventory/stock-count]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
-// POST /api/inventory/opname
+// POST /api/inventory/stock-count
 // Body: { countedDate?, notes?, rows: [{ productId, batchId, systemQty, physicalQty, reason?, note? }] }
 //
 // Posts a per-batch physical count. Existing batches are locked and checked
@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Format permintaan tidak valid' }, { status: 400 });
   }
 
-  const parsed = opnamePayloadSchema.safeParse(body);
+  const parsed = stockCountPayloadSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message ?? 'Data opname tidak valid' },
@@ -136,7 +136,7 @@ export async function POST(request: NextRequest) {
   try {
     const result = await prisma.$transaction(
       async (tx) => {
-        const replay = await tx.stockOpname.findUnique({
+        const replay = await tx.stockCount.findUnique({
           where: { tenantId_requestId: { tenantId, requestId } },
           select: { documentNumber: true, items: { select: { delta: true } } },
         });
@@ -170,10 +170,10 @@ export async function POST(request: NextRequest) {
         for (const row of rows) {
           const product = productById.get(row.productId);
           if (!product) {
-            throw new OpnameError(400, 'Produk tidak ditemukan');
+            throw new StockCountError(400, 'Produk tidak ditemukan');
           }
           if (product.itemType === ITEM_TYPE.SRV || product.itemType === ITEM_TYPE.NON_INV) {
-            throw new OpnameError(400, `Produk ${product.name} bukan barang berstok`);
+            throw new StockCountError(400, `Produk ${product.name} bukan barang berstok`);
           }
         }
 
@@ -207,14 +207,14 @@ export async function POST(request: NextRequest) {
           if (!row.batchId) continue;
           const batch = batchById.get(row.batchId);
           if (!batch) {
-            throw new OpnameError(400, 'Batch tidak ditemukan di cabang ini');
+            throw new StockCountError(400, 'Batch tidak ditemukan di cabang ini');
           }
           if (batch.productId !== row.productId) {
-            throw new OpnameError(400, 'Batch tidak cocok dengan produk yang dihitung');
+            throw new StockCountError(400, 'Batch tidak cocok dengan produk yang dihitung');
           }
           if (isDocumentBeforeReceipt(countedAt, batch.receivedDate)) {
             const product = productById.get(row.productId);
-            throw new OpnameError(
+            throw new StockCountError(
               409,
               `Tanggal hitung sebelum batch ${product?.name ?? row.productId} diterima`,
             );
@@ -234,14 +234,14 @@ export async function POST(request: NextRequest) {
         }
 
         if (conflicts.length > 0) {
-          throw new OpnameError(
+          throw new StockCountError(
             409,
             'Stok berubah sejak dihitung. Muat ulang data lalu hitung ulang.',
             conflicts,
           );
         }
 
-        const opname = await tx.stockOpname.create({
+        const stockCount = await tx.stockCount.create({
           data: {
             tenantId,
             branchId,
@@ -255,7 +255,7 @@ export async function POST(request: NextRequest) {
           select: { id: true },
         });
 
-        const itemData: Prisma.StockOpnameItemCreateManyInput[] = [];
+        const itemData: Prisma.StockCountItemCreateManyInput[] = [];
 
         for (const row of rows) {
           const product = productById.get(row.productId)!;
@@ -278,15 +278,15 @@ export async function POST(request: NextRequest) {
                 qtyDelta: delta,
                 unitCost: Number(batch.unitCost),
                 referenceType: 'opname',
-                referenceId: opname.id,
+                referenceId: stockCount.id,
                 referenceNumber: documentNumber,
-                note: row.note ?? (row.reason ? OPNAME_REASON_LABELS[row.reason] : null),
+                note: row.note ?? (row.reason ? STOCK_COUNT_REASON_LABELS[row.reason] : null),
                 userName: auth.payload.userName ?? null,
                 createdAt: countedAt,
               });
             }
             itemData.push({
-              opnameId: opname.id,
+              stockCountId: stockCount.id,
               productId: product.id,
               productName: product.name,
               sku: product.sku,
@@ -335,15 +335,15 @@ export async function POST(request: NextRequest) {
             qtyDelta: row.physicalQty,
             unitCost: branchBaseCost,
             referenceType: 'opname',
-            referenceId: opname.id,
+            referenceId: stockCount.id,
             referenceNumber: documentNumber,
-            note: row.note ?? (row.reason ? OPNAME_REASON_LABELS[row.reason] : null),
+            note: row.note ?? (row.reason ? STOCK_COUNT_REASON_LABELS[row.reason] : null),
             userName: auth.payload.userName ?? null,
             createdAt: countedAt,
           });
 
           itemData.push({
-            opnameId: opname.id,
+            stockCountId: stockCount.id,
             productId: product.id,
             productName: product.name,
             sku: product.sku,
@@ -359,7 +359,7 @@ export async function POST(request: NextRequest) {
           });
         }
 
-        await tx.stockOpnameItem.createMany({ data: itemData });
+        await tx.stockCountItem.createMany({ data: itemData });
 
         return {
           documentNumber,
@@ -373,7 +373,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(result, { status: result.replayed ? 200 : 201 });
   } catch (error) {
     if (isRequestIdConflict(error)) {
-      const replay = await prisma.stockOpname.findUnique({
+      const replay = await prisma.stockCount.findUnique({
         where: { tenantId_requestId: { tenantId, requestId } },
         select: { documentNumber: true, items: { select: { delta: true } } },
       });
@@ -386,13 +386,13 @@ export async function POST(request: NextRequest) {
         });
       }
     }
-    if (error instanceof OpnameError) {
+    if (error instanceof StockCountError) {
       return NextResponse.json(
         { error: error.message, conflicts: error.details },
         { status: error.status },
       );
     }
-    logError('[POST /api/inventory/opname]', error);
+    logError('[POST /api/inventory/stock-count]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
