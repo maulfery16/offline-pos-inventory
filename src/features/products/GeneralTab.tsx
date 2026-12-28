@@ -14,19 +14,19 @@ import { QuickAddOption } from './QuickAddOption';
 const ITEM_TYPES = ITEM_TYPE_OPTIONS;
 const NONE = '__none__';
 
-interface TabDataUmumProps {
+interface GeneralTabProps {
   control: Control<ProductFormValues>;
   errors: FieldErrors<ProductFormValues>;
   selectedCategoryOption?: SearchableSelectOption | null;
   selectedBrandOption?: SearchableSelectOption | null;
 }
 
-export function TabDataUmum({
+export function GeneralTab({
   control,
   errors,
   selectedCategoryOption = null,
   selectedBrandOption = null,
-}: TabDataUmumProps) {
+}: GeneralTabProps) {
   const [extraCategories, setExtraCategories] = useState<SearchableSelectOption[]>([]);
   const [extraBrands, setExtraBrands] = useState<SearchableSelectOption[]>([]);
   return (

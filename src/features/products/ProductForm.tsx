@@ -8,9 +8,9 @@ import { Loader2 } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/shared/components/ui/tabs';
 import { apiFetch } from '@/core/auth/client';
 import { productFormSchema, type ProductFormValues } from './schemas';
-import { TabDataUmum } from './TabDataUmum';
-import { TabSatuan } from './TabSatuan';
-import { TabHargaJual } from './TabHargaJual';
+import { GeneralTab } from './GeneralTab';
+import { UnitsTab } from './UnitsTab';
+import { PricingTab } from './PricingTab';
 import type { SearchableSelectOption } from '@/shared/components/ui/select';
 
 interface UnitOption {
@@ -24,19 +24,19 @@ interface ProductFormProps {
   productId?: string;
 }
 
-// Field per tab — dipakai untuk badge error dan lompat ke tab pertama yang salah
+// Fields per tab — used for error badges and jumping to the first invalid tab
 const TAB_FIELDS: Array<{ value: string; label: string; fields: (keyof ProductFormValues)[] }> = [
   {
-    value: 'data-umum',
+    value: 'general',
     label: 'Data Umum',
     fields: ['itemType', 'trackExpiry', 'sku', 'name', 'categoryId', 'brandId', 'rack', 'reorderPoint', 'note'],
   },
   {
-    value: 'satuan',
+    value: 'units',
     label: 'Satuan',
     fields: ['baseUnitId', 'baseCost', 'baseBarcode', 'conversions'],
   },
-  { value: 'harga-jual', label: 'Harga Jual', fields: ['priceScheme', 'basePrice', 'margin', 'autoUpdatePrice', 'priceTiers'] },
+  { value: 'pricing', label: 'Harga Jual', fields: ['priceScheme', 'basePrice', 'margin', 'autoUpdatePrice', 'priceTiers'] },
 ];
 
 const DEFAULT_VALUES: ProductFormValues = {
@@ -73,7 +73,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(mode === 'edit');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [tab, setTab] = useState('data-umum');
+  const [tab, setTab] = useState('general');
 
   const tabHasError = (fields: (keyof ProductFormValues)[]) =>
     fields.some((k) => Boolean(errors[k]));
@@ -92,7 +92,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
     defaultValues: DEFAULT_VALUES,
   });
 
-  // Satuan yang bisa dijual produk ini = satuan dasar + satuan konversi (tab Satuan)
+  // Units this product can sell = base unit + conversion units (Units tab)
   const watchedBaseUnitId = useWatch({ control, name: 'baseUnitId' });
   const watchedConversions = useWatch({ control, name: 'conversions' });
   const productUnits = useMemo(() => {
@@ -184,7 +184,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
           reorderPoint: Number((p as { reorderPoint?: number }).reorderPoint ?? 0),
           margin: Number(p.margin ?? 0),
           autoUpdatePrice: Boolean(p.autoUpdatePrice ?? false),
-          // SINGLE tidak memakai baris harga — jangan bawa baris lama yang tak terlihat
+          // SINGLE has no price rows — do not carry over old hidden rows
           priceTiers:
             (p.priceScheme ?? 'SINGLE') === 'SINGLE'
               ? []
@@ -270,7 +270,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
       }
     },
     (errs) => {
-      // Error di tab yang sedang tidak terlihat — pindahkan user ke tab pertama yang salah
+      // Error in a hidden tab — move the user to the first invalid tab
       const firstInvalid = TAB_FIELDS.find((t) => t.fields.some((k) => Boolean(errs[k])));
       if (firstInvalid) setTab(firstInvalid.value);
     },
@@ -316,16 +316,16 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
                 </TabsTrigger>
               ))}
             </TabsList>
-            <TabsContent value="data-umum" className="pt-6">
-              <TabDataUmum
+            <TabsContent value="general" className="pt-6">
+              <GeneralTab
                 control={control}
                 errors={errors}
                 selectedCategoryOption={selectedCategoryOption}
                 selectedBrandOption={selectedBrandOption}
               />
             </TabsContent>
-            <TabsContent value="satuan" className="pt-6">
-              <TabSatuan
+            <TabsContent value="units" className="pt-6">
+              <UnitsTab
                 control={control}
                 errors={errors}
                 watch={watch}
@@ -336,8 +336,8 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
                 onUnitSelected={handleUnitCreated}
               />
             </TabsContent>
-            <TabsContent value="harga-jual" className="pt-6">
-              <TabHargaJual
+            <TabsContent value="pricing" className="pt-6">
+              <PricingTab
                 control={control}
                 errors={errors}
                 watch={watch}

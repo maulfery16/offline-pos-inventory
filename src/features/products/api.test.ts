@@ -1,5 +1,5 @@
 /**
- * Feature: master-data-produk-revamp, Task 7.12
+ * Feature: master-data-product-revamp, Task 7.12
  * Integration tests for GET / POST / PATCH / import product handlers,
  * using an in-memory Prisma double (no live DB).
  */

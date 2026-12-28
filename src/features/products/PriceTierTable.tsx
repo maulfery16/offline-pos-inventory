@@ -20,11 +20,11 @@ interface UnitOption {
   id: string;
   code: string;
   name: string | null;
-  /** Faktor konversi ke satuan dasar (1 untuk satuan dasar) */
+  /** Conversion factor to the base unit (1 for the base unit) */
   factor: number;
 }
 
-// Radix Select tidak punya item bernilai string kosong — sentinel untuk "-- Pilih --"
+// Radix Select has no empty-string item — sentinel for "-- Pilih --"
 const NONE = '__none__';
 
 interface PriceTierTableProps {
@@ -58,10 +58,10 @@ export function PriceTierTable({
 
   const colCount = priceScheme === 'BY_QTY' ? 5 : priceScheme === 'BY_LEVEL' ? 4 : 3;
 
-  // Satuan produk yang belum punya baris harga → transaksi akan jatuh ke harga dasar
+  // Product units without a price tier → sales fall back to the base price
   const missingUnits = units.filter((u) => !tiers.some((t) => t?.unitId === u.id));
 
-  // Guard inline: level yang sama tidak boleh muncul dua kali untuk satuan yang sama
+  // Inline guard: the same level cannot appear twice for the same unit
   const isDuplicateLevel = (index: number) => {
     if (priceScheme !== 'BY_LEVEL') return false;
     const row = tiers[index];

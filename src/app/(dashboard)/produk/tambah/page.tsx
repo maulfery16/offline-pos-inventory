@@ -1,4 +1,4 @@
-import { ProductForm } from '@/features/produk/ProductForm';
+import { ProductForm } from '@/features/products/ProductForm';
 
 export default function TambahProdukPage() {
   return (

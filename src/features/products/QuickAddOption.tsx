@@ -20,9 +20,9 @@ export type OptionKind = 'category' | 'brand' | 'unit' | 'supplier';
 
 export interface CreatedOption {
   id: string;
-  /** Khusus satuan. */
+  /** Only for units. */
   code: string | null;
-  /** Null untuk satuan yang tidak diberi keterangan. */
+  /** Null for units without a note. */
   name: string | null;
 }
 
@@ -100,7 +100,7 @@ interface QuickAddOptionProps {
   onCreated: (_option: CreatedOption) => void;
 }
 
-/** Tombol + dialog tambah cepat master data dari form produk. */
+/** Quick-add master-data button and dialog for the product form. */
 export function QuickAddOption({ kind, onCreated }: QuickAddOptionProps) {
   const config = CONFIG[kind];
   const isUnit = kind === 'unit';

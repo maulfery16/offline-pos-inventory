@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-// Tab 1 — Data Umum
-export const productDataUmumSchema = z.object({
+// Tab 1 — General
+export const productGeneralSchema = z.object({
   itemType: z.enum(['INV', 'ASM', 'NON-INV', 'SRV'], { error: 'Tipe item tidak valid' }),
   trackExpiry: z.boolean().default(false),
   sku: z.string().min(1, 'Kode item wajib diisi').max(50, 'Kode item maksimal 50 karakter'),
@@ -13,7 +13,7 @@ export const productDataUmumSchema = z.object({
   note: z.string().max(1000, 'Keterangan maksimal 1000 karakter').optional().nullable(),
 });
 
-// Tab 2 — Satuan: conversion row
+// Tab 2 — Units: conversion row
 export const unitConversionRowSchema = z.object({
   id: z.string().uuid().optional(), // existing record id for edit
   unitId: z.string().uuid({ message: 'Satuan wajib dipilih' }),
@@ -31,8 +31,8 @@ export const unitConversionRowSchema = z.object({
 
 export type UnitConversionRow = z.infer<typeof unitConversionRowSchema>;
 
-// Tab 2 — Satuan
-export const productSatuanSchema = z.object({
+// Tab 2 — Units
+export const productUnitsSchema = z.object({
   baseUnitId: z.string().uuid({ message: 'Satuan dasar wajib dipilih' }),
   baseCost: z.coerce
     .number()
@@ -42,7 +42,7 @@ export const productSatuanSchema = z.object({
   conversions: z.array(unitConversionRowSchema).max(20, 'Maksimal 20 satuan konversi'),
 });
 
-// Tab 3 — Harga Jual: price tier row
+// Tab 3 — Selling Price: price tier row
 export const priceTierRowSchema = z.object({
   id: z.string().uuid().optional(), // existing record id for edit
   unitId: z.string().uuid({ message: 'Satuan wajib dipilih' }),
@@ -57,8 +57,8 @@ export const priceTierRowSchema = z.object({
 
 export type PriceTierRow = z.infer<typeof priceTierRowSchema>;
 
-// Tab 3 — Harga Jual
-export const productHargaJualSchema = z.object({
+// Tab 3 — Selling Price
+export const productPricingSchema = z.object({
   priceScheme: z.enum(['SINGLE', 'BY_QTY', 'BY_LEVEL', 'BY_UNIT'], { error: 'Skema harga wajib dipilih' }),
   basePrice: z.coerce
     .number()
@@ -74,14 +74,14 @@ export const productHargaJualSchema = z.object({
 });
 
 // Merged form schema (all three tabs)
-export const productFormSchema = productDataUmumSchema
-  .merge(productSatuanSchema)
-  .merge(productHargaJualSchema)
+export const productFormSchema = productGeneralSchema
+  .merge(productUnitsSchema)
+  .merge(productPricingSchema)
   .superRefine((data, ctx) => {
     const issue = (path: (string | number)[], message: string) =>
       ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
 
-    // Satuan konversi tidak boleh sama dengan satuan dasar — blok submit
+    // A conversion unit cannot equal the base unit — block submit
     const seenBarcodes = new Set<string>();
     const baseBarcode = data.baseBarcode?.trim();
     data.conversions.forEach((c, i) => {
@@ -99,7 +99,7 @@ export const productFormSchema = productDataUmumSchema
       seenBarcodes.add(barcode);
     });
 
-    // Harga hanya berlaku untuk satuan yang benar-benar bisa dijual produk ini
+    // Prices only apply to units this product can actually sell
     const productUnitIds = new Set([data.baseUnitId, ...data.conversions.map((c) => c.unitId)]);
     data.priceTiers.forEach((tier, i) => {
       if (!productUnitIds.has(tier.unitId)) {
@@ -116,7 +116,7 @@ export const productFormSchema = productDataUmumSchema
         }
       });
 
-      // Rentang per satuan tidak boleh tumpang tindih
+      // Ranges per unit cannot overlap
       const rangesByUnit = new Map<string, { index: number; from: number; to: number }[]>();
       data.priceTiers.forEach((tier, index) => {
         if (tier.qtyFrom == null) return;

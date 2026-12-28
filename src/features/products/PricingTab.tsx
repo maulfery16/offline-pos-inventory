@@ -13,11 +13,11 @@ interface UnitOption {
   id: string;
   code: string;
   name: string | null;
-  /** Faktor konversi ke satuan dasar (1 untuk satuan dasar) */
+  /** Conversion factor to the base unit (1 for the base unit) */
   factor: number;
 }
 
-interface TabHargaJualProps {
+interface PricingTabProps {
   control: Control<ProductFormValues>;
   errors: FieldErrors<ProductFormValues>;
   watch: UseFormWatch<ProductFormValues>;
@@ -27,7 +27,7 @@ interface TabHargaJualProps {
   onUnitSelected?: (_unit: UnitOption) => void;
 }
 
-export function TabHargaJual({ control, errors, watch, setValue, units, selectedGroupOptions = {}, onUnitSelected }: TabHargaJualProps) {
+export function PricingTab({ control, errors, watch, setValue, units, selectedGroupOptions = {}, onUnitSelected }: PricingTabProps) {
   const { fields, append, remove, replace } = useFieldArray({ control, name: 'priceTiers' });
   const priceScheme = watch('priceScheme');
   const basePrice = watch('basePrice');
@@ -61,8 +61,8 @@ export function TabHargaJual({ control, errors, watch, setValue, units, selected
                     checked={f.value === opt.value}
                     onChange={() => {
                       if (opt.value === f.value) return;
-                      // Skema berubah → harga tier lama tidak berlaku lagi.
-                      // Dilakukan di handler (bukan effect) agar data hasil reset edit tidak terhapus.
+                      // Scheme changed → old price tiers no longer apply.
+                      // Handled in the handler (not an effect) so edit-reset data is not cleared.
                       f.onChange(opt.value);
                       replace([]);
                     }}

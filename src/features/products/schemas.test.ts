@@ -1,10 +1,10 @@
 /**
- * Feature: master-data-produk-revamp, Tasks 7.1–7.3
+ * Feature: master-data-product-revamp, Tasks 7.1–7.3
  * Unit + property tests for the ProductForm Zod schemas.
  */
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
-import { productDataUmumSchema, unitConversionRowSchema, productFormSchema } from './schemas';
+import { productGeneralSchema, unitConversionRowSchema, productFormSchema } from './schemas';
 
 const UNIT_A = '11111111-1111-4111-8111-111111111111';
 const UNIT_B = '22222222-2222-4222-8222-222222222222';
@@ -27,32 +27,32 @@ const validForm = {
   priceTiers: [],
 };
 
-describe('productDataUmumSchema', () => {
-  it('accepts a valid data-umum payload', () => {
+describe('productGeneralSchema', () => {
+  it('accepts a valid general payload', () => {
     const { itemType, sku, name } = validForm;
-    expect(productDataUmumSchema.safeParse({ itemType, sku, name }).success).toBe(true);
+    expect(productGeneralSchema.safeParse({ itemType, sku, name }).success).toBe(true);
   });
 
   it('defaults batch/expiry tracking off and accepts an explicit opt-in', () => {
     const base = { itemType: 'INV' as const, sku: 'X', name: 'Y' };
-    const off = productDataUmumSchema.safeParse(base);
+    const off = productGeneralSchema.safeParse(base);
     expect(off.success && off.data.trackExpiry).toBe(false);
-    const on = productDataUmumSchema.safeParse({ ...base, trackExpiry: true });
+    const on = productGeneralSchema.safeParse({ ...base, trackExpiry: true });
     expect(on.success && on.data.trackExpiry).toBe(true);
   });
 
   it('rejects a missing itemType', () => {
-    expect(productDataUmumSchema.safeParse({ sku: 'X', name: 'Y' }).success).toBe(false);
+    expect(productGeneralSchema.safeParse({ sku: 'X', name: 'Y' }).success).toBe(false);
   });
 
   it('rejects an unknown itemType', () => {
-    expect(productDataUmumSchema.safeParse({ itemType: 'XYZ', sku: 'X', name: 'Y' }).success).toBe(
+    expect(productGeneralSchema.safeParse({ itemType: 'XYZ', sku: 'X', name: 'Y' }).success).toBe(
       false,
     );
   });
 
   it('rejects note longer than 1000 characters', () => {
-    const parsed = productDataUmumSchema.safeParse({
+    const parsed = productGeneralSchema.safeParse({
       itemType: 'INV',
       sku: 'X',
       name: 'Y',
@@ -62,7 +62,7 @@ describe('productDataUmumSchema', () => {
   });
 
   it('accepts note of exactly 1000 characters', () => {
-    const parsed = productDataUmumSchema.safeParse({
+    const parsed = productGeneralSchema.safeParse({
       itemType: 'INV',
       sku: 'X',
       name: 'Y',
@@ -194,7 +194,7 @@ describe('productFormSchema', () => {
     if (!parsed.success) {
       expect(parsed.error.issues[0].path).toEqual(['priceTiers', 1, 'qtyFrom']);
     }
-    // Rentang terpisah tetap valid
+    // Separate ranges remain valid
     expect(
       productFormSchema.safeParse(
         schemeForm('BY_QTY', [
@@ -232,7 +232,7 @@ describe('productFormSchema', () => {
   });
 });
 
-// Feature: master-data-produk-revamp, Property 4: conversionFactor valid range
+// Feature: master-data-product-revamp, Property 4: conversionFactor valid range
 describe('Property 4 — conversionFactor valid range', () => {
   it('accepts exactly the integers in [2, 10000]', () => {
     fc.assert(
@@ -249,12 +249,12 @@ describe('Property 4 — conversionFactor valid range', () => {
   });
 });
 
-// Feature: master-data-produk-revamp, Property 3: Note round-trip preservation
+// Feature: master-data-product-revamp, Property 3: Note round-trip preservation
 describe('Property 3 — note round-trip preservation', () => {
   it('keeps any 1–1000 character string unchanged', () => {
     fc.assert(
       fc.property(fc.string({ unit: 'binary', minLength: 1, maxLength: 1000 }), (note) => {
-        const parsed = productDataUmumSchema.safeParse({
+        const parsed = productGeneralSchema.safeParse({
           itemType: 'INV',
           sku: 'SKU-1',
           name: 'Nama',

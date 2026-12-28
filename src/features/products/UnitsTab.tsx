@@ -30,20 +30,20 @@ interface UnitOption {
   name: string | null;
 }
 
-interface TabSatuanProps {
+interface UnitsTabProps {
   control: Control<ProductFormValues>;
   errors: FieldErrors<ProductFormValues>;
   watch: UseFormWatch<ProductFormValues>;
   setValue: UseFormSetValue<ProductFormValues>;
   clearErrors: UseFormClearErrors<ProductFormValues>;
   units: UnitOption[];
-  /** Satuan baru dari dialog tambah cepat — masukkan ke state parent. */
+  /** New unit from the quick-add dialog — add it to parent state. */
   onUnitCreated: (_unit: UnitOption) => void;
-  /** Satuan yang dipilih dari dropdown async — simpan metadatanya. */
+  /** Unit selected from the async dropdown — store its metadata. */
   onUnitSelected: (_unit: UnitOption) => void;
 }
 
-export function TabSatuan({
+export function UnitsTab({
   control,
   errors,
   watch,
@@ -52,7 +52,7 @@ export function TabSatuan({
   units,
   onUnitCreated,
   onUnitSelected,
-}: TabSatuanProps) {
+}: UnitsTabProps) {
   const { fields, append, remove } = useFieldArray({ control, name: 'conversions' });
   const [showConfirm, setShowConfirm] = useState(false);
   const [extraUnits, setExtraUnits] = useState<SearchableSelectOption[]>([]);
@@ -66,14 +66,14 @@ export function TabSatuan({
       pendingUnitId.current = newValue;
       setShowConfirm(true);
     } else {
-      // Validasi ulang field ini agar pesan error langsung hilang saat nilai dipilih
+      // Revalidate this field so its error clears as soon as a value is picked
       setValue('baseUnitId', newValue, { shouldValidate: true });
     }
   };
 
   const confirmChange = () => {
     for (let i = fields.length - 1; i >= 0; i--) remove(i);
-    // Baris konversi dihapus → error lama pada array ikut dibuang
+    // Conversion row removed → clear stale array-level errors
     clearErrors('conversions');
     setValue('baseUnitId', pendingUnitId.current, { shouldValidate: true });
     setShowConfirm(false);

@@ -168,7 +168,7 @@ export function ConversionTable({
                                       const prevFactor = row?.conversionFactor ?? 0;
                                       const currentCost = row?.unitCost ?? 0;
                                       f.onChange(next);
-                                      // Ikuti harga pokok dasar selama biaya belum diubah manual
+                                      // Follow the base cost until the cost is manually changed
                                       if (
                                         currentCost === 0 ||
                                         currentCost === baseCost * prevFactor

@@ -94,7 +94,7 @@ export default function ProdukPage() {
   const [csvImporting, setCsvImporting] = useState(false);
   const csvInputRef = useRef<HTMLInputElement>(null);
   const [importErrors, setImportErrors] = useState<
-    Array<{ row: number; kodeItem: string; reason: string }>
+    Array<{ row: number; itemCode: string; reason: string }>
   >([]);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -267,7 +267,7 @@ export default function ProdukPage() {
         created?: number;
         updated?: number;
         skipped?: number;
-        errors?: Array<{ row: number; kodeItem: string; reason: string }>;
+        errors?: Array<{ row: number; itemCode: string; reason: string }>;
         error?: string;
       };
       if (!res.ok) throw new Error(json.error ?? 'Import gagal');
@@ -354,7 +354,7 @@ export default function ProdukPage() {
             <ul className="mt-2 grid gap-1 text-[12px] text-[#5a6675]">
               {importErrors.map((err, i) => (
                 <li key={i} className="tabular-nums">
-                  Baris {err.row} · {err.kodeItem} · {err.reason}
+                  Baris {err.row} · {err.itemCode} · {err.reason}
                 </li>
               ))}
             </ul>
