@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildInventoryReportCsv } from '.././report';
+import { buildInventoryReportCsv } from '../report';
 
 describe('buildInventoryReportCsv', () => {
   it('writes a header and escapes product text', () => {

@@ -1,6 +1,16 @@
+/**
+ * Builds CSV export rows for the purchase report.
+ */
+
 import { escapeCsvCell } from '@/shared/utils/csv';
 import type { PurchaseSummaryResult } from './purchaseSummary';
 
+/**
+ * Builds the purchase report CSV from summary and per-item totals.
+ *
+ * @param input - Date range, summary totals, and per-item rows.
+ * @returns CSV string.
+ */
 export function buildPurchaseCsv(input: {
   from: string;
   to: string;

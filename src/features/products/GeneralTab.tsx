@@ -21,6 +21,9 @@ interface GeneralTabProps {
   selectedBrandOption?: SearchableSelectOption | null;
 }
 
+/**
+ * Renders the general information fields of the product form.
+ */
 export function GeneralTab({
   control,
   errors,

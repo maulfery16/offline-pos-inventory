@@ -57,6 +57,11 @@ function iframePrint(data: ReceiptData, profile: PrinterProfile): void {
   document.body.appendChild(iframe);
 }
 
+/**
+ * Manages printer profile persistence, connection state, and receipt printing with WebUSB/iframe fallback.
+ *
+ * @returns Printer state and print/connect actions.
+ */
 export function usePrinter(): UsePrinterReturn {
   const [printerState, setPrinterState] = useState<PrinterState>(getPrinterState);
   const [profile, setProfileState] = useState<PrinterProfile>(() => loadProfile());

@@ -1,3 +1,7 @@
+/**
+ * Builds printable stock-out sheets and labels.
+ */
+
 import { formatDate } from '@/shared/utils';
 import { escapeHtml } from './stockCountSheet';
 import { STOCK_OUT_REASON_LABELS, type StockOutReason } from './stockOut';
@@ -22,6 +26,12 @@ export interface StockOutSheet {
   items: StockOutSheetItem[];
 }
 
+/**
+ * Builds printable HTML for a posted stock-out document.
+ *
+ * @param doc - Stock-out header and line data.
+ * @returns Complete HTML document.
+ */
 export function buildStockOutSheetHtml(doc: StockOutSheet): string {
   const rows = doc.items
     .map(

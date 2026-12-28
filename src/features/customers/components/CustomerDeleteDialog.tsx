@@ -22,6 +22,9 @@ interface CustomerDeleteDialogProps {
   onSuccess: () => void
 }
 
+/**
+ * Renders the confirmation dialog for soft-deleting a customer.
+ */
 export function CustomerDeleteDialog({
   customer,
   onClose,

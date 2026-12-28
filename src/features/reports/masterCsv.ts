@@ -1,3 +1,7 @@
+/**
+ * Builds CSV exports for the master report (products, suppliers, customers).
+ */
+
 import { escapeCsvCell } from '@/shared/utils/csv';
 
 export type MasterType = 'products' | 'suppliers' | 'customers';
@@ -34,6 +38,13 @@ export type MasterRow = MasterProductRow | MasterSupplierRow | MasterCustomerRow
 
 const line = (cells: Array<string | number | null>) => cells.map(escapeCsvCell).join(',');
 
+/**
+ * Builds the master-data report CSV for products, suppliers, or customers.
+ *
+ * @param type - Dataset to export.
+ * @param rows - Rows for the selected dataset.
+ * @returns CSV string.
+ */
 export function buildMasterCsv(type: MasterType, rows: MasterRow[]): string {
   if (type === 'products') {
     return [

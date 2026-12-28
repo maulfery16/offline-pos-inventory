@@ -66,16 +66,23 @@ export const borderRadius = {
 
 // CSS Variable Helpers
 /**
- * Builds a CSS variable in HSL format
- * Example: cssVar('primary') => 'hsl(var(--primary))'
+ * Returns an HSL CSS variable reference for a design token name.
+ * Example: `cssVar('primary')` returns `'hsl(var(--primary))'`.
+ *
+ * @param name - Token name without the -- prefix.
+ * @returns HSL var() expression.
  */
 export const cssVar = (name: string): string => {
   return `hsl(var(--${name}))`;
 };
 
 /**
- * Builds a CSS variable with opacity
- * Example: cssVarWithOpacity('primary', 0.5) => 'hsl(var(--primary) / 0.5)'
+ * Returns an HSL CSS variable reference with an explicit opacity.
+ * Example: `cssVarWithOpacity('primary', 0.5)` returns `'hsl(var(--primary) / 0.5)'`.
+ *
+ * @param name - Token name without the -- prefix.
+ * @param opacity - Opacity between 0 and 1.
+ * @returns HSL var() expression with alpha.
  */
 export const cssVarWithOpacity = (name: string, opacity: number): string => {
   return `hsl(var(--${name}) / ${opacity})`;

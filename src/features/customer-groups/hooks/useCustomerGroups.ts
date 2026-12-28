@@ -24,6 +24,13 @@ interface UseCustomerGroupsParams {
   limit?: number;
 }
 
+/**
+ * Loads paginated customer groups from the REST API and exposes loading, error, and refetch state.
+ *
+ * @param page - One-based page.
+ * @param limit - Rows per page.
+ * @returns Customer-group list state and refetch helper.
+ */
 export function useCustomerGroups({
   page = 1,
   limit = 200,

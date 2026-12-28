@@ -28,7 +28,7 @@ vi.mock('@/core/auth/requireRole', () => ({
   requireActiveDevice: vi.fn(async () => null),
 }));
 
-import { GET } from '.././route';
+import { GET } from '../route';
 
 function request(code: string) {
   return new NextRequest(`http://localhost/api/products/lookup?code=${encodeURIComponent(code)}`, {

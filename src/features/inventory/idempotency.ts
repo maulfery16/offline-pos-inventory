@@ -1,3 +1,7 @@
+/**
+ * Helpers to detect Prisma unique-constraint conflicts for idempotent writes.
+ */
+
 import { Prisma } from '@prisma/client';
 
 /** True when a create lost the race on a unique index containing `field`. */
@@ -17,6 +21,12 @@ export function isRequestIdConflict(error: unknown): boolean {
   return isUniqueFieldConflict(error, 'requestId');
 }
 
+/**
+ * Returns true when a write failed on the invoice-number unique constraint.
+ *
+ * @param error - Error thrown by Prisma.
+ * @returns Whether the error is an invoice duplicate conflict.
+ */
 export function isDuplicateInvoiceConflict(error: unknown): boolean {
   return isUniqueFieldConflict(error, 'invoiceNumber');
 }

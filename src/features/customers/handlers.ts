@@ -1,4 +1,6 @@
-/** Feature: master-customers, Task 3.1 */
+/**
+ * Server-side data access and mutation helpers for customers.
+ */
 
 import { Prisma } from '@prisma/client';
 import type { Customer } from '@prisma/client';

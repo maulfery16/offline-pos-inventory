@@ -1,3 +1,7 @@
+/**
+ * Counts active product/price references that block unit deletion.
+ */
+
 import type { PrismaClient } from '@prisma/client';
 
 /**

@@ -1,3 +1,7 @@
+/**
+ * Stock movement ledger writer and movement-type labels.
+ */
+
 import type { Prisma } from '@prisma/client';
 
 export const MOVEMENT_TYPE_LABELS: Record<string, string> = {

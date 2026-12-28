@@ -1,6 +1,6 @@
+/** Shared layout for all /settings/* (owner-only) pages. */
 'use client';
 
-/** Shared layout for all /settings/* (owner-only) pages. */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSessionToken, getDeviceToken, getSessionInfo, decodeSessionToken } from '@/core/auth/client';

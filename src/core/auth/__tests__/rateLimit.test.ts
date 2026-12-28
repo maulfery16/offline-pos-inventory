@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { rateLimitKey } from '.././rateLimit';
+import { rateLimitKey } from '../rateLimit';
 
 function req(headers: Record<string, string>): Request {
   return new Request('http://localhost/api/auth/pin-verify', { headers });

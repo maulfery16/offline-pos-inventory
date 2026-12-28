@@ -7,7 +7,7 @@ import {
   MSG_NAME_EMPTY,
   MSG_PRICE_LEVEL,
   validateCustomerGroupDraft,
-} from '.././validateDraft';
+} from '../validateDraft';
 
 describe('validateCustomerGroupDraft (new mode)', () => {
   it('accepts a fully valid draft', () => {

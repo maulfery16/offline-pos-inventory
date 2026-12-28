@@ -16,6 +16,12 @@ export const DEFAULT_PRINTER_PROFILE: PrinterProfile = {
   codepage: 'CP437',
 };
 
+/**
+ * Normalizes an untrusted stored printer profile to supported paper width and codepage.
+ *
+ * @param raw - Stored or user-supplied profile.
+ * @returns Valid printer profile with defaults.
+ */
 export function normalizePrinterProfile(raw: unknown): PrinterProfile {
   const value = (raw ?? {}) as Partial<PrinterProfile>;
   return {
@@ -54,6 +60,12 @@ const CMD_ALIGN_CENTER = [ESC, 0x61, 0x01];
 const CMD_ALIGN_LEFT = [ESC, 0x61, 0x00];
 const CMD_CUT = [GS, 0x56, 0x42, 0x03];
 
+/**
+ * Returns the printable character width for the selected paper size.
+ *
+ * @param profile - Printer profile.
+ * @returns 32 or 48 characters.
+ */
 export function printerLineWidth(profile: PrinterProfile): number {
   return profile.paperWidth === 80 ? 48 : 32;
 }
@@ -89,6 +101,13 @@ function encodeText(text: string, codepage: PrinterCodepage): Uint8Array {
   return bytes;
 }
 
+/**
+ * Wraps receipt text to a character width while breaking long tokens.
+ *
+ * @param text - Raw receipt line.
+ * @param width - Maximum characters per line.
+ * @returns Wrapped lines.
+ */
 export function wrapReceiptText(text: string, width: number): string[] {
   const safe = String(text ?? '');
   if (!safe) return [''];
@@ -124,6 +143,13 @@ function formatRupiah(amount: number): string {
 
 export { formatRupiah };
 
+/**
+ * Builds an ESC/POS receipt byte buffer, including formatting and cut commands.
+ *
+ * @param data - Receipt content and totals.
+ * @param profile - Printer paper and codepage profile.
+ * @returns ESC/POS command buffer.
+ */
 export function buildReceipt(
   data: ReceiptData,
   profile: PrinterProfile = DEFAULT_PRINTER_PROFILE,
@@ -210,6 +236,12 @@ export function buildReceipt(
   return result;
 }
 
+/**
+ * Escapes a value for safe interpolation into receipt HTML.
+ *
+ * @param value - Value to escape.
+ * @returns HTML-safe string.
+ */
 export function escapeHtml(value: unknown): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')

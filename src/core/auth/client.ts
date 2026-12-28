@@ -1,3 +1,7 @@
+/**
+ * Client-side session/device token storage and authenticated fetch wrapper with automatic refresh.
+ */
+
 'use client'
 const DEVICE_TOKEN_KEY = 'deviceToken'
 const SESSION_TOKEN_KEY = 'sessionToken'
@@ -6,20 +10,40 @@ function isBrowser(): boolean {
   return typeof window !== 'undefined'
 }
 // Device JWT (30d) — issued on device registration
+/**
+ * Returns the stored device registration JWT, or null when unavailable.
+ *
+ * @returns Device JWT or null.
+ */
 export function getDeviceToken(): string | null {
   if (!isBrowser()) return null
   return localStorage.getItem(DEVICE_TOKEN_KEY)
 }
+/**
+ * Stores the device registration JWT in localStorage.
+ *
+ * @param token - Device JWT.
+ */
 export function setDeviceToken(token: string): void {
   if (!isBrowser()) return
   localStorage.setItem(DEVICE_TOKEN_KEY, token)
 }
 // Legacy session token (pre-HttpOnly). New sessions are cookie-only; this
 // remains only so an in-flight old session keeps working until re-login.
+/**
+ * Returns the legacy localStorage session JWT, or null when unavailable.
+ *
+ * @returns Session JWT or null.
+ */
 export function getSessionToken(): string | null {
   if (!isBrowser()) return null
   return localStorage.getItem(SESSION_TOKEN_KEY)
 }
+/**
+ * Stores the legacy session JWT in localStorage.
+ *
+ * @param token - Session JWT.
+ */
 export function setSessionToken(token: string): void {
   if (!isBrowser()) return
   localStorage.setItem(SESSION_TOKEN_KEY, token)
@@ -34,6 +58,11 @@ export interface SessionInfo {
   /** Epoch ms. UI-only guard; the server enforces the HttpOnly cookie. */
   expiresAt?: number
 }
+/**
+ * Returns cached UI session metadata and clears it when expired.
+ *
+ * @returns Session metadata or null.
+ */
 export function getSessionInfo(): SessionInfo | null {
   if (!isBrowser()) return null
   try {
@@ -49,19 +78,33 @@ export function getSessionInfo(): SessionInfo | null {
     return null
   }
 }
+/**
+ * Stores UI session metadata in localStorage.
+ *
+ * @param info - Session metadata to persist.
+ */
 export function setSessionInfo(info: SessionInfo): void {
   if (!isBrowser()) return
   localStorage.setItem(SESSION_INFO_KEY, JSON.stringify(info))
 }
+/**
+ * Removes the stored device registration JWT.
+ */
 export function clearDeviceToken(): void {
   if (!isBrowser()) return
   localStorage.removeItem(DEVICE_TOKEN_KEY)
 }
+/**
+ * Removes the legacy session JWT and cached UI session metadata.
+ */
 export function clearSessionToken(): void {
   if (!isBrowser()) return
   localStorage.removeItem(SESSION_TOKEN_KEY)
   localStorage.removeItem(SESSION_INFO_KEY)
 }
+/**
+ * Removes all stored device, session, and tenant data.
+ */
 export function clearAllTokens(): void {
   if (!isBrowser()) return
   localStorage.removeItem(DEVICE_TOKEN_KEY)
@@ -70,6 +113,11 @@ export function clearAllTokens(): void {
   clearTenantInfo()
 }
 export interface TenantInfo { tenantName: string; branchName: string }
+/**
+ * Returns cached tenant and branch display info, or null.
+ *
+ * @returns Tenant info or null.
+ */
 export function getTenantInfo(): TenantInfo | null {
   if (!isBrowser()) return null
   try {
@@ -77,14 +125,27 @@ export function getTenantInfo(): TenantInfo | null {
     return raw ? JSON.parse(raw) as TenantInfo : null
   } catch { return null }
 }
+/**
+ * Stores tenant and branch display info in localStorage.
+ *
+ * @param info - Tenant and branch labels.
+ */
 export function setTenantInfo(info: TenantInfo): void {
   if (!isBrowser()) return
   localStorage.setItem('tenantInfo', JSON.stringify(info))
 }
+/**
+ * Removes cached tenant and branch display info.
+ */
 export function clearTenantInfo(): void {
   if (!isBrowser()) return
   localStorage.removeItem('tenantInfo')
 }
+/**
+ * Returns true when a device registration JWT is present.
+ *
+ * @returns Whether the device is registered locally.
+ */
 export function isDeviceRegistered(): boolean {
   return !!getDeviceToken()
 }
@@ -201,12 +262,22 @@ function isAuthApiRequest(input: RequestInfo | URL): boolean {
 }
 
 // Authorization for auth/re-registration calls that need the device JWT.
+/**
+ * Builds Authorization headers from the stored device JWT.
+ *
+ * @returns Header map, or an empty object when no device token exists.
+ */
 export function getDeviceAuthHeaders(): Record<string, string> {
   const token = getDeviceToken()
   if (!token) return {}
   return { Authorization: `Bearer ${token}` }
 }
 // Backward-compatible helper: legacy session token, then device token.
+/**
+ * Builds Authorization headers using the legacy session token or device token.
+ *
+ * @returns Header map, or an empty object when no token exists.
+ */
 export function getAuthHeaders(): Record<string, string> {
   const token = getSessionToken() || getDeviceToken()
   if (!token) return {}

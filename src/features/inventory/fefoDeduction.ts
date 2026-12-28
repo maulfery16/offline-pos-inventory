@@ -1,3 +1,7 @@
+/**
+ * FEFO batch deduction calculations for inventory sales.
+ */
+
 import type { ItemType } from '@/shared/constants/itemType';
 
 export interface FefoBatch {

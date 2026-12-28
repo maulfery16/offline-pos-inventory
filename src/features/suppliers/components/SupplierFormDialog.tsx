@@ -29,6 +29,9 @@ interface SupplierFormDialogProps {
   onSuccess: () => void;
 }
 
+/**
+ * Renders the create/edit supplier dialog with validation, region cascade, and REST submission.
+ */
 export function SupplierFormDialog({
   mode,
   open,

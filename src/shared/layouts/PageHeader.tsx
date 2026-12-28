@@ -39,6 +39,9 @@ export interface PageHeaderProps {
   className?: string;
 }
 
+/**
+ * Renders a page header with title, optional breadcrumbs, description, actions, and footer content.
+ */
 export const PageHeader: React.FC<PageHeaderProps> = ({
   title,
   description,

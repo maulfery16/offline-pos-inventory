@@ -27,6 +27,9 @@ interface PricingTabProps {
   onUnitSelected?: (_unit: UnitOption) => void;
 }
 
+/**
+ * Renders the product pricing scheme, base price, margin, and tier fields.
+ */
 export function PricingTab({ control, errors, watch, setValue, units, selectedGroupOptions = {}, onUnitSelected }: PricingTabProps) {
   const { fields, append, remove, replace } = useFieldArray({ control, name: 'priceTiers' });
   const priceScheme = watch('priceScheme');

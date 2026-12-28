@@ -1,3 +1,8 @@
+/**
+ * Client hook that redirects unauthenticated or unauthorized users from protected pages.
+ * Triggered by: mounting a protected page.
+ */
+
 'use client';
 
 import { useEffect } from 'react';

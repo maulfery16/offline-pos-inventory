@@ -1,3 +1,7 @@
+/**
+ * Next.js configuration: legacy redirects, security headers, and runtime settings.
+ */
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,

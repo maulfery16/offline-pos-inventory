@@ -60,6 +60,9 @@ const DEFAULT_VALUES: ProductFormValues = {
   priceTiers: [],
 };
 
+/**
+ * Renders the product create/edit form with tab validation, reference loading, and REST submission.
+ */
 export function ProductForm({ mode, productId }: ProductFormProps) {
   const router = useRouter();
   const [units, setUnits] = useState<UnitOption[]>([]);

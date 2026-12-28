@@ -1,3 +1,7 @@
+/**
+ * Validation helper for allowed cash-rounding amounts.
+ */
+
 const roundMoney = (value: number) => Math.round(value * 100) / 100;
 
 /** Valid rounding is only to the nearest Rp100, or zero when rounding is disabled. */

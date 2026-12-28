@@ -19,6 +19,12 @@ export function effectiveBasePrice(basePrice: unknown, defaultPrice?: unknown): 
   return Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
 }
 
+/**
+ * Resolves the POS selling price for a scheme using unit, quantity, or customer-level tiers with base-price fallback.
+ *
+ * @param input - Scheme, base price, selling unit, quantity, customer group, and price tiers.
+ * @returns Resolved unit selling price.
+ */
 export function resolveSellingPrice(input: {
   scheme: string;
   basePrice: number;

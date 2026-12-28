@@ -1,3 +1,7 @@
+/**
+ * Validates that product foreign-key references belong to the same tenant.
+ */
+
 export interface ProductRefsInput {
   categoryId?: string | null;
   brandId?: string | null;

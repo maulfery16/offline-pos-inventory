@@ -11,7 +11,7 @@
 
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
-import { deviceRegistrationSchema, adminLoginSchema } from '.././schemas';
+import { deviceRegistrationSchema, adminLoginSchema } from '../schemas';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 

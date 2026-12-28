@@ -1,3 +1,7 @@
+/**
+ * Validation schemas for stock-transfer payloads.
+ */
+
 import { z } from 'zod';
 import { dateOnlySchema } from './documents';
 

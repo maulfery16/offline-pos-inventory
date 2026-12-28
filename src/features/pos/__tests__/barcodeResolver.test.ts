@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveBarcode } from '.././barcodeResolver';
+import { resolveBarcode } from '../barcodeResolver';
 
 const products = [
   { id: 'p1', sku: 'SKU-001', baseBarcode: '8990001', barcode: 'LEGACY-1' },

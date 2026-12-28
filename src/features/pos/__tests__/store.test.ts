@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cartKey, useCartStore, type CartItem } from '.././store';
+import { cartKey, useCartStore, type CartItem } from '../store';
 
 const item = (overrides: Partial<Omit<CartItem, 'quantity'>> = {}): Omit<CartItem, 'quantity'> => ({
   productId: 'p1',

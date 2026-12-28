@@ -1,3 +1,7 @@
+/**
+ * Aggregates cash-drawer entries, payment breakdowns, and shift totals for the cash report.
+ */
+
 export interface CashEntryGroup {
   type: string;
   amount: unknown;

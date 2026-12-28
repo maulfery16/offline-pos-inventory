@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { filterSelectOptions } from '.././select';
+import { filterSelectOptions } from '../select';
 
 const options = [
   { value: '1', label: 'Budi Santoso' },

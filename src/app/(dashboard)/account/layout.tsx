@@ -1,6 +1,6 @@
+/** Shared layout for account pages (users, account security). */
 'use client';
 
-/** Shared layout for account pages (users, account security). */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSessionToken, getDeviceToken, getSessionInfo, decodeSessionToken } from '@/core/auth/client';

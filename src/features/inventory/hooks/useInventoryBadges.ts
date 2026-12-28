@@ -5,6 +5,11 @@ import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
 import { INVENTORY_CHANGED_EVENT } from './useInventoryStock';
 
+/**
+ * Loads low-stock and expiring-soon badge counts for the sidebar.
+ *
+ * @returns Current badge counts.
+ */
 export function useInventoryBadges(): { lowStockCount: number; expiringCount: number } {
   const pathname = usePathname();
   const [counts, setCounts] = useState({ lowStockCount: 0, expiringCount: 0 });

@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from 'vitest'
 import * as fc from 'fast-check'
-import { buildReceipt, buildReceiptHtml, escapeHtml, formatRupiah, sanitizeReceiptText, wrapReceiptText, type ReceiptData } from '.././receipt'
+import { buildReceipt, buildReceiptHtml, escapeHtml, formatRupiah, sanitizeReceiptText, wrapReceiptText, type ReceiptData } from '../receipt'
 
 // ---------------------------------------------------------------------------
 // Arbitraries

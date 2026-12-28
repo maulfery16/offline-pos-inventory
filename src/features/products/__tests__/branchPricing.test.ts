@@ -3,7 +3,7 @@ import {
   resolveBranchPricing,
   selectPriceTiers,
   unitConversionCost,
-} from '.././branchPricing';
+} from '../branchPricing';
 
 describe('branch pricing', () => {
   it('uses branch override before product defaults', () => {

@@ -1,3 +1,7 @@
+/**
+ * Fetches and summarizes the open cashier shift for the current device.
+ */
+
 interface ShiftPrisma {
   shiftReport: {
     findFirst: (_args: any) => Promise<{ closedAt: Date } | null>;

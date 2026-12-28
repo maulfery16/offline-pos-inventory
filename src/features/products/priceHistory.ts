@@ -1,3 +1,7 @@
+/**
+ * Records product selling-price changes in price history.
+ */
+
 import type { Prisma } from '@prisma/client';
 import { roundMoney } from '@/shared/utils/currency';
 

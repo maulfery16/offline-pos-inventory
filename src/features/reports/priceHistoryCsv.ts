@@ -1,3 +1,7 @@
+/**
+ * Builds CSV export rows for the selling-price history report.
+ */
+
 import { escapeCsvCell } from '@/shared/utils/csv';
 import { roundMoney } from '@/shared/utils/currency';
 
@@ -30,6 +34,14 @@ function formatWibDateTime(iso: string): string {
   });
 }
 
+/**
+ * Builds the selling-price history CSV for a date range.
+ *
+ * @param from - Start date.
+ * @param to - End date.
+ * @param rows - Price-history rows.
+ * @returns CSV string.
+ */
 export function buildPriceHistoryCsv(
   from: string,
   to: string,

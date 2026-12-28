@@ -1,6 +1,12 @@
 import { prisma } from '@/core/db/prisma';
 import type { RegencyItem } from '../types';
 
+/**
+ * Returns regencies for a province, or reports that the parent province does not exist.
+ *
+ * @param provinceId - Province identifier.
+ * @returns Regency list or not-found result.
+ */
 export async function queryRegenciesByProvince(
   provinceId: string
 ): Promise<{ found: false } | { found: true; data: RegencyItem[] }> {

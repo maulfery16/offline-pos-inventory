@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPagination, parsePagination } from '.././pagination';
+import { buildPagination, parsePagination } from '../pagination';
 
 describe('pagination helpers', () => {
   it('defaults to page 1 and limit 10', () => {

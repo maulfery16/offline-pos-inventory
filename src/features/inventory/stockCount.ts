@@ -1,3 +1,7 @@
+/**
+ * Validation schemas and helpers for stock-count documents.
+ */
+
 import { z } from 'zod';
 import { dateOnlySchema, dateFromInput, dateStampWIB, makeDocNumber } from './documents';
 
@@ -96,6 +100,13 @@ export type StockCountPayload = z.infer<typeof stockCountPayloadSchema>;
  */
 export const stockCountDateStamp = dateStampWIB;
 
+/**
+ * Builds a stock-count document number from its date and suffix.
+ *
+ * @param date - Count date.
+ * @param suffix - Unique suffix.
+ * @returns Formatted stock-count document number.
+ */
 export function makeDocumentNumber(date: Date, suffix: string): string {
   return makeDocNumber('OPN', date, suffix);
 }

@@ -371,6 +371,9 @@ function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
   );
 }
 
+/**
+ * Renders the authenticated dashboard shell with sidebar navigation, mobile drawer, and session actions.
+ */
 export const RetailShell: React.FC<RetailShellProps> = ({
   children,
   title,

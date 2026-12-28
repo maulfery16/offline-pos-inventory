@@ -1,3 +1,7 @@
+/**
+ * Builds CSV export rows for the cash report.
+ */
+
 import { escapeCsvCell } from '@/shared/utils/csv';
 import type { CashSummary } from './cashSummary';
 
@@ -27,6 +31,12 @@ function formatWibDateTime(iso: string): string {
   });
 }
 
+/**
+ * Builds the cash report CSV from summary data and mutation rows.
+ *
+ * @param input - Date range, summary totals, and rows.
+ * @returns CSV string.
+ */
 export function buildCashCsv(input: {
   from: string;
   to: string;

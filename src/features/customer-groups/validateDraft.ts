@@ -1,3 +1,7 @@
+/**
+ * Client-side draft validation and error mapping for customer-group inline editing.
+ */
+
 import {
   editCustomerGroupSchema,
   newCustomerGroupSchema,

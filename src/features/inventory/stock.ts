@@ -1,3 +1,7 @@
+/**
+ * Computes inventory summaries, low-stock counts, and expiry windows.
+ */
+
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { wibDay } from './expiryGuard';
 
@@ -21,6 +25,14 @@ export interface InventorySummary {
   expiringCount: number;
 }
 
+/**
+ * Computes inventory value, batch counts, product counts, low-stock, and expiring-soon totals.
+ *
+ * @param products - Inventory products.
+ * @param batches - Inventory batches.
+ * @param now - Reference time for expiry calculations.
+ * @returns Aggregated inventory summary.
+ */
 export function computeInventorySummary(
   products: SummaryProduct[],
   batches: SummaryBatch[],

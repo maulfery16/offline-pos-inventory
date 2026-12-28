@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { marginFromSellingPrice, sellingPriceFromMargin } from '.././pricing';
+import { marginFromSellingPrice, sellingPriceFromMargin } from '../pricing';
 
 describe('pricing helpers (iPos-style margin on cost)', () => {
   it('computes selling price from cost + margin', () => {

@@ -36,6 +36,9 @@ interface ConversionTableProps {
 
 const SAME_AS_BASE_MESSAGE = 'Satuan tidak boleh sama dengan satuan dasar';
 
+/**
+ * Renders editable unit-conversion rows for the product form.
+ */
 export function ConversionTable({
   fields,
   append,

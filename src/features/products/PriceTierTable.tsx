@@ -40,6 +40,9 @@ interface PriceTierTableProps {
   onUnitSelected?: (_unit: UnitOption) => void;
 }
 
+/**
+ * Renders editable price-tier rows for quantity- or customer-level product pricing.
+ */
 export function PriceTierTable({
   fields,
   append,

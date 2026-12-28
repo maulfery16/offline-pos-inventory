@@ -15,6 +15,13 @@ export interface DiscountResult {
   discountAmount: number;
 }
 
+/**
+ * Applies a percentage customer-group discount and rounds the net subtotal to whole rupiah.
+ *
+ * @param subtotal - Pre-discount subtotal in rupiah.
+ * @param discount - Discount percentage from 0 to 100.
+ * @returns Rounded discounted subtotal and absolute discount amount.
+ */
 export function calculateDiscount(
   subtotal: number,
   discount: number,

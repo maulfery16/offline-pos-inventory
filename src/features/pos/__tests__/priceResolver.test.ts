@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { effectiveBasePrice, resolveSellingPrice, type PriceTierRule } from '.././priceResolver';
+import { effectiveBasePrice, resolveSellingPrice, type PriceTierRule } from '../priceResolver';
 
 const BASE_UNIT = 'unit-base';
 const DUS_UNIT = 'unit-dus';

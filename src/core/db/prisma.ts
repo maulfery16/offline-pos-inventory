@@ -1,3 +1,7 @@
+/**
+ * Singleton PrismaClient instance shared across Next.js hot reloads.
+ */
+
 import { PrismaClient } from '@prisma/client';
 
 const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };

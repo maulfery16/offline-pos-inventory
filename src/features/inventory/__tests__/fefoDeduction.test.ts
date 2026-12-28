@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
-import { applyFefoDeduction, type FefoBatch } from '.././fefoDeduction';
+import { applyFefoDeduction, type FefoBatch } from '../fefoDeduction';
 
 const batch = (id: string, currentQty: number, unitCost = 1000): FefoBatch => ({
   id,

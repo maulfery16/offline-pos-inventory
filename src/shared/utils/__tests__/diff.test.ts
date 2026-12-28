@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from "vitest";
 import * as fc from "fast-check";
-import { computeDiff } from ".././diff";
+import { computeDiff } from "../diff";
 
 describe("computeDiff", () => {
   /**

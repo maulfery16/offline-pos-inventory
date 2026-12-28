@@ -18,6 +18,9 @@ interface TablePaginationProps {
   onPageSizeChange: (_pageSize: PageSize) => void;
 }
 
+/**
+ * Renders pagination controls and page-size selection for a data table.
+ */
 export function TablePagination({
   page,
   pageSize,

@@ -7,6 +7,11 @@ import type {
   InventoryUnit,
 } from './useInventoryStock';
 
+/**
+ * Loads inventory product, unit, and unit-conversion reference data from the REST API.
+ *
+ * @returns Reference lists, loading state, error, and refetch helper.
+ */
 export function useInventoryProducts(): {
   products: InventoryProduct[];
   units: InventoryUnit[];

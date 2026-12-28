@@ -1,6 +1,12 @@
 import { prisma } from '@/core/db/prisma';
 import type { DistrictItem } from '../types';
 
+/**
+ * Returns districts for a regency, or reports that the parent regency does not exist.
+ *
+ * @param regencyId - Regency identifier.
+ * @returns District list or not-found result.
+ */
 export async function queryDistrictsByRegency(
   regencyId: string
 ): Promise<{ found: false } | { found: true; data: DistrictItem[] }> {

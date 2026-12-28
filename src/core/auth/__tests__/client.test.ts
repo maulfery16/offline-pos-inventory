@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiFetch } from '.././client';
+import { apiFetch } from '../client';
 
 const storage = new Map<string, string>();
 let href = 'http://localhost/pos';

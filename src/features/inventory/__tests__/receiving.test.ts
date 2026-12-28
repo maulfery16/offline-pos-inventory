@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { allocateReceiptCosts, roundMoney, toBaseQuantity, toBaseUnitCost } from '.././receiving';
+import { allocateReceiptCosts, roundMoney, toBaseQuantity, toBaseUnitCost } from '../receiving';
 
 describe('receiving unit conversion', () => {
   it('keeps base-unit quantity unchanged with factor 1', () => {

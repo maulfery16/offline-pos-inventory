@@ -1,3 +1,7 @@
+/**
+ * Registers process-level error reporting and Next.js request error hooks.
+ */
+
 import type { Instrumentation } from 'next';
 import { reportError } from '@/core/observability/logger';
 

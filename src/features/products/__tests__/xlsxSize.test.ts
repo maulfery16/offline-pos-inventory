@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { xlsxUncompressedSize } from '.././xlsxSize';
+import { xlsxUncompressedSize } from '../xlsxSize';
 
 /** Builds a minimal stored (uncompressed) ZIP with the given entries. */
 function buildZip(entries: { name: string; data: Buffer }[]): Buffer {

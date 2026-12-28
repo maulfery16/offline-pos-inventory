@@ -21,6 +21,12 @@ interface UseCustomersResult {
   isError: boolean
 }
 
+/**
+ * Loads paginated customers with search and sorting and exposes loading, error, and refetch state.
+ *
+ * @param params - Pagination, search, sort, and order parameters.
+ * @returns Customer list state and refetch helper.
+ */
 export function useCustomers(params: UseCustomersParams): UseCustomersResult {
   const { q, page, pageSize, sort, order, customerGroupId } = params
 

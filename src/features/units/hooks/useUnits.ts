@@ -15,6 +15,14 @@ interface UseUnitsParams {
   search?: string;
 }
 
+/**
+ * Loads paginated unit master data from the REST API and exposes loading, error, and refetch state.
+ *
+ * @param page - One-based page.
+ * @param limit - Rows per page.
+ * @param search - Optional search query.
+ * @returns Unit list state and refetch helper.
+ */
 export function useUnits({
   page = 1,
   limit = 200,

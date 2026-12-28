@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeInventorySummary } from '.././stock';
+import { computeInventorySummary } from '../stock';
 
 const NOW = new Date('2026-12-16T10:00:00+07:00');
 const DAY_MS = 24 * 60 * 60 * 1000;

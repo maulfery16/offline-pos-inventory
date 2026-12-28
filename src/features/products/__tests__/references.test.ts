@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateProductReferences } from '.././references';
+import { validateProductReferences } from '../references';
 
 function client(counts: { category?: number; brand?: number; unit?: number; customerGroup?: number }) {
   const make = (n?: number) => ({ count: async () => n ?? 0 });

@@ -1,3 +1,7 @@
+/**
+ * Aggregates shift revenue, expected cash, and payment-method breakdowns.
+ */
+
 export interface ShiftTransactionLike {
   paymentMethod: string;
   totalAmount: unknown;

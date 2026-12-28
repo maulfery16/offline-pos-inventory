@@ -3,6 +3,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '@/core/auth/client';
 import type { PosCatalog } from '../types';
 
+/**
+ * Loads the POS catalog snapshot from the REST API.
+ *
+ * @returns Catalog, loading state, error, and refetch helper.
+ */
 export function usePosCatalog(): {
   catalog: PosCatalog | null;
   isLoading: boolean;

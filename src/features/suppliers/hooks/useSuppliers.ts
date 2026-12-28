@@ -21,6 +21,16 @@ interface UseSuppliersResult {
   refresh: () => void;
 }
 
+/**
+ * Loads paginated suppliers with search and sorting and exposes loading, error, and refetch state.
+ *
+ * @param q - Search query.
+ * @param page - One-based page.
+ * @param pageSize - Rows per page.
+ * @param sort - Sort field.
+ * @param order - Sort direction.
+ * @returns Supplier list state and refetch helper.
+ */
 export function useSuppliers({
   q,
   page,

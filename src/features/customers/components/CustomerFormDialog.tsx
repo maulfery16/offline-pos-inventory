@@ -60,6 +60,9 @@ function stripNonDigits(value: string): string {
 // Component
 // ---------------------------------------------------------------------------
 
+/**
+ * Renders the create/edit customer dialog with validation, region cascade, and REST submission.
+ */
 export function CustomerFormDialog({
   mode,
   open,

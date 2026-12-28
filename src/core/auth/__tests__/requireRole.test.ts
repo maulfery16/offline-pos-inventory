@@ -18,7 +18,7 @@ vi.mock('@/core/db/prisma', () => ({
   },
 }));
 
-vi.mock('.././index', () => ({
+vi.mock('../index', () => ({
   verifyJWT: vi.fn(async (token: string) => ({
     tenantId: 'tenant-1',
     branchId: 'branch-1',
@@ -28,7 +28,7 @@ vi.mock('.././index', () => ({
   })),
 }));
 
-import { requireRole } from '.././requireRole';
+import { requireRole } from '../requireRole';
 
 function request(token: string, overrides: Record<string, string> = {}) {
   return new NextRequest('http://localhost/api/test', {

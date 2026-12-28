@@ -1,3 +1,7 @@
+/**
+ * Client hook that decodes the current auth payload for UI gating.
+ */
+
 'use client';
 
 import { useMemo } from 'react';

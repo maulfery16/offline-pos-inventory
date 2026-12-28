@@ -6,7 +6,7 @@ vi.mock('@/core/observability/logger', () => ({
   reportError: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { GET } from '.././route';
+import { GET } from '../route';
 
 describe('GET /api/health', () => {
   it('returns ok when the database responds', async () => {

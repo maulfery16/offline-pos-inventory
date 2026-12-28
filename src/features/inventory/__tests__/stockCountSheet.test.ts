@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildStockCountCsv, buildStockCountSheetHtml } from '.././stockCountSheet';
+import { buildStockCountCsv, buildStockCountSheetHtml } from '../stockCountSheet';
 
 describe('buildStockCountSheetHtml', () => {
   it('escapes product text before writing it into the print window', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
-import { checkProductExpiry, type ExpiryBatch } from '.././expiryGuard';
+import { checkProductExpiry, type ExpiryBatch } from '../expiryGuard';
 
 const now = new Date();
 const expiredByDateBatch = fc.record({

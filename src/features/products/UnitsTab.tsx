@@ -43,6 +43,9 @@ interface UnitsTabProps {
   onUnitSelected: (_unit: UnitOption) => void;
 }
 
+/**
+ * Renders the product base-unit and conversion fields with change confirmation and quick-add.
+ */
 export function UnitsTab({
   control,
   errors,

@@ -1,4 +1,7 @@
-/** Feature: master-supplier */
+/**
+ * Server-side data access and mutation helpers for suppliers.
+ */
+
 import { Prisma } from '@prisma/client';
 import type { Supplier } from '@prisma/client';
 

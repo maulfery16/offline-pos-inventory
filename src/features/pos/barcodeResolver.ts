@@ -1,3 +1,7 @@
+/**
+ * Resolves scanned barcode or SKU input to a POS product and selling unit.
+ */
+
 export interface BarcodeProduct {
   id: string;
   sku: string;

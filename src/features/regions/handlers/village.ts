@@ -1,6 +1,12 @@
 import { prisma } from '@/core/db/prisma';
 import type { VillageItem } from '../types';
 
+/**
+ * Returns villages for a district, or reports that the parent district does not exist.
+ *
+ * @param districtId - District identifier.
+ * @returns Village list or not-found result.
+ */
 export async function queryVillagesByDistrict(
   districtId: string
 ): Promise<{ found: false } | { found: true; data: VillageItem[] }> {

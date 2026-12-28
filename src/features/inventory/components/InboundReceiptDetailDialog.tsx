@@ -22,6 +22,9 @@ interface InboundReceiptDetailDialogProps {
   onClose: () => void;
 }
 
+/**
+ * Renders a read-only dialog with inbound receipt header and line details.
+ */
 export function InboundReceiptDetailDialog({
   receipt,
   onClose,

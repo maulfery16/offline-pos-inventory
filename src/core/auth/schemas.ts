@@ -1,3 +1,7 @@
+/**
+ * Zod schemas for device registration, login, and user forms.
+ */
+
 import { z } from 'zod';
 
 export const deviceRegistrationSchema = z.object({

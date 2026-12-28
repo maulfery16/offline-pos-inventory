@@ -1,3 +1,7 @@
+/**
+ * Builds printable stock-count sheets and CSV exports.
+ */
+
 import { formatDate } from '@/shared/utils';
 import { escapeCsvCell } from '@/shared/utils/csv';
 
@@ -11,6 +15,12 @@ export interface SheetRow {
   systemQty: number;
 }
 
+/**
+ * Escapes text for safe interpolation into generated HTML.
+ *
+ * @param value - Raw text.
+ * @returns HTML-safe text.
+ */
 export function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')

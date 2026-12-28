@@ -3,6 +3,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '@/core/auth/client';
 import type { RecentSale, RecentSalesResponse } from '../types';
 
+/**
+ * Loads recent sales and receipt history for the POS.
+ *
+ * @returns Recent sales, today count, loading state, error, and refetch helper.
+ */
 export function usePosTransactions(): {
   data: RecentSale[];
   todayCount: number;

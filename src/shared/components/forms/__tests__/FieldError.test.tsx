@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { ReactElement } from 'react';
-import { FieldError } from '.././FieldError';
+import { FieldError } from '../FieldError';
 
 // Tests inspect the component's return value directly.
 // No jsdom/RTL installed — component is called as a plain function.

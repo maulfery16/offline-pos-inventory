@@ -1,3 +1,7 @@
+/**
+ * Resolves branch-scoped pricing overrides, price tiers, and conversion costs.
+ */
+
 import { effectiveBasePrice } from '@/features/pos/priceResolver';
 
 export interface ProductPricingSource {
@@ -54,6 +58,13 @@ export function resolveBranchPricing(
   };
 }
 
+/**
+ * Computes the unit cost for a conversion unit from its base cost and factor.
+ *
+ * @param baseCost - Cost per base unit.
+ * @param conversionFactor - Base units per conversion unit.
+ * @returns Converted unit cost.
+ */
 export function unitConversionCost(baseCost: number, conversionFactor: number): number {
   return Math.round(baseCost * conversionFactor * 100) / 100;
 }

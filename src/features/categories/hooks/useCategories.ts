@@ -15,6 +15,14 @@ interface UseCategoriesParams {
   search?: string;
 }
 
+/**
+ * Loads paginated category master data from the REST API and exposes loading, error, and refetch state.
+ *
+ * @param page - One-based page.
+ * @param limit - Rows per page.
+ * @param search - Optional search query.
+ * @returns Category list state and refetch helper.
+ */
 export function useCategories({
   page = 1,
   limit = 200,

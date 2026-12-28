@@ -1,5 +1,12 @@
 import { NextResponse } from 'next/server';
 
+/**
+ * Validates a non-empty region ID route parameter and builds a 400 response when invalid.
+ *
+ * @param id - Route ID parameter.
+ * @param levelName - Region level name used in the Indonesian error message.
+ * @returns Validated ID or error response.
+ */
 export function validateId(
   id: string | undefined,
   levelName: string

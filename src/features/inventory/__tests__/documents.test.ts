@@ -5,7 +5,7 @@ import {
   isDocumentBeforeReceipt,
   makeDocNumber,
   voidReasonSchema,
-} from '.././documents';
+} from '../documents';
 
 describe('dateStampWIB', () => {
   it('uses the Jakarta calendar day, not UTC', () => {

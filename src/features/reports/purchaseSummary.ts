@@ -1,3 +1,7 @@
+/**
+ * Aggregates purchase receipts, supplier credits, and per-item purchase totals.
+ */
+
 import { roundMoney } from '@/shared/utils/currency';
 
 export interface PurchaseBatchLike {

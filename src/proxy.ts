@@ -1,3 +1,8 @@
+/**
+ * Next.js Edge proxy that verifies JWTs and injects tenant/branch/device headers for API routes.
+ * Triggered by: API requests matched by the proxy config.
+ */
+
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyJWT } from '@/core/auth';
 import type { JWTPayload } from '@/core/auth/types';

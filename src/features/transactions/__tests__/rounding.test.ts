@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isValidRoundingAmount } from '.././rounding';
+import { isValidRoundingAmount } from '../rounding';
 
 describe('isValidRoundingAmount', () => {
   it('accepts zero or the nearest Rp100 adjustment', () => {

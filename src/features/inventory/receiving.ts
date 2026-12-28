@@ -1,4 +1,7 @@
-/** Feature: master-supplier — receiving unit conversion helpers */
+/**
+ * Receipt cost allocation and unit-conversion helpers for inbound goods.
+ */
+
 import { roundMoney } from '@/shared/utils/currency';
 
 export { roundMoney };

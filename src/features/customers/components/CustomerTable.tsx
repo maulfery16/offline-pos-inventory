@@ -70,6 +70,9 @@ function SortIcon({
 // ---------------------------------------------------------------------------
 // CustomerTable
 // ---------------------------------------------------------------------------
+/**
+ * Renders the customer list table with group labels, discount formatting, and edit/delete actions.
+ */
 export function CustomerTable({ onEdit, onDelete }: CustomerTableProps) {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)

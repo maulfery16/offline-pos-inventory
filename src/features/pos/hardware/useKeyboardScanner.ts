@@ -1,3 +1,7 @@
+/**
+ * React hook that captures keyboard-emulator barcode scans and restores focused inputs.
+ */
+
 'use client';
 import { useEffect, useRef } from 'react';
 
