@@ -128,6 +128,16 @@ src/
 
 ---
 
+## Engineering Rules
+
+- **File responsibility header:** Start every new code file with a short `/** */` block that states its responsibility and, when relevant, what triggers it.
+- **Comments explain why:** Comment non-obvious branches, retries, loops, data reshaping, and external calls; keep each comment short and in English. Do not restate code or document the obvious.
+- **Use the installed stack:** Use npm and the dependencies already in `package.json`; do not add another library for something an existing dependency or platform feature already does.
+- **Test first:** Add or update a Vitest test before implementing new behavior or a bug fix. Use Vitest only. Stub external services/boundaries, never the code under test. Watch the new test fail for the intended reason, implement the fix, then run the suite green.
+- **Integration tests are real:** DB integration tests run via `npm run test:db` (`RUN_DB_TESTS=1`); do not treat skipped integration tests as proof.
+- **Specs are inputs, code is truth:** Before acting on a spec or plan under `docs/superpowers/`, check its real status against the code; do not trust filenames, folder order, or checkboxes alone. Update the spec/plan status when work lands.
+- **Docs stay current:** Update active docs (`AGENTS.md`, `DESIGN.md`, `PRODUCT.md`, `docs/production-runbook.md`, feature READMEs) in the same change when routes, schema, behavior, or commands change. Leave historical `docs/superpowers/**` and `docs/design/**` archive content untouched unless creating a new record.
+
 ## Design System (Non-Negotiable)
 
 Defined in `DESIGN.md`, `tailwind.config.ts`, `src/app/globals.css`, `components.json`.
