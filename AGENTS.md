@@ -10,7 +10,7 @@ Always call `codegraph_codegraph_explore` (or `codegraph explore "<query>"` via 
 
 ## Project Overview
 
-**POS & inventory system for Indonesian retailers.** Multi-tenant SaaS with a Next.js 16 App Router frontend, PostgreSQL + Prisma server, REST APIs, and server-side FEFO batch accounting. Indonesian UI (`/kasir`, `/masuk`, `/barang-masuk`, `/kedaluwarsa`, `/laporan-laba`, `/laporan-kas`).
+**POS & inventory system for Indonesian retailers.** Multi-tenant SaaS with a Next.js 16 App Router frontend, PostgreSQL + Prisma server, REST APIs, and server-side FEFO batch accounting. Routes are English (`/pos`, `/login`, `/inbound`, `/expiry`, `/reports/profit`, `/reports/cash`), while UI copy stays Indonesian.
 
 **Stack:** Next.js 16 (App Router, `src/proxy.ts`), TypeScript, Tailwind CSS, Shadcn/Radix UI, Zustand, PostgreSQL + Prisma, `jose` JWT, Vitest, Playwright.
 
@@ -51,18 +51,18 @@ Always call `codegraph_codegraph_explore` (or `codegraph explore "<query>"` via 
 ### Data & REST API
 - All client data reads/writes use REST APIs via `apiFetch`; PostgreSQL is the single source of truth. No local/offline database.
 - POS catalog: `GET /api/pos/catalog`; checkout: `POST /api/transactions`; recent sales/receipt history: `GET /api/transactions/recent`.
-- Inventory reads: `GET /api/inventory/stock` and `GET /api/inventory/summary`; inventory document APIs: inbound, opname, stock-out, transfer, opening, batch block, movements, reports.
+- Inventory reads: `GET /api/inventory/stock` and `GET /api/inventory/summary`; inventory document APIs: inbound, stock-count, stock-out, transfer, opening, batch block, movements, reports.
 - Checkout validates stock/expiry, prices, discounts, manual-discount approval, rounding, and total on the server; FEFO deduction and `StockMovement` happen atomically. Stale price/total returns 409; insufficient stock returns 409 without negative/anomaly batches.
 - `Device.lastSeenAt` updates from authenticated requests and token refresh; device registration stays required for auth/revocation.
 
 ### Auth
 - **Device registration:** Long-lived JWT (30d) stored in localStorage.
 - **Cashier PIN:** Short-lived session token (8h) stored as HttpOnly cookie.
-- **Proxy** skips `/api/auth/*`, `/api/health`, and `/api/wilayah/*` (public reference data).
+- **Proxy** skips `/api/auth/*`, `/api/health`, and `/api/regions/*` (public reference data).
 
 ### Database (Prisma)
 - **Soft deletes:** `deletedAt` on Products, Branches, etc. — no hard `DELETE`.
-- **Wilayah:** Indonesian administrative regions (Provinsi → Kabupaten → Kecamatan → Kelurahan) seeded from CSV.
+- **Regions:** Indonesian administrative regions (Province → Regency → District → Village) seeded from CSV; Prisma models use English names mapped to existing physical tables/columns.
 - **Migrations** in `prisma/migrations/` — run `prisma:migrate:deploy` on deploy.
 - Legacy anomaly batch rows may still exist as normal negative/positive batches; historical `StockMovement` rows remain readable.
 
@@ -74,32 +74,33 @@ Always call `codegraph_codegraph_explore` (or `codegraph explore "<query>"` via 
 src/
 ├── app/
 │   ├── (dashboard)/          # Protected pages (RetailShell layout)
-│   │   ├── kasir/            # POS page (REST cart/checkout)
-│   │   ├── barang-masuk/     # Inbound goods receipt
-│   │   ├── inventaris/       # Stock overview, opname, stock-out, transfer, opening, card, report
-│   │   ├── kedaluwarsa/      # Expiry dashboard
-│   │   ├── laporan/          # Reports (profit, shift)
-│   │   ├── pelanggan/        # Customers CRUD
-│   │   ├── produk/           # Products CRUD
-│   │   ├── merek/            # Brands CRUD
-│   │   ├── jenis/            # Categories CRUD
-│   │   ├── satuan/           # Units CRUD
-│   │   ├── grup-pelanggan/   # Customer groups CRUD
+│   │   ├── pos/              # POS page (REST cart/checkout)
+│   │   ├── inbound/          # Inbound goods receipt + history
+│   │   ├── inventory/        # Stock overview, stock-count, stock-out, transfer, opening-stock, stock-card, report
+│   │   ├── expiry/           # Expiry dashboard
+│   │   ├── reports/          # Reports (profit, cash, purchase, master, price-history, sales-by-item, transactions)
+│   │   ├── customers/        # Customers CRUD
+│   │   ├── products/         # Products CRUD
+│   │   ├── brands/           # Brands CRUD
+│   │   ├── categories/       # Categories CRUD
+│   │   ├── units/            # Units CRUD
+│   │   ├── customer-groups/  # Customer groups CRUD
 │   │   ├── supplier/         # Suppliers CRUD
-│   │   └── pengaturan/       # Settings, audit, devices, branches, users
-│   ├── masuk/                # Login / PIN entry
+│   │   ├── account/          # Users, account security
+│   │   └── settings/         # Settings, audit, devices, branches, store-info
+│   ├── login/                # Login / PIN entry
 │   └── api/                  # REST API route handlers
 │       ├── auth/             # Login, register, PIN verify, refresh, logout
 │       ├── transactions/     # Checkout, recent sales, history, void
 │       ├── products/         # Products CRUD + import
 │       ├── inbound/          # Goods receipt
 │       ├── reports/          # Profit, inventory, shift reports
-│       ├── inventory/        # Stock snapshot, summary, opname, stock-out, transfer, opening, movements
+│       ├── inventory/        # Stock snapshot, summary, stock-count, stock-out, transfer, opening, movements
 │       ├── pos/catalog/      # POS catalog snapshot
 │       ├── customers/        # Customers CRUD
 │       ├── customer-groups/  # Customer groups CRUD
 │       ├── units/ brands/ categories/ suppliers/ branches/ users/ devices/ tenants/
-│       └── wilayah/          # Public Indonesian regions
+│       └── regions/          # Public Indonesian regions
 ├── core/
 │   ├── auth/                 # JWT sign/verify, client helpers, auth guards
 │   ├── db/                   # Prisma client singleton only
@@ -168,17 +169,17 @@ Required (`.env`):
 1. **Auth proxy (`src/proxy.ts`)** — Next 16 renamed middleware to proxy. Keep Prisma out of proxy; device revocation check happens in route handlers.
 2. **REST-only client** — never add a local/offline database or sync queue; use REST endpoints and `apiFetch`.
 3. **Soft deletes** — always filter `deletedAt: null` in queries unless explicitly including deleted.
-4. **Indonesian locale** — `date-fns` locale `id` used for formatting; routes use Indonesian paths.
+4. **Indonesian locale** — `date-fns` locale `id` used for formatting; routes/identifiers use English while user-facing copy stays Indonesian.
 5. **WebUSB** for thermal printers — types in `@types/w3c-web-usb`; fallback iframe print.
 6. **Product import** — `/api/products/import` reads `.xlsx` with `read-excel-file`; max 5 MB / 5000 rows.
 7. **Legacy cleanup** — `LegacyServiceWorkerCleanup` runs once on app load to unregister old service workers/caches/IndexedDB; `clearLegacyOfflineState({ clearHeldCart: true })` runs on device eject/re-register.
 8. **Checkout is server-authoritative** — never trust client totals; server validates price/staleness/stock and writes FEFO ledger atomically.
 
-## Referensi iPos 4 (Benchmark Fitur)
+## iPos 4 Reference (Feature Benchmark)
 
-Detail peta fitur aplikasi ↔ iPos 4, aturan scope, dan sumber referensi ada di
-`docs/ipos4-reference.md`. Baca file itu sebelum merancang fitur baru; jangan
-salin isinya ke AGENTS.md.
+The app feature map ↔ iPos 4, scope rules, and reference sources live in
+`docs/ipos4-reference.md`. Read that file before designing new features; do not
+copy its contents into AGENTS.md.
 
 ## References
 

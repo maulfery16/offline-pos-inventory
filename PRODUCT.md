@@ -9,7 +9,7 @@ web
 ## Users
 
 - **Kasir (Cashier):** Front-line retail staff processing sales at the counter. Speed and zero-friction scanning are their job. They log in with a 4–6 digit PIN and should never need to think about the system.
-- **Store Manager / Admin:** Oversees inbound goods, stock levels, expiry dates, and inventory counts. Works across both desktop and a smartphone camera for aisle stock-opname.
+- **Store Manager / Admin:** Oversees inbound goods, stock levels, expiry dates, and inventory counts. Works across both desktop and a smartphone camera for aisle stock counts.
 - **Owner / Stakeholder:** Reviews gross profit, multi-branch analytics, and financial summaries. Primarily a read-only consumer of reports; expects clean numbers and trend data.
 
 ## Product Purpose
@@ -24,13 +24,13 @@ The system is sold as a generic multi-tenant SaaS platform licensed to multiple 
 
 - Retail counters in Indonesia (convenience stores, mini-markets, specialty shops).
 - Internet connectivity is required for sales and inventory mutations; data is stored in PostgreSQL and served via REST APIs.
-- Physical barcode scanners via keyboard emulation are standard hardware; some stores also use smartphone cameras for stock-opname.
+- Physical barcode scanners via keyboard emulation are standard hardware; some stores also use smartphone cameras for stock counts.
 - Thermal receipt printers are connected via USB (WebUSB primary, iframe print fallback).
 - Sessions are device-scoped: a device is registered once with a long-lived JWT; individual cashiers authenticate per-shift with a PIN.
 
 ## Capabilities and Constraints
 
-- **Core features:** POS (cart, multi-payment: tunai/QRIS/kartu, member/manual discounts, rounding, hold/restore), inbound goods receipt with batch + expiry tracking, FEFO deduction at checkout, stock-opname, stock-out, transfer, opening stock, stock card, expiry dashboards with batch blocking, gross-profit/inventory/shift-reconciliation reports, transaction history/void.
+- **Core features:** POS (cart, multi-payment: cash/QRIS/card, member/manual discounts, rounding, hold/restore), inbound goods receipt with batch + expiry tracking, FEFO deduction at checkout, stock count, stock-out, transfer, opening stock, stock card, expiry dashboards with batch blocking, gross-profit/inventory/shift-reconciliation reports, transaction history/void.
 - **Multi-tenant:** Each tenant (retailer) and branch are isolated by JWT-extracted `tenantId` / `branchId`. Client-supplied IDs are never trusted.
 - **FEFO accounting:** Backend only — server resolves prices/discounts, validates stock/expiry, and applies batch deduction + `TransactionItemBatch` + `StockMovement` atomically.
 - **Overstock/understock policy:** Online checkout rejects insufficient stock; historical negative batch rows from legacy sync remain readable but no new anomaly batches are created.

@@ -2,11 +2,11 @@
 
 ## Context
 
-Saat migration `20261203151750_add_customer_groups_check_constraints` dibuat untuk fitur Master Data Grup Pelanggan, tabel `customers` belum ada dalam skema database.
+When migration `20261203151750_add_customer_groups_check_constraints` was created for the Customer Groups master-data feature, the `customers` table did not exist in the database schema yet.
 
-## Reminder untuk Developer
+## Reminder for Developers
 
-**JIKA tabel `customers` dibuat di masa depan**, pastikan untuk menambahkan kolom berikut:
+**IF the `customers` table is created in the future**, make sure to add the following column:
 
 ```sql
 ALTER TABLE "customers"
@@ -14,42 +14,42 @@ ALTER TABLE "customers"
     REFERENCES "customer_groups"("id") ON DELETE SET NULL;
 ```
 
-### Spesifikasi Kolom
+### Column Specification
 
-- **Nama Kolom**: `customer_group_id`
-- **Tipe Data**: UUID
-- **Nullable**: YA (NULL diizinkan karena tidak semua customer harus memiliki grup)
-- **Foreign Key**: Merujuk ke `customer_groups(id)`
-- **On Delete**: SET NULL (jika grup dihapus, referensi customer di-set NULL, tidak di-cascade delete)
+- **Column Name**: `customer_group_id`
+- **Data Type**: UUID
+- **Nullable**: YES (NULL is allowed because not every customer must belong to a group)
+- **Foreign Key**: References `customer_groups(id)`
+- **On Delete**: SET NULL (when a group is deleted, the customer reference is set to NULL; it is not cascade-deleted)
 
 ### Requirement Reference
 
-- Requirement 7.4: IF tabel `customers` sudah ada pada saat migration dijalankan, THEN THE Migration SHALL menambahkan kolom `customerGroupId` (UUID, nullable, FK ke `customer_groups.id` dengan ON DELETE SET NULL) ke tabel `customers`.
-- Requirement 7.5: IF tabel `customers` belum ada pada saat migration dijalankan, THEN THE Migration SHALL membuat file catatan migrasi yang mendokumentasikan bahwa kolom `customerGroupId` (UUID, nullable, FK ke `customer_groups.id` dengan ON DELETE SET NULL) harus ditambahkan ke tabel `customers` ketika tabel tersebut dibuat.
+- Requirement 7.4: IF the `customers` table already exists when the migration runs, THEN THE Migration SHALL add the `customerGroupId` column (UUID, nullable, FK to `customer_groups.id` with ON DELETE SET NULL) to the `customers` table.
+- Requirement 7.5: IF the `customers` table does not exist when the migration runs, THEN THE Migration SHALL create a migration note file documenting that the `customerGroupId` column (UUID, nullable, FK to `customer_groups.id` with ON DELETE SET NULL) must be added to the `customers` table when that table is created.
 
-### Alasan Nullable
+### Why Nullable
 
-Kolom ini nullable karena:
-1. Tidak semua pelanggan harus masuk dalam grup tertentu
-2. Grup pelanggan adalah fitur opsional untuk klasifikasi dan diskon
-3. Customer dapat berdiri sendiri tanpa grup (retail walk-in customer)
+The column is nullable because:
+1. Not every customer has to belong to a specific group.
+2. Customer groups are an optional classification and discount feature.
+3. A customer can exist without a group (retail walk-in customer).
 
-### Alasan ON DELETE SET NULL
+### Why ON DELETE SET NULL
 
-Ketika grup dihapus (soft delete dengan `deletedAt`):
-- Customer tidak dihapus ikut-ikutan
-- Referensi `customer_group_id` di-set NULL
-- Historis transaksi customer tetap terjaga
-- Customer tetap dapat bertransaksi tanpa diskon grup
+When a group is deleted (soft delete with `deletedAt`):
+- Customers are not deleted along with it.
+- The `customer_group_id` reference is set to NULL.
+- Customer transaction history is preserved.
+- Customers can still transact without group discounts.
 
 ## Status
 
-✅ Conditional SQL telah ditambahkan di migration `20261203151750_add_customer_groups_check_constraints/migration.sql` yang akan menambahkan kolom ini secara otomatis jika tabel `customers` sudah ada pada saat migration dijalankan.
+✅ Conditional SQL has been added to migration `20261203151750_add_customer_groups_check_constraints/migration.sql`, which adds this column automatically if the `customers` table already exists when the migration runs.
 
-Jika tabel `customers` dibuat setelah migration ini, developer harus **secara manual** menambahkan kolom ini atau membuat migration baru yang merujuk ke dokumentasi ini.
+If the `customers` table is created after this migration, developers must **manually** add this column or create a new migration that references this documentation.
 
 ---
 
 **Created**: 2024-12-03  
-**Feature**: master-data-grup-pelanggan  
+**Feature**: master-data-customer-groups  
 **Task**: 2.2
