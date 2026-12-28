@@ -93,49 +93,49 @@ describe('customerSchema — invalid inputs (Requirements 3.2, 3.4, 3.5, 3.7, 3.
 
   // ── Wilayah prefix rule ───────────────────────────────────────────────────
 
-  it('rejects kabupatenId without provinsiId', () => {
+  it('rejects regencyId without provinceId', () => {
     const result = customerSchema.safeParse({
       ...valid,
-      provinsiId: null,
-      kabupatenId: '3201',
+      provinceId: null,
+      regencyId: '3201',
     });
     expect(result.success).toBe(false);
     if (!result.success) {
       const issue = result.error.issues.find(
-        (i) => i.path[0] === 'kabupatenId',
+        (i) => i.path[0] === 'regencyId',
       );
       expect(issue).toBeDefined();
     }
   });
 
-  it('rejects kecamatanId without kabupatenId', () => {
+  it('rejects districtId without regencyId', () => {
     const result = customerSchema.safeParse({
       ...valid,
-      provinsiId: '32',
-      kabupatenId: null,
-      kecamatanId: '320101',
+      provinceId: '32',
+      regencyId: null,
+      districtId: '320101',
     });
     expect(result.success).toBe(false);
     if (!result.success) {
       const issue = result.error.issues.find(
-        (i) => i.path[0] === 'kecamatanId',
+        (i) => i.path[0] === 'districtId',
       );
       expect(issue).toBeDefined();
     }
   });
 
-  it('rejects kelurahanId without kecamatanId', () => {
+  it('rejects villageId without districtId', () => {
     const result = customerSchema.safeParse({
       ...valid,
-      provinsiId: '32',
-      kabupatenId: '3201',
-      kecamatanId: null,
-      kelurahanId: '3201010001',
+      provinceId: '32',
+      regencyId: '3201',
+      districtId: null,
+      villageId: '3201010001',
     });
     expect(result.success).toBe(false);
     if (!result.success) {
       const issue = result.error.issues.find(
-        (i) => i.path[0] === 'kelurahanId',
+        (i) => i.path[0] === 'villageId',
       );
       expect(issue).toBeDefined();
     }

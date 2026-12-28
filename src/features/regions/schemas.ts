@@ -4,33 +4,33 @@ import { z } from 'zod';
  * Wilayah prefix rule: a lower level cannot exist without all upper levels.
  * Valid combos: all null, provinsi only, provinsi+kabupaten, provinsi+kab+kec, all four.
  */
-export function wilayahPrefixRule(
+export function regionPrefixRule(
   val: {
-    provinsiId?: string | null;
-    kabupatenId?: string | null;
-    kecamatanId?: string | null;
-    kelurahanId?: string | null;
+    provinceId?: string | null;
+    regencyId?: string | null;
+    districtId?: string | null;
+    villageId?: string | null;
   },
   ctx: z.RefinementCtx,
 ) {
-  if (val.kabupatenId && !val.provinsiId) {
+  if (val.regencyId && !val.provinceId) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      path: ['kabupatenId'],
+      path: ['regencyId'],
       message: 'Provinsi wajib diisi terlebih dahulu',
     });
   }
-  if (val.kecamatanId && !val.kabupatenId) {
+  if (val.districtId && !val.regencyId) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      path: ['kecamatanId'],
+      path: ['districtId'],
       message: 'Kabupaten/Kota wajib diisi terlebih dahulu',
     });
   }
-  if (val.kelurahanId && !val.kecamatanId) {
+  if (val.villageId && !val.districtId) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      path: ['kelurahanId'],
+      path: ['villageId'],
       message: 'Kecamatan wajib diisi terlebih dahulu',
     });
   }

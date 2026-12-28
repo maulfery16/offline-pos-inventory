@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 import { customerSchema, type CustomerInput } from '@/features/customers/schemas';
 import type { CustomerRow } from '@/features/customers/types';
 import { apiFetch } from '@/core/auth/client';
-import { WilayahCascadeSearchable } from '@/features/wilayah/components/WilayahCascadeSearchable';
+import { RegionCascadeSearchable } from '@/features/regions/components/RegionCascadeSearchable';
 import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import {
   Select,
@@ -100,20 +100,20 @@ export function CustomerFormDialog({
       address: '',
       phone: '',
       email: '',
-      provinsiId: null,
-      kabupatenId: null,
-      kecamatanId: null,
-      kelurahanId: null,
+      provinceId: null,
+      regencyId: null,
+      districtId: null,
+      villageId: null,
       customerGroupId: '',
       discountType: undefined,
     },
   });
 
   // --- Wilayah value for WilayahCascadeSearchable --------------------------
-  const provinsiId = watch('provinsiId') ?? null;
-  const kabupatenId = watch('kabupatenId') ?? null;
-  const kecamatanId = watch('kecamatanId') ?? null;
-  const kelurahanId = watch('kelurahanId') ?? null;
+  const provinceId = watch('provinceId') ?? null;
+  const regencyId = watch('regencyId') ?? null;
+  const districtId = watch('districtId') ?? null;
+  const villageId = watch('villageId') ?? null;
 
   // --- On open: hydrate form or fetch next-code ----------------------------
   useEffect(() => {
@@ -136,10 +136,10 @@ export function CustomerFormDialog({
         address: record.address ?? '',
         phone: record.phone,
         email: record.email ?? '',
-        provinsiId: record.provinsiId ?? null,
-        kabupatenId: record.kabupatenId ?? null,
-        kecamatanId: record.kecamatanId ?? null,
-        kelurahanId: record.kelurahanId ?? null,
+        provinceId: record.provinceId ?? null,
+        regencyId: record.regencyId ?? null,
+        districtId: record.districtId ?? null,
+        villageId: record.villageId ?? null,
         customerGroupId: record.customerGroupId,
         discountType: record.discountType,
       });
@@ -163,10 +163,10 @@ export function CustomerFormDialog({
         address: '',
         phone: '',
         email: '',
-        provinsiId: null,
-        kabupatenId: null,
-        kecamatanId: null,
-        kelurahanId: null,
+        provinceId: null,
+        regencyId: null,
+        districtId: null,
+        villageId: null,
         customerGroupId: '',
         discountType: undefined,
       });
@@ -406,20 +406,20 @@ export function CustomerFormDialog({
           {/* ── Wilayah ───────────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-[#182230]">Wilayah</span>
-            <WilayahCascadeSearchable
-              value={{ provinsiId, kabupatenId, kecamatanId, kelurahanId }}
+            <RegionCascadeSearchable
+              value={{ provinceId, regencyId, districtId, villageId }}
               onChange={val => {
-                setValue('provinsiId', val.provinsiId, { shouldValidate: false });
-                setValue('kabupatenId', val.kabupatenId, { shouldValidate: false });
-                setValue('kecamatanId', val.kecamatanId, { shouldValidate: false });
-                setValue('kelurahanId', val.kelurahanId, { shouldValidate: false });
+                setValue('provinceId', val.provinceId, { shouldValidate: false });
+                setValue('regencyId', val.regencyId, { shouldValidate: false });
+                setValue('districtId', val.districtId, { shouldValidate: false });
+                setValue('villageId', val.villageId, { shouldValidate: false });
               }}
               disabled={isSubmitting}
             />
             {/* Wilayah-level errors (from superRefine) */}
-            <FieldError>{errors.kabupatenId?.message}</FieldError>
-            <FieldError>{errors.kecamatanId?.message}</FieldError>
-            <FieldError>{errors.kelurahanId?.message}</FieldError>
+            <FieldError>{errors.regencyId?.message}</FieldError>
+            <FieldError>{errors.districtId?.message}</FieldError>
+            <FieldError>{errors.villageId?.message}</FieldError>
           </div>
 
           {/* ── Grup Pelanggan ────────────────────────────────────────── */}

@@ -54,10 +54,10 @@ export async function createSupplier(
           address: input.address ?? null,
           phone: input.phone ? input.phone : null,
           email: input.email ? input.email : null,
-          provinsiId: input.provinsiId ?? null,
-          kabupatenId: input.kabupatenId ?? null,
-          kecamatanId: input.kecamatanId ?? null,
-          kelurahanId: input.kelurahanId ?? null,
+          provinceId: input.provinceId ?? null,
+          regencyId: input.regencyId ?? null,
+          districtId: input.districtId ?? null,
+          villageId: input.villageId ?? null,
         },
       });
     } catch (e) {
@@ -97,10 +97,10 @@ export async function updateSupplier(
       address: input.address ?? null,
       phone: input.phone ? input.phone : null,
       email: input.email ? input.email : null,
-      provinsiId: input.provinsiId ?? null,
-      kabupatenId: input.kabupatenId ?? null,
-      kecamatanId: input.kecamatanId ?? null,
-      kelurahanId: input.kelurahanId ?? null,
+      provinceId: input.provinceId ?? null,
+      regencyId: input.regencyId ?? null,
+      districtId: input.districtId ?? null,
+      villageId: input.villageId ?? null,
     },
   });
 }

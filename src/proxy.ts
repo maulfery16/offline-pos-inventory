@@ -22,7 +22,7 @@ export async function proxy(request: NextRequest) {
   }
 
   // Wilayah endpoints serve global public reference data (no auth required — Requirement 3.6)
-  if (pathname.startsWith('/api/wilayah/')) {
+  if (pathname.startsWith('/api/regions/')) {
     return NextResponse.next();
   }
 

@@ -11,10 +11,10 @@ export interface SupplierRow {
   address: string | null;
   phone: string | null;
   email: string | null;
-  provinsiId: string | null;
-  kabupatenId: string | null;
-  kecamatanId: string | null;
-  kelurahanId: string | null;
+  provinceId: string | null;
+  regencyId: string | null;
+  districtId: string | null;
+  villageId: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { validateId } from '@/features/wilayah/handlers/validate';
-import { queryKecamatanByKabupaten } from '@/features/wilayah/handlers/kecamatan';
+import { validateId } from '@/features/regions/handlers/validate';
+import { queryDistrictsByRegency } from '@/features/regions/handlers/district';
 import { logError } from '@/core/observability/logger';
 
 export const runtime = 'nodejs';
@@ -13,7 +13,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     const check = validateId(id, 'kabupaten');
     if (!check.valid) return check.response;
 
-    const result = await queryKecamatanByKabupaten(check.id);
+    const result = await queryDistrictsByRegency(check.id);
     if (!result.found) {
       return NextResponse.json({ error: 'Kabupaten tidak ditemukan' }, { status: 404 });
     }
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       { headers: { 'Cache-Control': 'public, max-age=86400' } }
     );
   } catch (error) {
-    logError('[GET /api/wilayah/kabupaten/[id]/kecamatan]', error);
+    logError('[GET /api/regions/regencies/[id]/districts]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

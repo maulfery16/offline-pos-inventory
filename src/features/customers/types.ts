@@ -11,10 +11,10 @@ export interface CustomerRow {
   address: string | null;
   phone: string;
   email: string | null;
-  provinsiId: string | null;
-  kabupatenId: string | null;
-  kecamatanId: string | null;
-  kelurahanId: string | null;
+  provinceId: string | null;
+  regencyId: string | null;
+  districtId: string | null;
+  villageId: string | null;
   customerGroupId: string | null;
   customerGroupName?: string | null;
   discountType: 'PER_ITEM' | 'PER_FAKTUR' | null;

@@ -12,7 +12,7 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 import { customerSchema, type CustomerInput } from '@/features/customers/schemas';
 import type { CustomerRow } from '@/features/customers/types';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
-import { WilayahCascadeSearchable } from '@/features/wilayah/components/WilayahCascadeSearchable';
+import { RegionCascadeSearchable } from '@/features/regions/components/RegionCascadeSearchable';
 import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import type { SearchableSelectOption } from '@/shared/components/ui/select';
 import {
@@ -88,20 +88,20 @@ export default function UbahPelangganPage() {
       address: '',
       phone: '',
       email: '',
-      provinsiId: null,
-      kabupatenId: null,
-      kecamatanId: null,
-      kelurahanId: null,
+      provinceId: null,
+      regencyId: null,
+      districtId: null,
+      villageId: null,
       customerGroupId: '',
       discountType: undefined,
     },
   });
 
   // --- Wilayah values -------------------------------------------------------
-  const provinsiId = watch('provinsiId') ?? null;
-  const kabupatenId = watch('kabupatenId') ?? null;
-  const kecamatanId = watch('kecamatanId') ?? null;
-  const kelurahanId = watch('kelurahanId') ?? null;
+  const provinceId = watch('provinceId') ?? null;
+  const regencyId = watch('regencyId') ?? null;
+  const districtId = watch('districtId') ?? null;
+  const villageId = watch('villageId') ?? null;
 
   // --- Conditional discount type -------------------------------------------
   const groupHasDiscount = selectedGroupDiscount > 0;
@@ -162,10 +162,10 @@ export default function UbahPelangganPage() {
           address: data.address ?? '',
           phone: data.phone,
           email: data.email ?? '',
-          provinsiId: data.provinsiId ?? null,
-          kabupatenId: data.kabupatenId ?? null,
-          kecamatanId: data.kecamatanId ?? null,
-          kelurahanId: data.kelurahanId ?? null,
+          provinceId: data.provinceId ?? null,
+          regencyId: data.regencyId ?? null,
+          districtId: data.districtId ?? null,
+          villageId: data.villageId ?? null,
           customerGroupId: data.customerGroupId ?? '',
           discountType: data.discountType ?? undefined,
         });
@@ -429,19 +429,19 @@ export default function UbahPelangganPage() {
           {/* ── Wilayah ───────────────────────────────────────────────────── */}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-[#182230]">Wilayah</span>
-            <WilayahCascadeSearchable
-              value={{ provinsiId, kabupatenId, kecamatanId, kelurahanId }}
+            <RegionCascadeSearchable
+              value={{ provinceId, regencyId, districtId, villageId }}
               onChange={val => {
-                setValue('provinsiId', val.provinsiId, { shouldValidate: false });
-                setValue('kabupatenId', val.kabupatenId, { shouldValidate: false });
-                setValue('kecamatanId', val.kecamatanId, { shouldValidate: false });
-                setValue('kelurahanId', val.kelurahanId, { shouldValidate: false });
+                setValue('provinceId', val.provinceId, { shouldValidate: false });
+                setValue('regencyId', val.regencyId, { shouldValidate: false });
+                setValue('districtId', val.districtId, { shouldValidate: false });
+                setValue('villageId', val.villageId, { shouldValidate: false });
               }}
               disabled={isSubmitting}
             />
-            <FieldError>{errors.kabupatenId?.message}</FieldError>
-            <FieldError>{errors.kecamatanId?.message}</FieldError>
-            <FieldError>{errors.kelurahanId?.message}</FieldError>
+            <FieldError>{errors.regencyId?.message}</FieldError>
+            <FieldError>{errors.districtId?.message}</FieldError>
+            <FieldError>{errors.villageId?.message}</FieldError>
           </div>
 
           {/* ── Grup Pelanggan ────────────────────────────────────────────── */}

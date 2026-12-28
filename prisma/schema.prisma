@@ -164,43 +164,43 @@ model Device {
 // 2.5. WILAYAH (INDONESIA ADMINISTRATIVE REGIONS)
 // -----------------------------------------------------------------------------
 
-model Provinsi {
-  id         String      @id @db.VarChar(2)
-  name       String      @db.VarChar(100)
-  kabupatens Kabupaten[]
+model Province {
+  id        String    @id @db.VarChar(2)
+  name      String    @db.VarChar(100)
+  regencies Regency[]
 
   @@map("provinsis")
 }
 
-model Kabupaten {
-  id         String      @id @db.VarChar(4)
-  provinsiId String      @db.VarChar(2)
-  name       String      @db.VarChar(100)
-  provinsi   Provinsi    @relation(fields: [provinsiId], references: [id], onDelete: Restrict)
-  kecamatans Kecamatan[]
+model Regency {
+  id         String    @id @db.VarChar(4)
+  provinceId String    @map("provinsiId") @db.VarChar(2)
+  name       String    @db.VarChar(100)
+  province   Province  @relation(fields: [provinceId], references: [id], onDelete: Restrict)
+  districts  District[]
 
-  @@index([provinsiId])
+  @@index([provinceId])
   @@map("kabupatens")
 }
 
-model Kecamatan {
-  id          String      @id @db.VarChar(6)
-  kabupatenId String      @db.VarChar(4)
-  name        String      @db.VarChar(100)
-  kabupaten   Kabupaten   @relation(fields: [kabupatenId], references: [id], onDelete: Restrict)
-  kelurahans  Kelurahan[]
+model District {
+  id         String    @id @db.VarChar(6)
+  regencyId  String    @map("kabupatenId") @db.VarChar(4)
+  name       String    @db.VarChar(100)
+  regency    Regency   @relation(fields: [regencyId], references: [id], onDelete: Restrict)
+  villages   Village[]
 
-  @@index([kabupatenId])
+  @@index([regencyId])
   @@map("kecamatans")
 }
 
-model Kelurahan {
-  id          String    @id @db.VarChar(10)
-  kecamatanId String    @db.VarChar(6)
-  name        String    @db.VarChar(100)
-  kecamatan   Kecamatan @relation(fields: [kecamatanId], references: [id], onDelete: Restrict)
+model Village {
+  id         String   @id @db.VarChar(10)
+  districtId String   @map("kecamatanId") @db.VarChar(6)
+  name       String   @db.VarChar(100)
+  district   District @relation(fields: [districtId], references: [id], onDelete: Restrict)
 
-  @@index([kecamatanId])
+  @@index([districtId])
   @@map("kelurahans")
 }
 
@@ -294,10 +294,10 @@ model Customer {
   address         String?        @db.Text
   phone           String         @db.VarChar(13)
   email           String?        @db.VarChar(255)
-  provinsiId      String?        @map("provinsi_id") @db.VarChar(2)
-  kabupatenId     String?        @map("kabupaten_id") @db.VarChar(4)
-  kecamatanId     String?        @map("kecamatan_id") @db.VarChar(6)
-  kelurahanId     String?        @map("kelurahan_id") @db.VarChar(10)
+  provinceId      String?        @map("provinsi_id") @db.VarChar(2)
+  regencyId       String?        @map("kabupaten_id") @db.VarChar(4)
+  districtId      String?        @map("kecamatan_id") @db.VarChar(6)
+  villageId       String?        @map("kelurahan_id") @db.VarChar(10)
   customerGroupId String         @map("customer_group_id") @db.Uuid
   customerGroup   CustomerGroup  @relation(fields: [customerGroupId], references: [id], onDelete: Restrict)
   discountType    DiscountType?  @map("discount_type")
@@ -320,10 +320,10 @@ model Supplier {
   address     String?   @db.Text
   phone       String?   @db.VarChar(30)
   email       String?   @db.VarChar(255)
-  provinsiId  String?   @map("provinsi_id") @db.VarChar(2)
-  kabupatenId String?   @map("kabupaten_id") @db.VarChar(4)
-  kecamatanId String?   @map("kecamatan_id") @db.VarChar(6)
-  kelurahanId String?   @map("kelurahan_id") @db.VarChar(10)
+  provinceId  String?   @map("provinsi_id") @db.VarChar(2)
+  regencyId   String?   @map("kabupaten_id") @db.VarChar(4)
+  districtId  String?   @map("kecamatan_id") @db.VarChar(6)
+  villageId   String?   @map("kelurahan_id") @db.VarChar(10)
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
   deletedAt   DateTime? @map("deleted_at")
