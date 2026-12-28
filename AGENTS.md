@@ -169,7 +169,6 @@ Required (`.env`):
 2. **WebUSB** for thermal printers — types in `@types/w3c-web-usb`; fallback iframe print.
 3. **Product import** — `/api/products/import` reads `.xlsx` with `read-excel-file`; max 5 MB / 5000 rows.
 4. **Legacy cleanup** — `LegacyServiceWorkerCleanup` runs once on app load to unregister old service workers/caches/IndexedDB; `clearLegacyOfflineState({ clearHeldCart: true })` runs on device eject/re-register.
-5. **Route renames** — update `next.config.js` redirects and `src/__tests__/routeRedirects.test.ts` so old bookmarks keep working.
 
 ## iPos 4 Reference (Feature Benchmark)
 
