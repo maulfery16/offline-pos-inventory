@@ -55,6 +55,9 @@ describe.skipIf(!run)('master report integration', () => {
       data: { tenantId, code: `M1${suffix.slice(-8)}`, name: 'Master Branch' },
     });
     branchId = branch.id;
+    const otherBranch = await prisma.branch.create({
+      data: { tenantId, code: `M2${suffix.slice(-8)}`, name: 'Other Master Branch' },
+    });
     const device = await prisma.device.create({
       data: { tenantId, branchId, name: 'Master Device' },
     });
@@ -107,6 +110,7 @@ describe.skipIf(!run)('master report integration', () => {
         { tenantId, branchId, productId: activeProduct.id, receivedDate: new Date(), unitCost: 1000, initialQty: 4, currentQty: 4 },
         { tenantId, branchId, productId: activeProduct.id, receivedDate: new Date(), unitCost: 1, initialQty: 100, currentQty: 100, deletedAt: new Date() },
         { tenantId, branchId, productId: deletedProduct.id, receivedDate: new Date(), unitCost: 5000, initialQty: 9, currentQty: 9 },
+        { tenantId, branchId: otherBranch.id, productId: activeProduct.id, receivedDate: new Date(), unitCost: 999, initialQty: 10, currentQty: 10 },
       ],
     });
 

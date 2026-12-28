@@ -69,6 +69,18 @@ export async function GET(request: NextRequest) {
       GROUP BY b."productId"
     `;
 
+    const belongsToBranch = Prisma.sql`
+      (
+        a."productId" IS NOT NULL
+        OR EXISTS (
+          SELECT 1 FROM product_branches pb
+          WHERE pb."tenantId" = ${tenantId}::uuid
+            AND pb."branchId" = ${branchId}::uuid
+            AND pb."productId" = p.id
+        )
+      )
+    `;
+
     const baseCte = Prisma.sql`
       WITH batch_agg AS (${batchAgg}),
       base AS (
@@ -85,6 +97,7 @@ export async function GET(request: NextRequest) {
         WHERE p."tenantId" = ${tenantId}::uuid
           AND p."deletedAt" IS NULL
           AND p."itemType" NOT IN ('SRV', 'NON_INV')
+          AND ${belongsToBranch}
           AND (${search} = '' OR p.name ILIKE ${pattern} OR p.sku ILIKE ${pattern})
       )
     `;
@@ -119,6 +132,7 @@ export async function GET(request: NextRequest) {
         FROM products p
         LEFT JOIN batch_agg a ON a."productId" = p.id
         WHERE p."tenantId" = ${tenantId}::uuid AND p."deletedAt" IS NULL
+          AND ${belongsToBranch}
       `,
       prisma.$queryRaw<ValueRow[]>`
         SELECT

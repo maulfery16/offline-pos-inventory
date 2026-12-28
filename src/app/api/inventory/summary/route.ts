@@ -38,6 +38,15 @@ export async function GET(request: NextRequest) {
         WHERE p."tenantId" = ${tenantId}::uuid
           AND p."deletedAt" IS NULL
           AND p."itemType" NOT IN ('SRV', 'NON_INV')
+          AND (
+            a."productId" IS NOT NULL
+            OR EXISTS (
+              SELECT 1 FROM product_branches pb
+              WHERE pb."tenantId" = ${tenantId}::uuid
+                AND pb."branchId" = ${branchId}::uuid
+                AND pb."productId" = p.id
+            )
+          )
           AND COALESCE(a.qty, 0) <= p."reorderPoint"
       `,
       prisma.inventoryBatch.count({

@@ -490,6 +490,15 @@ describe.skipIf(!run)('branch scope integration', () => {
     );
     expect(adminAudit.status).toBe(403);
 
+    const ownerDefaultAudit = await auditLogsGet(
+      new NextRequest(`http://localhost/api/audit-logs?action=scope.&limit=50`, {
+        headers: headersFor(fx.branch1Id, fx.device1Id, fx.ownerToken),
+      }),
+    );
+    const defaultLogs = (await ownerDefaultAudit.json()).data as Array<{ branchId: string }>;
+    expect(defaultLogs.length).toBeGreaterThan(0);
+    expect(defaultLogs.every((l) => l.branchId === fx.branch1Id)).toBe(true);
+
     const ownerOtherAudit = await auditLogsGet(
       new NextRequest(`http://localhost/api/audit-logs?action=scope.&branchId=${fx.branch2Id}`, {
         headers: headersFor(fx.branch1Id, fx.device1Id, fx.ownerToken),

@@ -820,6 +820,27 @@ describe.skipIf(!run)('production must-fix integration', () => {
     const ownerBody = await ownerRes.json();
     expect(ownerRes.status, JSON.stringify(ownerBody)).toBe(200);
     expect(ownerBody.branchId).toBe(fx.branch2Id);
+    expect(ownerBody.branchName).toBeTruthy();
+    expect(ownerBody.deviceBranchName).toBeTruthy();
+    expect(ownerBody.branchName).not.toBe(ownerBody.deviceBranchName);
+
+    const ownerWrongRole = await loginPost(
+      new NextRequest('http://localhost/api/auth/login', {
+        method: 'POST',
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+        body: JSON.stringify({ email: fx.ownerEmail, password: 'owner-pass', role: 'admin', branchId: fx.branchId }),
+      }),
+    );
+    expect(ownerWrongRole.status).toBe(403);
+
+    const adminWrongRole = await loginPost(
+      new NextRequest('http://localhost/api/auth/login', {
+        method: 'POST',
+        headers: headersFor({ tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId }, fx.adminToken),
+        body: JSON.stringify({ email: fx.adminEmail, password: 'admin-pass', role: 'owner', branchId: fx.branchId }),
+      }),
+    );
+    expect(adminWrongRole.status).toBe(403);
 
     const adminRes = await makeLogin(fx.adminEmail, 'admin-pass', fx.branch2Id, fx.deviceId, fx.branchId);
     expect(adminRes.status).toBe(403);

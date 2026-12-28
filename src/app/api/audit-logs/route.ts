@@ -14,14 +14,15 @@ export async function GET(request: NextRequest) {
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
     const branchId = request.headers.get('x-branch-id');
-    if (!tenantId) {
+    if (!tenantId || !branchId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
     const { searchParams } = request.nextUrl;
     const { page, limit, skip } = parsePagination(searchParams, 10, 200);
     const action = searchParams.get('action')?.trim();
+    const requestedBranch = searchParams.get('branchId');
     const scopeBranch =
-      auth.payload.role === 'owner' ? searchParams.get('branchId') : branchId;
+      auth.payload.role === 'owner' ? requestedBranch ?? branchId : branchId;
     if (
       auth.payload.role === 'owner' &&
       scopeBranch &&

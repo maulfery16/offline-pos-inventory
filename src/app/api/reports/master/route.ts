@@ -25,7 +25,8 @@ export async function GET(request: NextRequest) {
     const auth = await authenticateRole(request, ['owner']);
     if (!auth.ok) return auth.response;
     const tenantId = request.headers.get('x-tenant-id');
-    if (!tenantId) {
+    const branchId = request.headers.get('x-branch-id');
+    if (!tenantId || !branchId) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
@@ -50,6 +51,7 @@ export async function GET(request: NextRequest) {
       FROM inventory_batches b
       JOIN products p ON p.id = b."productId" AND p."tenantId" = b."tenantId"
       WHERE b."tenantId" = ${tenantId}::uuid
+        AND b."branchId" = ${branchId}::uuid
         AND b."deletedAt" IS NULL
         AND p."deletedAt" IS NULL
     `;
@@ -88,7 +90,7 @@ export async function GET(request: NextRequest) {
             brandRef: { select: { name: true, deletedAt: true } },
             baseUnit: { select: { code: true, deletedAt: true } },
             inventoryBatches: {
-              where: { deletedAt: null },
+              where: { deletedAt: null, branchId },
               select: { currentQty: true, unitCost: true },
             },
           },

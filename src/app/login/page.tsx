@@ -23,6 +23,7 @@ export default function LoginPage() {
   const [pin, setPin] = useState('');
   const [selectedCashier, setSelectedCashier] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showRegPassword, setShowRegPassword] = useState(false);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -30,6 +31,26 @@ export default function LoginPage() {
   const [storedTenantInfo, setStoredTenantInfo] = useState<ReturnType<typeof getTenantInfo>>(null);
   // Re-read tenant info after hydration (localStorage unavailable during SSR)
   useEffect(() => { setStoredTenantInfo(getTenantInfo()); }, []);
+  // Legacy tenantInfo may lack deviceBranchName; resolve it from the registered device branch once.
+  useEffect(() => {
+    const token = deviceToken;
+    const info = storedTenantInfo;
+    if (!token || !info || info.deviceBranchName) return;
+    const branchId = decodeSessionToken<{ branchId?: string }>(token)?.branchId;
+    if (!branchId) return;
+    let cancelled = false;
+    fetch('/api/branches?limit=200', { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { data?: Array<{ id: string; name: string }> } | null) => {
+        const branch = json?.data?.find((item) => item.id === branchId);
+        if (!branch || cancelled) return;
+        const next = { ...info, deviceBranchName: branch.name };
+        setTenantInfo(next);
+        setStoredTenantInfo(next);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [deviceToken, storedTenantInfo]);
 
   // Device registration state
   const [showRegister, setShowRegister] = useState(false);
@@ -99,7 +120,11 @@ export default function LoginPage() {
       setDeviceToken(resData.token);
       setDeviceTokenState(resData.token);
       if (resData.tenantName || resData.branchName) {
-        setTenantInfo({ tenantName: resData.tenantName ?? '', branchName: resData.branchName ?? '' });
+        setTenantInfo({
+          tenantName: resData.tenantName ?? '',
+          branchName: resData.branchName ?? '',
+          deviceBranchName: resData.branchName ?? '',
+        });
       }
       setShowRegister(false);
       setReRegisterReason(null);
@@ -207,6 +232,7 @@ export default function LoginPage() {
         body: JSON.stringify({
           email: data.email,
           password: data.password,
+          role: selectedRole,
           branchId: selectedRole === 'owner' ? data.branch : undefined,
         }),
       });
@@ -217,6 +243,17 @@ export default function LoginPage() {
       }
       const resData = await res.json();
       persistSession(resData);
+      if (resData.branchName || resData.tenantName) {
+        setTenantInfo({
+          tenantName: resData.tenantName ?? storedTenantInfo?.tenantName ?? '',
+          branchName: resData.branchName ?? storedTenantInfo?.branchName ?? '',
+          deviceBranchName:
+            resData.deviceBranchName ??
+            storedTenantInfo?.deviceBranchName ??
+            storedTenantInfo?.branchName ??
+            '',
+        });
+      }
       router.push(selectedRole === 'owner' ? '/reports/profit' : '/inventory');
     } catch {
       setError('Koneksi gagal. Periksa jaringan internet.');
@@ -317,13 +354,23 @@ export default function LoginPage() {
                 </div>
                 <div className="grid gap-2">
                   <label htmlFor="adminPassword" className="text-sm font-medium">Kata Sandi Admin</label>
-                  <input
-                    id="adminPassword"
-                    type="password"
-                    {...registerReg('adminPassword')}
-                    placeholder="Kata sandi admin toko"
-                    className={`w-full min-h-[46px] px-3 text-base border ${fieldBorder(!!regErrors.adminPassword, 'border-[#cbd2dc]')} rounded-[10px] focus:outline-none focus:border-[#0f6d5f] focus:ring-[3px] focus:ring-[#e2f2ee]`}
-                  />
+                  <div className="relative">
+                    <input
+                      id="adminPassword"
+                      type={showRegPassword ? 'text' : 'password'}
+                      {...registerReg('adminPassword')}
+                      placeholder="Kata sandi admin toko"
+                      className={`w-full min-h-[46px] px-3 pr-24 text-base border ${fieldBorder(!!regErrors.adminPassword, 'border-[#cbd2dc]')} rounded-[10px] focus:outline-none focus:border-[#0f6d5f] focus:ring-[3px] focus:ring-[#e2f2ee]`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegPassword((prev) => !prev)}
+                      aria-label={showRegPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[44px] px-3 text-sm font-medium text-[#5a6675] bg-transparent border-none rounded-[6px] cursor-pointer focus:outline-none focus-visible:outline-2 focus-visible:outline-[#0f6d5f] focus-visible:outline-offset-2"
+                    >
+                      {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                   <FieldError>{regErrors.adminPassword?.message}</FieldError>
                 </div>
 
@@ -550,7 +597,7 @@ export default function LoginPage() {
                             field.value === deviceBranchId && deviceBranchId
                               ? {
                                   value: deviceBranchId,
-                                  label: storedTenantInfo?.branchName ?? 'Cabang ini',
+                                  label: 'Cabang ini',
                                 }
                               : null
                           }
@@ -579,7 +626,7 @@ export default function LoginPage() {
                     <span>Ingat perangkat ini selama 30 hari</span>
                   </label>
                   {watchAdmin('rememberDevice') && storedTenantInfo && (
-                    <p className="m-0 text-xs text-[#5a6675]">Perangkat terdaftar di cabang {storedTenantInfo.branchName}.</p>
+                    <p className="m-0 text-xs text-[#5a6675]">Perangkat terdaftar di cabang {storedTenantInfo.deviceBranchName ?? storedTenantInfo.branchName}.</p>
                   )}
                 </div>
               </div>
@@ -624,7 +671,7 @@ export default function LoginPage() {
           {/* Branch + version — ambient info relocated from the removed brand panel. */}
           {storedTenantInfo && (
             <p className="m-0 text-center text-xs text-[#5a6675]">
-              {storedTenantInfo.branchName}
+              {storedTenantInfo.deviceBranchName ?? storedTenantInfo.branchName}
             </p>
           )}
         </div>

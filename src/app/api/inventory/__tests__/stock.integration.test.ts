@@ -38,9 +38,11 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
   let tenantId = '';
   let branchId = '';
   let otherBranchId = '';
+  let emptyBranchId = '';
   let deviceId = '';
   let token = '';
   let adminToken = '';
+  let emptyBranchToken = '';
   let productLowId = '';
   let productOkId = '';
   let productDeletedId = '';
@@ -58,6 +60,10 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
       data: { tenantId, code: `S2${suffix.slice(-8)}`, name: 'Other Branch' },
     });
     otherBranchId = otherBranch.id;
+    const emptyBranch = await prisma.branch.create({
+      data: { tenantId, code: `S3${suffix.slice(-8)}`, name: 'Empty Branch' },
+    });
+    emptyBranchId = emptyBranch.id;
     const device = await prisma.device.create({
       data: { tenantId, branchId, name: 'Stock Device' },
     });
@@ -73,6 +79,12 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
       branchId,
       deviceId,
       role: 'admin',
+    });
+    emptyBranchToken = await signToken({
+      tenantId,
+      branchId: emptyBranchId,
+      deviceId,
+      role: 'kasir',
     });
 
     const baseUnit = await prisma.unit.create({
@@ -304,9 +316,26 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
     );
     const lowJson = await lowRes.json();
     expect(lowJson.data.map((row: { id: string }) => row.id)).toEqual([productLowId]);
+
+    const emptyRes = await stockListGet(
+      new NextRequest('http://localhost/api/inventory/stock-list?page=1&limit=10', {
+        headers: headersFor({ tenantId, branchId: emptyBranchId, deviceId }, emptyBranchToken),
+      }),
+    );
+    const emptyJson = await emptyRes.json();
+    expect(emptyRes.status, JSON.stringify(emptyJson)).toBe(200);
+    expect(emptyJson.data).toEqual([]);
+    expect(emptyJson.pagination.total).toBe(0);
+    expect(emptyJson.summary).toMatchObject({
+      totalProducts: 0,
+      lowCount: 0,
+      expiryCount: 0,
+      activeBatchCount: 0,
+    });
+    expect(emptyJson.lowStockItems).toEqual([]);
   });
 
-  it('paginated batch rows support search and empty-product rows', async () => {
+  it('paginated batch rows support search and branch-scoped empty-product rows', async () => {
     const res = await batchesGet(
       new NextRequest('http://localhost/api/inventory/batches?positiveOnly=1&limit=10', {
         headers: headersFor({ tenantId, branchId, deviceId }, token),
@@ -316,6 +345,60 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
     expect(res.status, JSON.stringify(json)).toBe(200);
     expect(json.data.map((row: { batchNumber: string }) => row.batchNumber)).toContain('LOW-VALID');
     expect(json.pagination.total).toBeGreaterThanOrEqual(3);
+
+    const branchOnly = await prisma.product.create({
+      data: {
+        tenantId,
+        sku: `BRONLY-${suffix}`,
+        name: 'Branch Only Product',
+        itemType: 'INV',
+        defaultPrice: 1000,
+        basePrice: 1000,
+        rack: 'R1',
+      },
+    });
+    const otherOnly = await prisma.product.create({
+      data: {
+        tenantId,
+        sku: `BR2ONLY-${suffix}`,
+        name: 'Other Branch Only Product',
+        itemType: 'INV',
+        defaultPrice: 1000,
+        basePrice: 1000,
+        rack: 'R9',
+      },
+    });
+    await prisma.productBranch.createMany({
+      data: [
+        { tenantId, branchId, productId: branchOnly.id },
+        { tenantId, branchId: otherBranchId, productId: otherOnly.id },
+      ],
+    });
+    try {
+      const withEmpty = await batchesGet(
+        new NextRequest('http://localhost/api/inventory/batches?includeEmpty=1&limit=10', {
+          headers: headersFor({ tenantId, branchId, deviceId }, token),
+        }),
+      );
+      const withEmptyJson = await withEmpty.json();
+      expect(withEmpty.status, JSON.stringify(withEmptyJson)).toBe(200);
+      expect(withEmptyJson.data.map((row: { productId: string }) => row.productId)).toContain(branchOnly.id);
+      expect(withEmptyJson.data.map((row: { productId: string }) => row.productId)).not.toContain(otherOnly.id);
+      expect(withEmptyJson.racks).toEqual(['R1']);
+
+      const emptyBranchRes = await batchesGet(
+        new NextRequest('http://localhost/api/inventory/batches?includeEmpty=1&limit=10', {
+          headers: headersFor({ tenantId, branchId: emptyBranchId, deviceId }, emptyBranchToken),
+        }),
+      );
+      const emptyBranchJson = await emptyBranchRes.json();
+      expect(emptyBranchRes.status, JSON.stringify(emptyBranchJson)).toBe(200);
+      expect(emptyBranchJson.data).toEqual([]);
+      expect(emptyBranchJson.racks).toEqual([]);
+    } finally {
+      await prisma.productBranch.deleteMany({ where: { productId: { in: [branchOnly.id, otherOnly.id] } } });
+      await prisma.product.deleteMany({ where: { id: { in: [branchOnly.id, otherOnly.id] } } });
+    }
 
     const emptyRes = await batchesGet(
       new NextRequest('http://localhost/api/inventory/batches?includeEmpty=1&search=DELETED', {
@@ -408,5 +491,12 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
     const json = await res.json();
     expect(res.status).toBe(200);
     expect(json).toEqual({ lowStockCount: 1, expiringCount: 1 });
+
+    const emptyRes = await summaryGet(
+      new NextRequest('http://localhost/api/inventory/summary', {
+        headers: headersFor({ tenantId, branchId: emptyBranchId, deviceId }, emptyBranchToken),
+      }),
+    );
+    expect(await emptyRes.json()).toEqual({ lowStockCount: 0, expiringCount: 0 });
   });
 });

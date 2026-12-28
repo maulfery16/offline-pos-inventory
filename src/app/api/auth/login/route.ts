@@ -66,10 +66,11 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { email, password, branchId: requestedBranchId } = body as {
+    const { email, password, branchId: requestedBranchId, role: requestedRole } = body as {
       email?: string;
       password?: string;
       branchId?: string;
+      role?: string;
     };
 
     if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
@@ -118,6 +119,12 @@ export async function POST(request: NextRequest) {
         { status: 403 },
       );
     }
+    if (requestedRole && requestedRole !== user.role) {
+      return NextResponse.json(
+        { error: 'Peran akun tidak sesuai. Pilih peran yang benar.' },
+        { status: 403 },
+      );
+    }
     if (user.role !== 'owner' && user.branchId !== branchId) {
       return NextResponse.json(
         { error: 'Akun ini tidak terdaftar untuk cabang perangkat ini.' },
@@ -143,6 +150,20 @@ export async function POST(request: NextRequest) {
       sessionBranchId = branch.id;
     }
 
+    const [branchNameRow, deviceBranchNameRow, tenantRow] = await Promise.all([
+      prisma.branch.findFirst({
+        where: { id: sessionBranchId, tenantId, deletedAt: null },
+        select: { name: true },
+      }),
+      prisma.branch.findFirst({
+        where: { id: branchId, tenantId, deletedAt: null },
+        select: { name: true },
+      }),
+      prisma.tenant.findFirst({
+        where: { id: tenantId, deletedAt: null },
+        select: { name: true },
+      }),
+    ]);
     const sessionToken = await signJWT(
       {
         tenantId,
@@ -172,6 +193,9 @@ export async function POST(request: NextRequest) {
       role: user.role,
       userId: user.id,
       branchId: sessionBranchId,
+      branchName: branchNameRow?.name ?? null,
+      deviceBranchName: deviceBranchNameRow?.name ?? null,
+      tenantName: tenantRow?.name ?? null,
       tenantId,
       deviceId,
       expiresAt: Date.now() + SESSION_MAX_AGE_SECONDS * 1000,

@@ -5,6 +5,8 @@ import { zodResolver } from '@/shared/utils/zodResolver';
 import { toast } from 'sonner';
 import {
   ChevronUp,
+  Eye,
+  EyeOff,
   KeyRound,
   Loader2,
   LockKeyhole,
@@ -13,12 +15,13 @@ import {
   UserX,
   Users,
 } from 'lucide-react';
-import { apiFetch } from '@/core/auth/client';
+import { apiFetch, getTenantInfo } from '@/core/auth/client';
 import { useAuthPayload } from '@/core/auth/useAuthPayload';
 import { userAddSchema, type UserAddForm } from '@/core/auth/schemas';
 import { FieldError } from '@/shared/components/forms/FieldError';
 import { cn } from '@/shared/utils/cn';
 import { Input } from '@/shared/components/ui/input';
+import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
 
@@ -47,15 +50,22 @@ export default function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [branchId, setBranchId] = useState('');
+
+  useEffect(() => {
+    if (!branchId && auth?.branchId) setBranchId(auth.branchId);
+  }, [auth?.branchId, branchId]);
   const [deactivating, setDeactivating] = useState<string | null>(null);
   const [activating, setActivating] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
   const [resetPin, setResetPin] = useState('');
   const [resetSubmitting, setResetSubmitting] = useState(false);
+  const [showResetPin, setShowResetPin] = useState(false);
   const [resetPasswordTarget, setResetPasswordTarget] = useState<UserRow | null>(null);
   const [resetPassword, setResetPassword] = useState('');
   const [resetPasswordSubmitting, setResetPasswordSubmitting] = useState(false);
+  const [showResetPassword, setShowResetPassword] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
@@ -116,6 +126,10 @@ export default function UsersPage() {
   };
 
   const handleAdd = handleSubmit(async (data) => {
+    if (isOwner && !branchId) {
+      toast.error('Pilih cabang terlebih dahulu');
+      return;
+    }
     let email = '';
     let password = '';
     if (role === 'admin') {
@@ -142,7 +156,7 @@ export default function UsersPage() {
           name: data.name.trim(),
           pin: data.pin,
           role,
-          branchId: auth?.branchId,
+          branchId: isOwner ? branchId : auth?.branchId,
           ...(role === 'admin' ? { email, password } : {}),
         }),
       });
@@ -226,6 +240,7 @@ export default function UsersPage() {
   function handleResetPin(user: UserRow) {
     setResetTarget(user);
     setResetPin('');
+    setShowResetPin(false);
   }
 
   async function submitResetPin() {
@@ -258,6 +273,7 @@ export default function UsersPage() {
   function handleResetPassword(user: UserRow) {
     setResetPasswordTarget(user);
     setResetPassword('');
+    setShowResetPassword(false);
   }
 
   async function submitResetPassword() {
@@ -434,6 +450,34 @@ export default function UsersPage() {
                     <FieldError>{errors.password?.message}</FieldError>
                   </div>
                 </>
+              )}
+              {isOwner && (
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="user-branch" className="text-[12px] font-medium text-[#5a6675]">
+                    Cabang <span className="text-[#a52b22]" aria-hidden="true">*</span>
+                  </label>
+                  <AsyncSearchableSelect<{ id: string; name: string }>
+                    id="user-branch"
+                    endpoint="/api/branches"
+                    value={branchId}
+                    onValueChange={setBranchId}
+                    selectedOption={
+                      branchId && branchId === auth?.branchId
+                        ? {
+                            value: branchId,
+                            label: getTenantInfo()?.branchName ?? 'Cabang ini',
+                          }
+                        : null
+                    }
+                    mapOption={(branch) => ({ value: branch.id, label: branch.name })}
+                    placeholder="Pilih cabang"
+                    searchPlaceholder="Cari cabang…"
+                    emptyMessage="Cabang tidak ditemukan."
+                    disabled={submitting}
+                    ariaLabel="Cabang pengguna"
+                    className="w-full min-h-[40px] rounded-[8px] text-[13px]"
+                  />
+                </div>
               )}
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="user-pin" className="text-[12px] font-medium text-[#5a6675]">
@@ -900,15 +944,25 @@ export default function UsersPage() {
             <div className="grid gap-3 p-5">
               <h2 className="m-0 text-lg font-bold">Reset PIN · {resetTarget.name}</h2>
               <p className="m-0 text-xs text-[#5a6675]">Masukkan PIN baru 4–6 digit untuk kasir ini.</p>
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={6}
-                value={resetPin}
-                onChange={(e) => setResetPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                aria-label="PIN baru"
-                className="min-h-[44px] rounded-[10px] border border-[#cbd2dc] px-3 text-center text-lg tabular-nums tracking-widest focus:border-[#0f6d5f] focus:outline-none"
-              />
+              <div className="relative">
+                <input
+                  type={showResetPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={resetPin}
+                  onChange={(e) => setResetPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  aria-label="PIN baru"
+                  className="min-h-[44px] w-full rounded-[10px] border border-[#cbd2dc] px-3 pr-12 text-center text-lg tabular-nums tracking-widest focus:border-[#0f6d5f] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowResetPin((prev) => !prev)}
+                  aria-label={showResetPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+                  className="absolute right-1.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-[6px] text-[#5a6675] hover:text-[#182230] focus:outline-none focus-visible:outline-2 focus-visible:outline-[#0f6d5f]"
+                >
+                  {showResetPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
             <div className="flex justify-end gap-2 border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
               <button type="button" onClick={() => setResetTarget(null)} className="min-h-[42px] cursor-pointer rounded-[10px] border border-[#cbd2dc] bg-white px-4 text-sm font-semibold hover:border-[#0f6d5f]">
@@ -930,15 +984,25 @@ export default function UsersPage() {
               <p className="m-0 text-xs text-[#5a6675]">
                 Masukkan kata sandi baru minimal 8 karakter. Admin masuk dengan email dan kata sandi ini.
               </p>
-              <input
-                type="password"
-                id="reset-password-input"
-                autoComplete="new-password"
-                value={resetPassword}
-                onChange={(e) => setResetPassword(e.target.value)}
-                aria-label="Kata sandi baru"
-                className="min-h-[44px] rounded-[10px] border border-[#cbd2dc] px-3 text-sm focus:border-[#0f6d5f] focus:outline-none"
-              />
+              <div className="relative">
+                <input
+                  type={showResetPassword ? 'text' : 'password'}
+                  id="reset-password-input"
+                  autoComplete="new-password"
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  aria-label="Kata sandi baru"
+                  className="min-h-[44px] w-full rounded-[10px] border border-[#cbd2dc] px-3 pr-12 text-sm focus:border-[#0f6d5f] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowResetPassword((prev) => !prev)}
+                  aria-label={showResetPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  className="absolute right-1.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-[6px] text-[#5a6675] hover:text-[#182230] focus:outline-none focus-visible:outline-2 focus-visible:outline-[#0f6d5f]"
+                >
+                  {showResetPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
             <div className="flex justify-end gap-2 border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
               <button type="button" onClick={() => setResetPasswordTarget(null)} className="min-h-[42px] cursor-pointer rounded-[10px] border border-[#cbd2dc] bg-white px-4 text-sm font-semibold hover:border-[#0f6d5f]">

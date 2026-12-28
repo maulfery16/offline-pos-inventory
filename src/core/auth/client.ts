@@ -112,7 +112,12 @@ export function clearAllTokens(): void {
   localStorage.removeItem(SESSION_INFO_KEY)
   clearTenantInfo()
 }
-export interface TenantInfo { tenantName: string; branchName: string }
+export interface TenantInfo {
+  tenantName: string
+  branchName: string
+  /** Branch where this device was registered; kept separate from the active session branch. */
+  deviceBranchName?: string
+}
 /**
  * Returns cached tenant and branch display info, or null.
  *
