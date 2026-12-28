@@ -1,18 +1,10 @@
 'use client';
 
-/**
- * Shared layout for all /settings/* (owner-only) pages.
- * Legacy account settings paths redirect admin to their new /account/* pages.
- */
+/** Shared layout for all /settings/* (owner-only) pages. */
 import { useEffect, useState } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { getSessionToken, getDeviceToken, getSessionInfo, decodeSessionToken } from '@/core/auth/client';
 import type { JWTPayload } from '@/core/auth/types';
-
-const LEGACY_ACCOUNT_PATHS = [
-  '/account/users',
-  '/account/users',
-];
 
 export default function SettingsLayout({
   children,
@@ -20,7 +12,6 @@ export default function SettingsLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const pathname = usePathname();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -33,16 +24,12 @@ export default function SettingsLayout({
 
     if (payload.role === 'kasir') { router.replace('/pos'); return; }
     if (payload.role !== 'owner') {
-      const isLegacyAccountPath =
-        pathname !== null && LEGACY_ACCOUNT_PATHS.includes(pathname);
-      if (!isLegacyAccountPath || payload.role !== 'admin') {
-        router.replace('/inventory');
-        return;
-      }
+      router.replace('/inventory');
+      return;
     }
 
     setReady(true);
-  }, [router, pathname]);
+  }, [router]);
 
   if (!ready) return null;
 

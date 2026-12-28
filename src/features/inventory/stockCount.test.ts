@@ -19,7 +19,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-describe('opnamePayloadSchema', () => {
+describe('stockCountPayloadSchema', () => {
   it('accepts a counted row whose physical matches system without a reason', () => {
     const result = stockCountPayloadSchema.safeParse({ requestId: REQ, rows: [row()] });
     expect(result.success).toBe(true);
@@ -110,7 +110,7 @@ describe('opnamePayloadSchema', () => {
   });
 });
 
-describe('opnameDateStamp', () => {
+describe('stockCountDateStamp', () => {
   it('uses the Jakarta calendar day, not UTC', () => {
     expect(stockCountDateStamp(new Date('2026-12-11T18:00:00.000Z'))).toBe('20261212');
   });

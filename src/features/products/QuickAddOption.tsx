@@ -124,7 +124,7 @@ export function QuickAddOption({ kind, onCreated }: QuickAddOptionProps) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    e.stopPropagation(); // jangan men-trigger submit form produk induk (portal React tetap bubble)
+    e.stopPropagation(); // prevent triggering parent product form submit (portal still bubbles in React)
 
     const normalized = config.uppercase ? primary.trim().toUpperCase() : primary.trim();
     const parsed = isUnit

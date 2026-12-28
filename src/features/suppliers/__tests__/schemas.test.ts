@@ -37,7 +37,7 @@ describe('supplierSchema', () => {
     expect(result.success).toBe(false);
   });
 
-  it('rejects a child wilayah without its parent', () => {
+  it('rejects a child region without its parent', () => {
     const result = supplierSchema.safeParse({
       name: 'CV Aneka',
       regencyId: '3204',
@@ -48,7 +48,7 @@ describe('supplierSchema', () => {
     }
   });
 
-  it('accepts a full wilayah cascade', () => {
+  it('accepts a full region cascade', () => {
     const result = supplierSchema.safeParse({
       name: 'CV Aneka',
       provinceId: '32',

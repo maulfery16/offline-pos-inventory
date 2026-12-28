@@ -25,7 +25,7 @@ import * as fc from 'fast-check';
 // ─── Unfixed fetch chain simulators ──────────────────────────────────────────
 
 /**
- * Simulates the UNFIXED `loadKasirList` fetch chain verbatim from
+ * Simulates the UNFIXED `loadCashierList` fetch chain verbatim from
  * src/app/login/page.tsx.
  *
  * Returns the resulting state changes without touching real React state.

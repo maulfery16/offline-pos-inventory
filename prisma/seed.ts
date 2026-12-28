@@ -29,13 +29,13 @@ import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
-// ── CSV types (wilayah) ───────────────────────────────────────────────────────
+// ── CSV types (regions) ──────────────────────────────────────────────────────
 interface ProvinceRow { id: string; name: string }
 interface RegencyRow  { id: string; province_id: string; name: string }
 interface DistrictRow { id: string; regency_id: string;  name: string }
 interface VillageRow  { id: string; district_id: string; name: string }
 
-// ── CSV parser (prisma/wilayah) ──────────────────────────────────────────────
+// ── CSV parser (prisma/regions) ──────────────────────────────────────────────
 function parseCsv<T>(filename: string): T[] {
   const filePath = path.join(process.cwd(), 'prisma', 'regions', filename);
   if (!existsSync(filePath)) {
@@ -53,7 +53,7 @@ function parseCsv<T>(filename: string): T[] {
   }) as T[];
 }
 
-// ── seedWilayah (wilayah) ─────────────────────────────────────────────────────
+// ── seedRegions (regions) ────────────────────────────────────────────────────
 async function seedRegions(prisma: PrismaClient): Promise<void> {
   // Idempotency guard
   const count = await prisma.province.count();

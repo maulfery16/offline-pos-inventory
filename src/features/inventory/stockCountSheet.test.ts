@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildStockCountCsv, buildStockCountSheetHtml } from './stockCountSheet';
 
-describe('buildOpnameSheetHtml', () => {
+describe('buildStockCountSheetHtml', () => {
   it('escapes product text before writing it into the print window', () => {
     const html = buildStockCountSheetHtml({
       date: '2026-12-12',
@@ -41,7 +41,7 @@ describe('buildOpnameSheetHtml', () => {
   });
 });
 
-describe('buildOpnameCsv', () => {
+describe('buildStockCountCsv', () => {
   it('escapes commas and quotes for spreadsheet import', () => {
     const csv = buildStockCountCsv([
       {

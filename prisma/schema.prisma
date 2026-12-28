@@ -161,7 +161,7 @@ model Device {
 }
 
 // -----------------------------------------------------------------------------
-// 2.5. WILAYAH (INDONESIA ADMINISTRATIVE REGIONS)
+// 2.5. REGIONS (INDONESIAN ADMINISTRATIVE REGIONS)
 // -----------------------------------------------------------------------------
 
 model Province {
