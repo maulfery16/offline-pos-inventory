@@ -119,6 +119,7 @@ src/
 
 ## Testing
 
+- **Test file location:** every test file (`*.test.ts`, `*.test.tsx`, `*.spec.ts`, `*.spec.tsx`) MUST live inside a `__tests__/` folder next to the code it tests (Playwright specs in `e2e/__tests__/`). Never place test files directly beside source files.
 - **Framework:** Vitest (config in `vitest.config.ts`), Node environment.
 - **Aliases:** `@/*` → `./src/*`.
 - **Run single test:** `npx vitest run <path/to/test.ts>`
