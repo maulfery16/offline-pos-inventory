@@ -5,6 +5,36 @@ import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
 import { INVENTORY_CHANGED_EVENT } from './useInventoryStock';
 
+interface BadgeCounts {
+  lowStockCount: number;
+  expiringCount: number;
+}
+
+let inFlightSummary: Promise<BadgeCounts | null> | null = null;
+
+function fetchBadgeCounts(): Promise<BadgeCounts | null> {
+  if (!inFlightSummary) {
+    inFlightSummary = apiFetch('/api/inventory/summary')
+      .then((res) => {
+        if (!res.ok) return null;
+        return res.json() as Promise<{ lowStockCount?: number; expiringCount?: number }>;
+      })
+      .then((json) =>
+        json
+          ? {
+              lowStockCount: Number(json.lowStockCount ?? 0),
+              expiringCount: Number(json.expiringCount ?? 0),
+            }
+          : null,
+      )
+      .catch(() => null)
+      .finally(() => {
+        inFlightSummary = null;
+      });
+  }
+  return inFlightSummary;
+}
+
 /**
  * Loads low-stock and expiring-soon badge counts for the sidebar.
  *
@@ -18,20 +48,12 @@ export function useInventoryBadges(): { lowStockCount: number; expiringCount: nu
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      try {
-        const res = await apiFetch('/api/inventory/summary');
-        if (!res.ok) return;
-        const json = (await res.json()) as { lowStockCount?: number; expiringCount?: number };
-        if (cancelled) return;
-        const lowStockCount = Number(json.lowStockCount ?? 0);
-        const expiringCount = Number(json.expiringCount ?? 0);
-        setCounts({ lowStockCount, expiringCount });
-        if (!toastedRef.current && lowStockCount > 0) {
-          toastedRef.current = true;
-          toast.warning(`${lowStockCount} produk stok rendah — periksa halaman Inventaris`);
-        }
-      } catch {
-        // Badge counts are non-critical; keep previous values.
+      const next = await fetchBadgeCounts();
+      if (!next || cancelled) return;
+      setCounts(next);
+      if (!toastedRef.current && next.lowStockCount > 0) {
+        toastedRef.current = true;
+        toast.warning(`${next.lowStockCount} produk stok rendah — periksa halaman Inventaris`);
       }
     };
     void load();

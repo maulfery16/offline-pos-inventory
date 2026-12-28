@@ -415,6 +415,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
       });
       const tenant = getTenantInfo();
       setTenantInfo({
+        ...(tenant ?? {}),
         tenantName: json.tenantName ?? tenant?.tenantName ?? 'Toko',
         branchName: json.branchName ?? tenant?.branchName ?? 'Cabang',
       });

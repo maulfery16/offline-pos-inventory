@@ -97,7 +97,13 @@ export async function GET(request: NextRequest) {
           _count: {
             select: {
               inventoryBatches: {
-                where: { deletedAt: null, isBlocked: false },
+                where: {
+                  deletedAt: null,
+                  isBlocked: false,
+                  ...(branchId
+                    ? { branchId }
+                    : { branchId: '00000000-0000-0000-0000-000000000000' }),
+                },
               },
             },
           },

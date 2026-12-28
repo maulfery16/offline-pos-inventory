@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ClipboardCheck, Search } from 'lucide-react';
 import { apiFetch } from '@/core/auth/client';
@@ -50,6 +50,9 @@ export default function InventoryPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const lastKeyRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const pendingAbortRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -64,7 +67,23 @@ export default function InventoryPage() {
   }, [filter]);
 
   useEffect(() => {
+    const requestKey = `${page}|${pageSize}|${filter}|${debouncedSearch}|${tick}`;
+    // StrictMode re-runs mount effects immediately; reuse the in-flight request.
+    if (lastKeyRef.current === requestKey) {
+      if (pendingAbortRef.current) {
+        clearTimeout(pendingAbortRef.current);
+        pendingAbortRef.current = null;
+      }
+      return;
+    }
+    lastKeyRef.current = requestKey;
+    if (pendingAbortRef.current) {
+      clearTimeout(pendingAbortRef.current);
+      pendingAbortRef.current = null;
+    }
+    abortRef.current?.abort();
     const controller = new AbortController();
+    abortRef.current = controller;
     setIsLoading(true);
     setError(null);
     const params = new URLSearchParams({
@@ -86,7 +105,13 @@ export default function InventoryPage() {
       .finally(() => {
         if (!controller.signal.aborted) setIsLoading(false);
       });
-    return () => controller.abort();
+    return () => {
+      // Defer abort so StrictMode's immediate same-key replay can cancel it.
+      pendingAbortRef.current = setTimeout(() => {
+        pendingAbortRef.current = null;
+        if (!controller.signal.aborted) controller.abort();
+      }, 0);
+    };
   }, [page, pageSize, filter, debouncedSearch, tick]);
 
   const items = data?.data ?? [];

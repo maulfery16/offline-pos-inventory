@@ -31,6 +31,23 @@ export interface AsyncSearchableSelectProps<TRow> {
   ariaLabel?: string;
 }
 
+/** Deduplicates option groups in priority order; earlier groups win. */
+export function mergeSelectOptions(
+  groups: readonly (readonly SearchableSelectOption[])[],
+  excluded: ReadonlySet<string> = new Set(),
+): SearchableSelectOption[] {
+  const seen = new Set<string>();
+  const result: SearchableSelectOption[] = [];
+  for (const group of groups) {
+    for (const option of group) {
+      if (seen.has(option.value) || excluded.has(option.value)) continue;
+      seen.add(option.value);
+      result.push(option);
+    }
+  }
+  return result;
+}
+
 /**
  * Dropdown that searches and paginates options from a REST endpoint.
  * Keeps the selected option visible even when it is not on the current page.
@@ -82,21 +99,18 @@ export function AsyncSearchableSelect<TRow>({
   const excluded = useMemo(() => new Set(excludeValues), [excludeValues]);
 
   const options = useMemo(() => {
-    const seen = new Set<string>();
-    const result: SearchableSelectOption[] = [];
-    const candidates: SearchableSelectOption[] = [
-      ...leadingOptions,
-      ...(selectedOption && selectedOption.value === value ? [selectedOption] : []),
-      ...(cachedSelected && cachedSelected.value === value ? [cachedSelected] : []),
-      ...extraOptions,
-      ...items.map(mapOption),
-    ];
-    for (const option of candidates) {
-      if (seen.has(option.value) || excluded.has(option.value)) continue;
-      seen.add(option.value);
-      result.push(option);
-    }
-    return result;
+    // Keep server rows ahead of synthetic fallbacks so a stale fallback label
+    // cannot shadow the real branch/item name while keeping the same value.
+    return mergeSelectOptions(
+      [
+        leadingOptions,
+        extraOptions,
+        items.map(mapOption),
+        selectedOption && selectedOption.value === value ? [selectedOption] : [],
+        cachedSelected && cachedSelected.value === value ? [cachedSelected] : [],
+      ],
+      excluded,
+    );
   }, [
     leadingOptions,
     selectedOption,

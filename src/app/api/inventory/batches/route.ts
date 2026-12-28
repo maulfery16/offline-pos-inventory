@@ -75,6 +75,12 @@ export async function GET(request: NextRequest) {
       Prisma.sql`p."tenantId" = ${tenantId}::uuid`,
       Prisma.sql`p."deletedAt" IS NULL`,
       Prisma.sql`p."itemType" NOT IN ('SRV', 'NON_INV')`,
+      Prisma.sql`EXISTS (
+        SELECT 1 FROM product_branches pb
+        WHERE pb."tenantId" = ${tenantId}::uuid
+          AND pb."branchId" = ${branchId}::uuid
+          AND pb."productId" = p.id
+      )`,
     ];
     if (categoryId) emptyConditions.push(Prisma.sql`p."categoryId" = ${categoryId}::uuid`);
     if (rack) emptyConditions.push(Prisma.sql`p.rack = ${rack}`);
@@ -152,10 +158,25 @@ export async function GET(request: NextRequest) {
       `,
       includeEmpty
         ? prisma.$queryRaw<Array<{ rack: string }>>`
-            SELECT DISTINCT rack FROM products
-            WHERE "tenantId" = ${tenantId}::uuid AND "deletedAt" IS NULL
-              AND "itemType" NOT IN ('SRV', 'NON_INV') AND rack IS NOT NULL AND rack <> ''
-            ORDER BY rack ASC
+            SELECT DISTINCT p.rack FROM products p
+            WHERE p."tenantId" = ${tenantId}::uuid AND p."deletedAt" IS NULL
+              AND p."itemType" NOT IN ('SRV', 'NON_INV') AND p.rack IS NOT NULL AND p.rack <> ''
+              AND (
+                EXISTS (
+                  SELECT 1 FROM product_branches pb
+                  WHERE pb."tenantId" = ${tenantId}::uuid
+                    AND pb."branchId" = ${branchId}::uuid
+                    AND pb."productId" = p.id
+                )
+                OR EXISTS (
+                  SELECT 1 FROM inventory_batches b
+                  WHERE b."tenantId" = ${tenantId}::uuid
+                    AND b."branchId" = ${branchId}::uuid
+                    AND b."productId" = p.id
+                    AND b."deletedAt" IS NULL
+                )
+              )
+            ORDER BY p.rack ASC
           `
         : Promise.resolve([]),
     ]);
