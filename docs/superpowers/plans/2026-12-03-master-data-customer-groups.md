@@ -10,7 +10,7 @@
 
 **Tech Stack:** Next.js 14 (App Router), TypeScript, Tailwind CSS, Shadcn/Radix UI, Zustand, WatermelonDB, PostgreSQL + Prisma, jose JWT
 
-**Spec:** [2026-12-03-master-data-grup-pelanggan-design.md](../specs/2026-12-03-master-data-grup-pelanggan-design.md)
+**Spec:** [2026-12-03-master-data-customer-groups-design.md](../specs/2026-12-03-master-data-customer-groups-design.md)
 
 **Status:** Migrated from Kiro on 2026-12-12 — 41 of 42 tasks complete (1 open).
 

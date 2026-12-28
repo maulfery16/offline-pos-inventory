@@ -10,7 +10,7 @@
 
 **Tech Stack:** Next.js 14 (App Router), TypeScript, Tailwind CSS, Shadcn/Radix UI, Zustand, WatermelonDB, PostgreSQL + Prisma, jose JWT
 
-**Spec:** [2026-12-02-master-data-satuan-design.md](../specs/2026-12-02-master-data-satuan-design.md)
+**Spec:** [2026-12-02-master-data-units-design.md](../specs/2026-12-02-master-data-units-design.md)
 
 **Status:** Migrated from Kiro on 2026-12-12 — 42 of 42 tasks complete.
 

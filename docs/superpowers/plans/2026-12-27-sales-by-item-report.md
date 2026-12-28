@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router, TypeScript, Prisma (`$queryRaw`), PostgreSQL, Tailwind CSS, Vitest.
 
-**Spec:** `docs/superpowers/specs/2026-12-27-laporan-penjualan-item-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-27-sales-by-item-report-design.md`
 
 ## Global Constraints
 

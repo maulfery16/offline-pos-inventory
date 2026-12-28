@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router, TypeScript, Prisma, Tailwind CSS, Vitest (Node).
 
-**Spec:** `docs/superpowers/specs/2026-12-27-laporan-pembelian-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-27-purchase-report-design.md`
 
 ## Global Constraints
 

@@ -2,7 +2,7 @@
 
 > **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
 
-> Migrated from Kiro `.kiro/specs/wilayah` on 2026-12-12. Text below is verbatim; only headings were demoted one level. Implementation plan: [2026-12-03-wilayah.md](../plans/2026-12-03-wilayah.md).
+> Migrated from Kiro `.kiro/specs/wilayah` on 2026-12-12. Text below is verbatim; only headings were demoted one level. Implementation plan: [2026-12-03-regions.md](../plans/2026-12-03-regions.md).
 
 **Status:** 32 of 35 tasks complete (3 open).
 

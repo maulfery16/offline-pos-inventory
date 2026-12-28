@@ -2,7 +2,7 @@
 
 > **Catatan historis:** Dokumen ini ditulis saat arsitektur offline-first/WatermelonDB masih ada. Arsitektur tersebut sudah dihapus; implementasi aktif memakai REST API dan PostgreSQL sebagai sumber kebenaran.
 
-> Migrated from Kiro `.kiro/specs/master-pelanggan` on 2026-12-12. Text below is verbatim; only headings were demoted one level. Implementation plan: [2026-12-04-master-pelanggan.md](../plans/2026-12-04-master-pelanggan.md).
+> Migrated from Kiro `.kiro/specs/master-pelanggan` on 2026-12-12. Text below is verbatim; only headings were demoted one level. Implementation plan: [2026-12-04-master-customers.md](../plans/2026-12-04-master-customers.md).
 
 **Status:** 35 of 48 tasks complete (13 open).
 

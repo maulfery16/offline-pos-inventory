@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router, TypeScript, Prisma + PostgreSQL, Tailwind CSS, Vitest.
 
-**Spec:** `docs/superpowers/specs/2026-12-27-history-harga-jual-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-27-price-history-design.md`
 
 ## Global Constraints
 
