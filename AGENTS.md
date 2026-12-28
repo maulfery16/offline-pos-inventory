@@ -4,6 +4,10 @@
 
 Caveman mode is always active. Respond in caveman full mode every response. Never revert unless user says "stop caveman" or "normal mode".
 
+## Code Language Standard
+
+All file names, folder names, function names, component names, types, variables, routes (page and API), code comments, JSDoc, test descriptions, and developer documentation MUST use English to match standard engineering practices. Keep user-facing Indonesian UI copy, validation/toast messages, seed/demo data, and persisted data values in Indonesian unless explicitly requested otherwise.
+
 ## CodeGraph
 
 Always call `codegraph_codegraph_explore` (or `codegraph explore "<query>"` via shell) first for every task in this project, before grep/find/read or planning. This project is indexed (`.codegraph/` exists); do not skip CodeGraph. Fall back to grep/find/read only if CodeGraph fails or returns nothing relevant.
