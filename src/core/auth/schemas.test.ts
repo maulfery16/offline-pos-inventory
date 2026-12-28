@@ -171,7 +171,7 @@ describe('adminLoginSchema — Property 2 (Feature: form-validation-rhf-zod)', (
 
   /**
    * **Validates: Requirements 2.6**
-   * Property: any input with a well-formed email, non-empty password/cabang,
+   * Property: any input with a well-formed email, non-empty password/branch,
    * and a boolean rememberDevice must parse successfully.
    */
   it('accepts valid inputs', () => {
@@ -179,10 +179,10 @@ describe('adminLoginSchema — Property 2 (Feature: form-validation-rhf-zod)', (
       fc.property(
         validEmail,
         strMin(1), // password
-        strMin(1), // cabang
+        strMin(1), // branch
         fc.boolean(),
-        (email, password, cabang, rememberDevice) => {
-          const result = adminLoginSchema.safeParse({ email, password, cabang, rememberDevice });
+        (email, password, branch, rememberDevice) => {
+          const result = adminLoginSchema.safeParse({ email, password, branch, rememberDevice });
           expect(result.success).toBe(true);
         },
       ),
@@ -201,8 +201,8 @@ describe('adminLoginSchema — Property 2 (Feature: form-validation-rhf-zod)', (
         strMin(1),
         strMin(1),
         fc.boolean(),
-        (email, password, cabang, rememberDevice) => {
-          const result = adminLoginSchema.safeParse({ email, password, cabang, rememberDevice });
+        (email, password, branch, rememberDevice) => {
+          const result = adminLoginSchema.safeParse({ email, password, branch, rememberDevice });
           expect(result.success).toBe(false);
           if (!result.success) {
             const fields = result.error.issues.map((i) => i.path[0]);
@@ -219,11 +219,11 @@ describe('adminLoginSchema — Property 2 (Feature: form-validation-rhf-zod)', (
    */
   it('rejects empty password', () => {
     fc.assert(
-      fc.property(validEmail, strMin(1), fc.boolean(), (email, cabang, rememberDevice) => {
+      fc.property(validEmail, strMin(1), fc.boolean(), (email, branch, rememberDevice) => {
         const result = adminLoginSchema.safeParse({
           email,
           password: '',
-          cabang,
+          branch,
           rememberDevice,
         });
         expect(result.success).toBe(false);
@@ -237,21 +237,21 @@ describe('adminLoginSchema — Property 2 (Feature: form-validation-rhf-zod)', (
 
   /**
    * **Validates: Requirements 2.6**
-   * Property: empty cabang must always fail.
+   * Property: empty branch must always fail.
    */
-  it('rejects empty cabang', () => {
+  it('rejects empty branch', () => {
     fc.assert(
       fc.property(validEmail, strMin(1), fc.boolean(), (email, password, rememberDevice) => {
         const result = adminLoginSchema.safeParse({
           email,
           password,
-          cabang: '',
+          branch: '',
           rememberDevice,
         });
         expect(result.success).toBe(false);
         if (!result.success) {
           const fields = result.error.issues.map((i) => i.path[0]);
-          expect(fields).toContain('cabang');
+          expect(fields).toContain('branch');
         }
       }),
     );
@@ -269,8 +269,8 @@ describe('adminLoginSchema — Property 2 (Feature: form-validation-rhf-zod)', (
         strMin(1),
         // anything that is NOT a boolean
         fc.oneof(fc.integer(), fc.string(), fc.constant(null), fc.constant(undefined)),
-        (email, password, cabang, rememberDevice) => {
-          const result = adminLoginSchema.safeParse({ email, password, cabang, rememberDevice });
+        (email, password, branch, rememberDevice) => {
+          const result = adminLoginSchema.safeParse({ email, password, branch, rememberDevice });
           expect(result.success).toBe(false);
           if (!result.success) {
             const fields = result.error.issues.map((i) => i.path[0]);

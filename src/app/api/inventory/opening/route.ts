@@ -12,7 +12,7 @@ import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { isRequestIdConflict } from '@/features/inventory/idempotency';
 import { roundMoney } from '@/features/inventory/receiving';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
-import { resolveBranchPricing } from '@/features/produk/branchPricing';
+import { resolveBranchPricing } from '@/features/products/branchPricing';
 import { logError } from '@/core/observability/logger';
 import { buildPagination, parsePagination } from '@/shared/utils/pagination';
 

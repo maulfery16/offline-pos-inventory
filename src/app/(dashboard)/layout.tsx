@@ -19,7 +19,7 @@ export default function DashboardLayout({
       setAuthState('authorized');
     } else {
       setAuthState('redirecting');
-      router.replace('/masuk');
+      router.replace('/login');
     }
   }, [router]);
 

@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/core/db/prisma';
 import { requireActiveDevice } from '@/core/auth/requireRole';
-import { resolveBranchPricing } from '@/features/produk/branchPricing';
+import { resolveBranchPricing } from '@/features/products/branchPricing';
 import { logError } from '@/core/observability/logger';
 
 // GET /api/inventory/products — lightweight product/unit reference without batches.

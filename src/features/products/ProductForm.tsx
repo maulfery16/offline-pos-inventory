@@ -262,7 +262,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
         toast.success(
           mode === 'create' ? 'Produk berhasil ditambahkan' : 'Produk berhasil diperbarui',
         );
-        router.push('/produk');
+        router.push('/products');
       } catch {
         toast.error('Terjadi kesalahan jaringan');
       } finally {
@@ -289,7 +289,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
       <div className="rounded-[14px] border border-[#e2e6ec] bg-white p-8 text-center">
         <p className="text-[13px] text-[#a52b22]">{loadError}</p>
         <button
-          onClick={() => router.push('/produk')}
+          onClick={() => router.push('/products')}
           className="mt-4 text-[13px] text-[#0f6d5f] hover:underline"
         >
           Kembali ke daftar produk
@@ -354,7 +354,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
         <div className="flex items-center justify-between gap-3 px-6 py-4">
           <button
             type="button"
-            onClick={() => router.push('/produk')}
+            onClick={() => router.push('/products')}
             disabled={isSubmitting}
             className="rounded-[10px] border border-[#e2e6ec] px-5 py-2 text-[13px] text-[#5a6675] hover:border-[#182230] transition-colors disabled:opacity-50"
           >

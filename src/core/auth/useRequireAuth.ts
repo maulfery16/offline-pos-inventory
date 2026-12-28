@@ -8,7 +8,7 @@ import type { JWTPayload } from './types';
 /**
  * Client-side route guard.
  *
- * Redirects to /masuk if:
+ * Redirects to /login if:
  * - No device token exists (device not registered)
  * - No session token exists (user not logged in for this session)
  * - Session token cannot be decoded
@@ -25,7 +25,7 @@ export function useRequireAuth(allowedRoles?: string[]) {
   useEffect(() => {
     const deviceToken = getDeviceToken();
     if (!deviceToken) {
-      router.replace('/masuk');
+      router.replace('/login');
       return;
     }
 
@@ -34,7 +34,7 @@ export function useRequireAuth(allowedRoles?: string[]) {
     const legacyPayload = legacyToken ? decodeSessionToken<JWTPayload>(legacyToken) : null;
     const payload = (sessionInfo as JWTPayload | null) ?? legacyPayload;
     if (!payload) {
-      router.replace('/masuk');
+      router.replace('/login');
       return;
     }
 
@@ -44,9 +44,9 @@ export function useRequireAuth(allowedRoles?: string[]) {
         (payload.role === 'owner' && allowedRoles.includes('admin'));
       if (!allowed) {
         // Redirect to correct dashboard based on actual role
-        if (payload.role === 'kasir') router.replace('/kasir');
-        else if (payload.role === 'owner') router.replace('/laporan-laba');
-        else router.replace('/inventaris');
+        if (payload.role === 'kasir') router.replace('/pos');
+        else if (payload.role === 'owner') router.replace('/reports/profit');
+        else router.replace('/inventory');
       }
     }
   }, [router, allowedRoles]);

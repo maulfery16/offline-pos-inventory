@@ -5,7 +5,7 @@ const BRANCH_CODE = process.env.E2E_BRANCH_CODE ?? 'BGBGN';
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'admin123';
 
 async function registerDevice(page: Page, deviceName: string) {
-  await page.goto('/masuk');
+  await page.goto('/login');
   await expect(page.getByRole('heading', { name: 'Daftarkan perangkat ini' })).toBeVisible();
   await page.getByLabel('Kode Toko').fill(TENANT_CODE);
   await page.getByLabel('Kode Cabang').fill(BRANCH_CODE);
@@ -29,10 +29,10 @@ test('kasir sale via REST, shift closes, and held cart survives reload', async (
 
   // 1. Register device online and log in as cashier.
   await registerDevice(page, `E2E Kasir ${stamp}`);
-  await page.locator('#kasir').click();
+  await page.locator('#cashier').click();
   await page.getByRole('option', { name: 'Budi Santoso' }).click();
   await enterPinAndSubmit(page, '1234');
-  await expect(page).toHaveURL(/\/kasir$/);
+  await expect(page).toHaveURL(/\/pos$/);
 
   // 2. Wait for product catalog from REST, then make one cash sale.
   // Cash drawer: opening float + cash in/out.
@@ -102,29 +102,29 @@ test('admin login uses selected branch, manages cashiers, and is blocked from an
   await page.locator('#password').fill('admin123');
   await expect(page.getByLabel('Cabang')).not.toHaveText(/Semua cabang/);
   await page.getByRole('button', { name: 'Masuk ke dasbor' }).click();
-  await expect(page).toHaveURL(/\/inventaris$/);
+  await expect(page).toHaveURL(/\/inventory$/);
 
-  await page.goto('/laporan-laba');
-  await expect(page).toHaveURL(/\/inventaris$/);
-  await page.goto('/riwayat-transaksi');
-  await expect(page).toHaveURL(/\/inventaris$/);
-  await page.goto('/pengaturan/audit');
-  await expect(page).toHaveURL(/\/inventaris$/);
+  await page.goto('/reports/profit');
+  await expect(page).toHaveURL(/\/inventory$/);
+  await page.goto('/reports/transactions');
+  await expect(page).toHaveURL(/\/inventory$/);
+  await page.goto('/settings/audit');
+  await expect(page).toHaveURL(/\/inventory$/);
 
-  await page.goto('/akun/pengguna');
+  await page.goto('/account/users');
   await expect(page.getByRole('heading', { name: 'Daftar Pengguna' })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Filter role pengguna' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Tambah Kasir' })).toBeVisible();
-  await page.goto('/akun/keamanan');
+  await page.goto('/account/security');
   await expect(page.getByRole('heading', { name: 'Ganti Kata Sandi' })).toBeVisible();
 
-  await page.goto('/inventaris/opname');
+  await page.goto('/inventory/stock-count');
   await expect(page.getByText('Indomie Goreng').first()).toBeVisible({ timeout: 25_000 });
   await page.getByLabel('Scan barcode opname').fill('SKU-001');
   await page.getByLabel('Scan barcode opname').press('Enter');
   await expect(page.getByPlaceholder('Cari barang, SKU, atau batch…')).toHaveValue('SKU-001');
 
-  await page.goto('/produk');
+  await page.goto('/products');
   await page.getByLabel('Filter jenis').click();
   await page.getByPlaceholder('Cari jenis…').fill('MAKANAN');
   await expect(page.getByRole('option', { name: 'MAKANAN INSTAN' })).toBeVisible();
@@ -149,7 +149,7 @@ test('customer group discount and cashier attribution show up in POS and REST ch
   await adminPage.getByLabel('Email kerja').fill('siti@rbbl.id');
   await adminPage.locator('#password').fill('admin123');
   await adminPage.getByRole('button', { name: 'Masuk ke dasbor' }).click();
-  await expect(adminPage).toHaveURL(/\/inventaris$/);
+  await expect(adminPage).toHaveURL(/\/inventory$/);
 
   const groupRes = await adminPage.request.post('/api/customer-groups', {
     data: { code: groupCode, name: `Grup ${groupCode}`, discount: 10, priceLevel: 1 },
@@ -172,10 +172,10 @@ test('customer group discount and cashier attribution show up in POS and REST ch
   const context = await browser.newContext();
   const page = await context.newPage();
   await registerDevice(page, `E2E Discount Kasir ${stamp}`);
-  await page.locator('#kasir').click();
+  await page.locator('#cashier').click();
   await page.getByRole('option', { name: 'Budi Santoso' }).click();
   await enterPinAndSubmit(page, '1234');
-  await expect(page).toHaveURL(/\/kasir$/);
+  await expect(page).toHaveURL(/\/pos$/);
 
   const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
   await expect(product).toBeVisible({ timeout: 25_000 });
@@ -211,10 +211,10 @@ test('manual discount supports rounding and QRIS reference', async ({ browser })
   const context = await browser.newContext();
   const page = await context.newPage();
   await registerDevice(page, `E2E Manual Kasir ${stamp}`);
-  await page.locator('#kasir').click();
+  await page.locator('#cashier').click();
   await page.getByRole('option', { name: 'Budi Santoso' }).click();
   await enterPinAndSubmit(page, '1234');
-  await expect(page).toHaveURL(/\/kasir$/);
+  await expect(page).toHaveURL(/\/pos$/);
 
   const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
   await expect(product).toBeVisible({ timeout: 25_000 });
@@ -251,10 +251,10 @@ test('lost checkout response retry reuses the idempotency id and does not double
   const context = await browser.newContext();
   const page = await context.newPage();
   await registerDevice(page, `E2E Retry Kasir ${stamp}`);
-  await page.locator('#kasir').click();
+  await page.locator('#cashier').click();
   await page.getByRole('option', { name: 'Budi Santoso' }).click();
   await enterPinAndSubmit(page, '1234');
-  await expect(page).toHaveURL(/\/kasir$/);
+  await expect(page).toHaveURL(/\/pos$/);
 
   const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
   await expect(product).toBeVisible({ timeout: 25_000 });
@@ -338,7 +338,7 @@ test('legacy offline artifacts are cleaned on upgrade without clearing session o
     });
   }, deviceToken);
   const page = await context.newPage();
-  await page.goto('/masuk');
+  await page.goto('/login');
   await page.waitForFunction(async () => {
     if (localStorage.getItem('offlineCredentials') !== null) return false;
     const dbs = typeof indexedDB.databases === 'function' ? await indexedDB.databases() : [];
@@ -421,10 +421,10 @@ test('WebUSB printer profile/test-print and global barcode scanner work', async 
   const page = await context.newPage();
   const stamp = Date.now();
   await registerDevice(page, `E2E Hardware ${stamp}`);
-  await page.locator('#kasir').click();
+  await page.locator('#cashier').click();
   await page.getByRole('option', { name: 'Budi Santoso' }).click();
   await enterPinAndSubmit(page, '1234');
-  await expect(page).toHaveURL(/\/kasir$/);
+  await expect(page).toHaveURL(/\/pos$/);
   await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
   await expect(page.getByRole('status', { name: 'Printer terhubung' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Printer terhubung' })).toHaveCount(0);

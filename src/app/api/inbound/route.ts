@@ -7,8 +7,8 @@ import type { Prisma } from '@prisma/client';
 import { allocateReceiptCosts, roundMoney } from '@/features/inventory/receiving';
 import { recordMovement } from '@/features/inventory/movements';
 import { sellingPriceFromMargin } from '@/shared/utils/pricing';
-import { resolveBranchPricing } from '@/features/produk/branchPricing';
-import { recordPriceChange } from '@/features/produk/priceHistory';
+import { resolveBranchPricing } from '@/features/products/branchPricing';
+import { recordPriceChange } from '@/features/products/priceHistory';
 import { authenticateRole } from '@/core/auth/requireRole';
 import {
   isDuplicateInvoiceConflict,

@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from './client';
 
 const storage = new Map<string, string>();
-let href = 'http://localhost/kasir';
+let href = 'http://localhost/pos';
 
 beforeEach(() => {
   storage.clear();
-  href = 'http://localhost/kasir';
+  href = 'http://localhost/pos';
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => { storage.set(key, value); },
@@ -53,7 +53,7 @@ describe('apiFetch session renewal', () => {
     expect(res.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(String(fetchMock.mock.calls[1][0])).toBe('/api/auth/refresh-session');
-    expect(href).toBe('http://localhost/kasir');
+    expect(href).toBe('http://localhost/pos');
     expect(JSON.parse(storage.get('sessionInfo') ?? '{}')).toMatchObject({
       role: 'kasir',
       userId: 'u1',
@@ -71,7 +71,7 @@ describe('apiFetch session renewal', () => {
 
     expect(res.status).toBe(401);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(href).toBe('/masuk');
+    expect(href).toBe('/login');
     expect(storage.has('sessionInfo')).toBe(false);
   });
 
@@ -84,7 +84,7 @@ describe('apiFetch session renewal', () => {
 
     expect(res.status).toBe(401);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(href).toBe('http://localhost/kasir');
+    expect(href).toBe('http://localhost/pos');
     expect(storage.has('sessionInfo')).toBe(true);
   });
 });

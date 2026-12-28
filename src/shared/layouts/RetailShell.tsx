@@ -72,36 +72,36 @@ interface NavigationItem {
 // Keep the rail to ~7 rows: the five rarely-used reference tables live behind
 // one collapsible parent instead of competing with the daily pages.
 const mainNavigationItems: NavigationItem[] = [
-  { label: 'Kasir (POS)',        href: '/kasir',        icon: <ScanBarcode   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['kasir'] },
-  { label: 'Barang Masuk',       href: '/barang-masuk', icon: <PackagePlus   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
+  { label: 'Kasir (POS)',        href: '/pos',        icon: <ScanBarcode   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['kasir'] },
+  { label: 'Barang Masuk',       href: '/inbound', icon: <PackagePlus   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
   {
     label: 'Inventaris',
-    href: '/inventaris',
+    href: '/inventory',
     icon: <Boxes className="w-[18px] h-[18px]" />,
     group: 'Operasional',
     roles: ['admin'],
     badge: 'lowStock',
     children: [
-      { label: 'Ringkasan', href: '/inventaris' },
-      { label: 'Stok Opname', href: '/inventaris/opname' },
-      { label: 'Barang Keluar', href: '/inventaris/barang-keluar' },
-      { label: 'Transfer', href: '/inventaris/transfer' },
-      { label: 'Saldo Awal', href: '/inventaris/saldo-awal' },
-      { label: 'Kartu Stok', href: '/inventaris/kartu-stok' },
-      { label: 'Laporan Persediaan', href: '/inventaris/laporan' },
+      { label: 'Ringkasan', href: '/inventory' },
+      { label: 'Stok Opname', href: '/inventory/stock-count' },
+      { label: 'Barang Keluar', href: '/inventory/stock-out' },
+      { label: 'Transfer', href: '/inventory/transfer' },
+      { label: 'Saldo Awal', href: '/inventory/opening-stock' },
+      { label: 'Kartu Stok', href: '/inventory/stock-card' },
+      { label: 'Laporan Persediaan', href: '/inventory/report' },
     ],
   },
-  { label: 'Kedaluwarsa & FEFO', href: '/kedaluwarsa',  icon: <CalendarClock className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'], badge: 'expiry' },
-  { label: 'Produk',             href: '/produk',       icon: <Tag           className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
+  { label: 'Kedaluwarsa & FEFO', href: '/expiry',  icon: <CalendarClock className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'], badge: 'expiry' },
+  { label: 'Produk',             href: '/products',       icon: <Tag           className="w-[18px] h-[18px]" />, group: 'Master Data', roles: ['admin'] },
   {
     label: 'Referensi',
     icon: <Database className="w-[18px] h-[18px]" />,
     group: 'Master Data',
     roles: ['admin'],
     children: [
-      { label: 'Satuan', href: '/satuan' },
-      { label: 'Jenis',  href: '/jenis' },
-      { label: 'Merek',  href: '/merek' },
+      { label: 'Satuan', href: '/units' },
+      { label: 'Jenis',  href: '/categories' },
+      { label: 'Merek',  href: '/brands' },
     ],
   },
   {
@@ -112,8 +112,8 @@ const mainNavigationItems: NavigationItem[] = [
     // Supplier and Sales land here as their CRUD pages ship — same pattern,
     // one more child each.
     children: [
-      { label: 'Pelanggan',      href: '/pelanggan' },
-      { label: 'Grup Pelanggan', href: '/grup-pelanggan' },
+      { label: 'Pelanggan',      href: '/customers' },
+      { label: 'Grup Pelanggan', href: '/customer-groups' },
       { label: 'Supplier',       href: '/supplier' },
     ],
   },
@@ -123,32 +123,32 @@ const mainNavigationItems: NavigationItem[] = [
     group: 'Akun',
     roles: ['admin', 'owner'],
     children: [
-      { label: 'Akun Pengguna', href: '/akun/pengguna' },
-      { label: 'Keamanan Akun', href: '/akun/keamanan' },
+      { label: 'Akun Pengguna', href: '/account/users' },
+      { label: 'Keamanan Akun', href: '/account/security' },
     ],
   },
-  { label: 'Laporan Laba',       href: '/laporan-laba', icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
-  { label: 'Laporan Kas',        href: '/laporan-kas',  icon: <Banknote      className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
-  { label: 'Laporan Pembelian',  href: '/laporan-pembelian', icon: <ShoppingCart className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
-  { label: 'Laporan Master',     href: '/laporan-master', icon: <BookOpen     className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
-  { label: 'History Harga Jual', href: '/laporan-harga-jual', icon: <History className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
-  { label: 'Laporan Penjualan Item', href: '/laporan-penjualan-item', icon: <BarChart3 className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
-  { label: 'Riwayat Transaksi',  href: '/riwayat-transaksi', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Laporan Laba',       href: '/reports/profit', icon: <ChartLine     className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Laporan Kas',        href: '/reports/cash',  icon: <Banknote      className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Laporan Pembelian',  href: '/reports/purchase', icon: <ShoppingCart className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Laporan Master',     href: '/reports/master', icon: <BookOpen     className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'History Harga Jual', href: '/reports/price-history', icon: <History className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Laporan Penjualan Item', href: '/reports/sales-by-item', icon: <BarChart3 className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
+  { label: 'Riwayat Transaksi',  href: '/reports/transactions', icon: <ReceiptText className="w-[18px] h-[18px]" />, group: 'Laporan', roles: ['owner'] },
 ];
 
 // Settings sits at the bottom of the rail, next to the user card — the place
 // admins look for it — so it needs no group label of its own.
 const settingsNavigationItem: NavigationItem = {
   label: 'Pengaturan',
-  href: '/pengaturan',
+  href: '/settings',
   icon: <Settings className="w-[18px] h-[18px]" />,
   group: '',
   roles: ['owner'],
   children: [
-    { label: 'Cabang',    href: '/pengaturan/cabang' },
-    { label: 'Perangkat', href: '/pengaturan/perangkat' },
-    { label: 'Audit Log', href: '/pengaturan/audit' },
-    { label: 'Info Toko', href: '/pengaturan/info-toko' },
+    { label: 'Cabang',    href: '/settings/branches' },
+    { label: 'Perangkat', href: '/settings/devices' },
+    { label: 'Audit Log', href: '/settings/audit' },
+    { label: 'Info Toko', href: '/settings/store-info' },
   ],
 };
 
@@ -223,7 +223,7 @@ function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
       clearSessionToken();
-      router.replace('/masuk');
+      router.replace('/login');
     }
   };
 
@@ -234,7 +234,7 @@ function NavPanel({ navLabel, items, storeCard }: NavPanelProps) {
       clearAllTokens();
       await clearLegacyOfflineState({ clearHeldCart: true });
       setIsEjectOpen(false);
-      router.replace('/masuk');
+      router.replace('/login');
     }
   };
 

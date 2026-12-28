@@ -8,7 +8,7 @@ import {
   resolveBranchPricing,
   selectPriceTiers,
   unitConversionCost,
-} from '@/features/produk/branchPricing';
+} from '@/features/products/branchPricing';
 import { logError } from '@/core/observability/logger';
 
 // GET /api/pos/catalog — all master data needed by the POS screen in one call.

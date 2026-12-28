@@ -216,7 +216,7 @@ export function getAuthHeaders(): Record<string, string> {
  * Authenticated fetch wrapper for all dashboard API calls.
  * - Automatically injects the Authorization header from the stored token.
  * - On HTTP 401: tries one session refresh, retries the request, then redirects
- *   to /masuk only if the session cannot be renewed.
+ *   to /login only if the session cannot be renewed.
  * - The device token is preserved — the user only needs to re-login, not re-register.
  * - All other responses are returned as-is for the caller to handle.
  *
@@ -245,7 +245,7 @@ export async function apiFetch(
     if (response.status === 401) {
       clearSessionToken()
       // Preserve device token — user only needs to re-login, not re-register.
-      window.location.href = '/masuk'
+      window.location.href = '/login'
     }
   }
 
