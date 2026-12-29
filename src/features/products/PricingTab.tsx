@@ -101,8 +101,14 @@ export function PricingTab({ control, errors, watch, setValue, units, selectedGr
             render={({ field: f, fieldState: fs }) => (
               <NumericFormat
                 value={f.value || ''}
-                onValueChange={(v) => {
-                  const price = v.floatValue ?? 0;
+                onValueChange={(v, sourceInfo) => {
+                  // Ignore prop-sync callbacks from NumericFormat to avoid cross-field feedback loops.
+                  if (!sourceInfo.event) return;
+                  const price = v.floatValue;
+                  if (price === undefined || price <= 0) {
+                    f.onChange(0);
+                    return;
+                  }
                   f.onChange(price);
                   if (baseCost > 0) {
                     setValue('margin', marginFromSellingPrice(price, baseCost), {
@@ -143,8 +149,14 @@ export function PricingTab({ control, errors, watch, setValue, units, selectedGr
               <NumericFormat
                 id="produk-margin"
                 value={f.value ?? ''}
-                onValueChange={(v) => {
-                  const marginValue = v.floatValue ?? 0;
+                onValueChange={(v, sourceInfo) => {
+                  // Ignore prop-sync callbacks from NumericFormat to avoid cross-field feedback loops.
+                  if (!sourceInfo.event) return;
+                  const marginValue = v.floatValue;
+                  if (marginValue === undefined) {
+                    f.onChange(0);
+                    return;
+                  }
                   f.onChange(marginValue);
                   if (baseCost > 0) {
                     setValue('basePrice', sellingPriceFromMargin(baseCost, marginValue), {

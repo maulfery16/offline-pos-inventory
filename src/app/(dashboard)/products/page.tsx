@@ -13,6 +13,7 @@ import {
   ChevronsUpDown,
   Upload,
   Printer,
+  SlidersHorizontal,
 } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
 import { apiFetch } from '@/core/auth/client';
@@ -20,7 +21,7 @@ import { formatIDR } from '@/shared/utils';
 import { useAuthPayload } from '@/core/auth/useAuthPayload';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { cn } from '@/shared/utils/index';
-import { ITEM_TYPE_LABELS, ITEM_TYPE_OPTIONS, type ItemType } from '@/shared/constants/itemType';
+import { ITEM_TYPE_LABELS, type ItemType } from '@/shared/constants/itemType';
 import { PRICE_SCHEME_LABELS, type PriceScheme } from '@/shared/constants/priceScheme';
 import {
   Table,
@@ -36,9 +37,17 @@ import {
   SelectValue,
   SelectContent,
   SelectItem,
-  SearchableSelect,
 } from '@/shared/components/ui/select';
-import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import {
+  DEFAULT_PRODUCT_FILTERS,
+  PRODUCT_STATUS_LABELS,
+  ProductFilterFields,
+  type ProductFilterValues,
+  type ProductSortDir,
+  type ProductSortField,
+  type ProductStatusFilter,
+} from '@/features/products/ProductFilterFields';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -66,8 +75,6 @@ interface Product {
   quickOrder?: number | null;
   deletedAt: string | null;
 }
-const ALL = '__all__';
-
 export default function ProductsPage() {
   const auth = useAuthPayload();
   useRequireAuth(['admin']);
@@ -78,13 +85,21 @@ export default function ProductsPage() {
   const [deactivating, setDeactivating] = useState(false);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active');
+  const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>('active');
   const [itemType, setItemType] = useState('');
   const [unitId, setUnitId] = useState('');
+  const [unitLabel, setUnitLabel] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [categoryLabel, setCategoryLabel] = useState('');
   const [brandId, setBrandId] = useState('');
-  const [sortField, setSortField] = useState<'name' | 'sku' | 'defaultPrice'>('name');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [brandLabel, setBrandLabel] = useState('');
+  const [sortField, setSortField] = useState<ProductSortField>('name');
+  const [sortDir, setSortDir] = useState<ProductSortDir>('asc');
+  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [draftFilters, setDraftFilters] = useState<ProductFilterValues>(DEFAULT_PRODUCT_FILTERS);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
+  const filterPopoverRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<10 | 25 | 50>(10);
   const [pagination, setPagination] = useState<{
@@ -141,6 +156,32 @@ export default function ProductsPage() {
   useEffect(() => {
     void fetchProducts();
   }, [fetchProducts]);
+
+  useEffect(() => {
+    if (!filterPopoverOpen) return;
+    filterPopoverRef.current?.focus();
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (!target) return;
+      if (filterPopoverRef.current?.contains(target)) return;
+      if (filterButtonRef.current?.contains(target)) return;
+      if (target.closest('[data-radix-popper-content-wrapper]')) return;
+      setFilterPopoverOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
+      setFilterPopoverOpen(false);
+      filterButtonRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [filterPopoverOpen]);
+
   const handleSort = (field: 'name' | 'sku' | 'defaultPrice') => {
     if (field === sortField) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
@@ -288,18 +329,128 @@ export default function ProductsPage() {
   const isActive = (p: Product) => p.deletedAt === null;
   const startRow = pagination.total === 0 ? 0 : (page - 1) * pageSize + 1;
   const endRow = Math.min(page * pageSize, pagination.total);
-  const hasFilters =
-    Boolean(debouncedSearch || itemType || unitId || categoryId || brandId) ||
-    statusFilter !== 'active';
-  const resetFilters = () => {
-    setSearch('');
-    setDebouncedSearch('');
+  const activeFilterCount =
+    Number(statusFilter !== 'active') +
+    [itemType, unitId, categoryId, brandId].filter(Boolean).length;
+  const hasSearchOrFacetFilter = Boolean(
+    debouncedSearch || itemType || unitId || categoryId || brandId,
+  );
+
+  const updateDraftFilters = useCallback(
+    (patch: Partial<ProductFilterValues>) =>
+      setDraftFilters((prev) => ({ ...prev, ...patch })),
+    [],
+  );
+
+  const openFilterPanel = () => {
+    setDraftFilters({
+      status: statusFilter,
+      itemType,
+      unitId,
+      unitLabel,
+      categoryId,
+      categoryLabel,
+      brandId,
+      brandLabel,
+      sortField,
+      sortDir,
+    });
+    if (window.matchMedia('(min-width: 768px)').matches) {
+      setFilterSheetOpen(false);
+      setFilterPopoverOpen(true);
+    } else {
+      setFilterPopoverOpen(false);
+      setFilterSheetOpen(true);
+    }
+  };
+
+  const closeFilterPanel = (restoreFocus = true) => {
+    setFilterPopoverOpen(false);
+    setFilterSheetOpen(false);
+    if (restoreFocus) {
+      requestAnimationFrame(() => filterButtonRef.current?.focus());
+    }
+  };
+
+  const applyDraftFilters = () => {
+    setStatusFilter(draftFilters.status);
+    setItemType(draftFilters.itemType);
+    setUnitId(draftFilters.unitId);
+    setUnitLabel(draftFilters.unitLabel);
+    setCategoryId(draftFilters.categoryId);
+    setCategoryLabel(draftFilters.categoryLabel);
+    setBrandId(draftFilters.brandId);
+    setBrandLabel(draftFilters.brandLabel);
+    setSortField(draftFilters.sortField);
+    setSortDir(draftFilters.sortDir);
+    setPage(1);
+    closeFilterPanel();
+  };
+
+  const resetPanelFilters = () => {
+    setDraftFilters(DEFAULT_PRODUCT_FILTERS);
     setStatusFilter('active');
     setItemType('');
     setUnitId('');
+    setUnitLabel('');
     setCategoryId('');
+    setCategoryLabel('');
     setBrandId('');
+    setBrandLabel('');
+    setSortField('name');
+    setSortDir('asc');
+    setPage(1);
+    closeFilterPanel();
   };
+
+  const facetChips: Array<{
+    key: string;
+    label: string;
+    clearLabel: string;
+    onClear: () => void;
+  }> = [];
+  if (itemType) {
+    facetChips.push({
+      key: 'itemType',
+      label: `Tipe: ${ITEM_TYPE_LABELS[itemType as ItemType] ?? itemType}`,
+      clearLabel: 'Hapus filter tipe',
+      onClear: () => setItemType(''),
+    });
+  }
+  if (unitId) {
+    facetChips.push({
+      key: 'unitId',
+      label: `Satuan: ${unitLabel || unitId}`,
+      clearLabel: 'Hapus filter satuan',
+      onClear: () => {
+        setUnitId('');
+        setUnitLabel('');
+      },
+    });
+  }
+  if (categoryId) {
+    facetChips.push({
+      key: 'categoryId',
+      label: `Jenis: ${categoryLabel || categoryId}`,
+      clearLabel: 'Hapus filter jenis',
+      onClear: () => {
+        setCategoryId('');
+        setCategoryLabel('');
+      },
+    });
+  }
+  if (brandId) {
+    facetChips.push({
+      key: 'brandId',
+      label: `Merek: ${brandLabel || brandId}`,
+      clearLabel: 'Hapus filter merek',
+      onClear: () => {
+        setBrandId('');
+        setBrandLabel('');
+      },
+    });
+  }
+
   if (!auth || (auth.role !== 'admin' && auth.role !== 'owner')) return null;
   return (
     <div className="grid gap-6">
@@ -368,9 +519,9 @@ export default function ProductsPage() {
           onChange={(e) => void handleCsvImport(e)}
           className="hidden"
         />
-        {/* Search, status, sort */}
-        <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-[minmax(0,1fr)_10rem_11rem]">
-          <div className="col-span-2 grid gap-1 lg:col-span-1">
+        {/* Search + filter trigger */}
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+          <div className="grid min-w-0 flex-1 gap-1">
             <label htmlFor="produk-search" className="text-[12px] font-medium text-[#5a6675]">
               Cari produk
             </label>
@@ -385,16 +536,16 @@ export default function ProductsPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className={cn(
-                  'h-10 w-full rounded-[10px] border border-[#e2e6ec] bg-white pl-9 pr-10 text-[14px] text-[#182230] placeholder:text-[#5a6675]',
+                  'h-11 w-full rounded-[10px] border border-[#e2e6ec] bg-white pl-9 pr-11 text-[14px] text-[#182230] placeholder:text-[#5a6675] sm:h-10',
                   'focus:border-[#0f6d5f] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20',
-                  'transition-colors',
+                  'transition-colors [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden',
                 )}
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch('')}
-                  className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-[6px] text-[#8a94a3] transition-colors hover:text-[#5a6675]"
+                  className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-[8px] text-[#8a94a3] transition-colors hover:text-[#5a6675] sm:h-10 sm:w-10"
                   aria-label="Hapus pencarian"
                 >
                   <X className="h-4 w-4" />
@@ -402,134 +553,128 @@ export default function ProductsPage() {
               )}
             </div>
           </div>
-          <div className="grid gap-1">
-            <span className="text-[12px] font-medium text-[#5a6675]">Status</span>
-            <Select
-              value={statusFilter}
-              onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}
+          <div className="relative">
+            <button
+              ref={filterButtonRef}
+              type="button"
+              onClick={openFilterPanel}
+              aria-haspopup="dialog"
+              aria-expanded={filterPopoverOpen || filterSheetOpen}
+              aria-controls="produk-filter-panel"
+              className={cn(
+                'flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[10px] border border-[#e2e6ec] bg-white px-4 text-[14px] font-medium text-[#182230] transition-colors hover:border-[#0f6d5f] sm:h-10 sm:min-h-[40px] sm:w-auto',
+                activeFilterCount > 0 && 'border-[#0f6d5f]',
+              )}
             >
-              <SelectTrigger
-                className="h-10 min-h-0 w-full text-[14px]"
-                aria-label="Filter status produk"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="active">Aktif</SelectItem>
-                <SelectItem value="inactive">Nonaktif</SelectItem>
-                <SelectItem value="all">Semua</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid gap-1">
-            <span className="text-[12px] font-medium text-[#5a6675]">Urutkan</span>
-            <Select
-              value={`${sortField}:${sortDir}`}
-              onValueChange={(value) => {
-                const [field, dir] = value.split(':') as [typeof sortField, typeof sortDir];
-                setSortField(field);
-                setSortDir(dir);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger
-                className="h-10 min-h-0 w-full text-[14px]"
-                aria-label="Urutkan produk"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="name:asc">Nama A–Z</SelectItem>
-                <SelectItem value="name:desc">Nama Z–A</SelectItem>
-                <SelectItem value="sku:asc">Kode A–Z</SelectItem>
-                <SelectItem value="sku:desc">Kode Z–A</SelectItem>
-                <SelectItem value="defaultPrice:asc">Harga terendah</SelectItem>
-                <SelectItem value="defaultPrice:desc">Harga tertinggi</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-        {/* Facet filters */}
-        <div className="mb-5">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span
-              id="produk-filter-label"
-              className="text-[12px] font-semibold uppercase tracking-wide text-[#5a6675]"
-            >
+              <SlidersHorizontal className="h-4 w-4" />
               Filter
-            </span>
-            {hasFilters && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="rounded-[6px] px-1.5 py-0.5 text-[12px] font-medium text-[#5a6675] transition-colors hover:text-[#182230]"
+              {activeFilterCount > 0 && (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0f6d5f] px-1.5 text-[12px] font-semibold tabular-nums text-white">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+
+            {filterPopoverOpen && (
+              <div
+                id="produk-filter-panel"
+                ref={filterPopoverRef}
+                role="dialog"
+                aria-label="Filter produk"
+                tabIndex={-1}
+                className="absolute right-0 top-full z-40 mt-2 max-h-[calc(100dvh-8rem)] w-[420px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[14px] border border-[#e2e6ec] bg-white shadow-lg focus:outline-none"
               >
-                Hapus filter
-              </button>
+                <div className="flex items-center justify-between border-b border-[#e2e6ec] px-4 py-3">
+                  <div>
+                    <h3 className="m-0 text-[15px] font-semibold text-[#182230]">
+                      Filter produk
+                    </h3>
+                    <p className="m-0 mt-0.5 text-[12px] text-[#5a6675]">
+                      Atur status, urutan, dan kategori tampilan.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => closeFilterPanel()}
+                    aria-label="Tutup filter"
+                    className="flex h-11 w-11 flex-none items-center justify-center rounded-[10px] text-[#5a6675] transition-colors hover:bg-[#f7f8fa] hover:text-[#182230]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="px-4 py-4">
+                  <ProductFilterFields
+                    idPrefix="produk-popover-filter"
+                    value={draftFilters}
+                    onChange={updateDraftFilters}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 border-t border-[#e2e6ec] bg-[#f7f8fa] px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={resetPanelFilters}
+                    className="min-h-[44px] rounded-[10px] border border-[#e2e6ec] bg-white px-4 text-[14px] font-medium text-[#5a6675] transition-colors hover:border-[#182230] hover:text-[#182230]"
+                  >
+                    Reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applyDraftFilters}
+                    className="min-h-[44px] rounded-[10px] bg-[#0f6d5f] px-5 text-[14px] font-medium text-white transition-opacity hover:opacity-90"
+                  >
+                    Terapkan
+                  </button>
+                </div>
+              </div>
             )}
           </div>
-          <div
-            role="group"
-            aria-labelledby="produk-filter-label"
-            className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4"
+        </div>
+
+        {/* Active filter chips */}
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span
+            className={cn(
+              'inline-flex h-10 items-center rounded-full border border-[#cbd2dc] bg-[#f7f8fa] px-3 text-[12px] font-medium text-[#5a6675]',
+              statusFilter !== 'active' && 'gap-1 pr-1',
+            )}
           >
-            <div className="grid gap-1">
-              <span className="text-[12px] font-medium text-[#5a6675]">Tipe</span>
-              <SearchableSelect
-                value={itemType || ALL}
-                onValueChange={(value) => setItemType(value === ALL ? '' : value)}
-                ariaLabel="Filter tipe item"
-                searchPlaceholder="Cari tipe…"
-                options={[
-                  { value: ALL, label: 'Semua tipe' },
-                  ...ITEM_TYPE_OPTIONS.map((opt) => ({ value: opt.value as string, label: opt.label })),
-                ]}
-                className="h-10 min-h-0 w-full text-[14px]"
-              />
-            </div>
-            <div className="grid gap-1">
-              <span className="text-[12px] font-medium text-[#5a6675]">Satuan</span>
-              <AsyncSearchableSelect<{ id: string; code: string; name: string | null }>
-                endpoint="/api/units"
-                value={unitId || ALL}
-                onValueChange={(value) => setUnitId(value === ALL ? '' : value)}
-                ariaLabel="Filter satuan"
-                searchPlaceholder="Cari satuan…"
-                leadingOptions={[{ value: ALL, label: 'Semua satuan' }]}
-                mapOption={(u) => ({
-                  value: u.id,
-                  label: u.name ? `${u.code} · ${u.name}` : u.code,
-                })}
-                className="h-10 min-h-0 w-full text-[14px]"
-              />
-            </div>
-            <div className="grid gap-1">
-              <span className="text-[12px] font-medium text-[#5a6675]">Jenis</span>
-              <AsyncSearchableSelect<{ id: string; name: string }>
-                endpoint="/api/categories"
-                value={categoryId || ALL}
-                onValueChange={(value) => setCategoryId(value === ALL ? '' : value)}
-                ariaLabel="Filter jenis"
-                searchPlaceholder="Cari jenis…"
-                leadingOptions={[{ value: ALL, label: 'Semua jenis' }]}
-                mapOption={(c) => ({ value: c.id, label: c.name })}
-                className="h-10 min-h-0 w-full text-[14px]"
-              />
-            </div>
-            <div className="grid gap-1">
-              <span className="text-[12px] font-medium text-[#5a6675]">Merek</span>
-              <AsyncSearchableSelect<{ id: string; name: string }>
-                endpoint="/api/brands"
-                value={brandId || ALL}
-                onValueChange={(value) => setBrandId(value === ALL ? '' : value)}
-                ariaLabel="Filter merek"
-                searchPlaceholder="Cari merek…"
-                leadingOptions={[{ value: ALL, label: 'Semua merek' }]}
-                mapOption={(b) => ({ value: b.id, label: b.name })}
-                className="h-10 min-h-0 w-full text-[14px]"
-              />
-            </div>
-          </div>
+            Status: {PRODUCT_STATUS_LABELS[statusFilter]}
+            {statusFilter !== 'active' && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('active')}
+                aria-label="Kembalikan status ke Aktif"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[#5a6675] transition-colors hover:bg-[#e8ecf2] hover:text-[#182230]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </span>
+          {facetChips.map((chip) => (
+            <span
+              key={chip.key}
+              className="inline-flex h-10 items-center gap-1 rounded-full border border-[#cbd2dc] bg-[#f7f8fa] pl-3 pr-1 text-[12px] font-medium text-[#5a6675]"
+            >
+              {chip.label}
+              <button
+                type="button"
+                onClick={chip.onClear}
+                aria-label={chip.clearLabel}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[#5a6675] transition-colors hover:bg-[#e8ecf2] hover:text-[#182230]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          ))}
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={resetPanelFilters}
+              className="min-h-[40px] rounded-[8px] px-2 text-[12px] font-medium text-[#5a6675] transition-colors hover:text-[#182230]"
+            >
+              Reset filter
+            </button>
+          )}
         </div>
         <p className="sr-only" role="status" aria-live="polite">
           {loading
@@ -547,12 +692,38 @@ export default function ProductsPage() {
         ) : products.length === 0 ? (
           <div className="grid justify-items-center gap-3 py-12">
             <p className="m-0 text-center text-[14px] text-[#5a6675]">
-              {debouncedSearch || itemType || unitId || categoryId || brandId
+              {hasSearchOrFacetFilter
                 ? `Tidak ada produk yang cocok dengan filter${debouncedSearch ? ` "${debouncedSearch}"` : ''}.`
                 : statusFilter === 'inactive'
                   ? 'Tidak ada produk nonaktif.'
-                  : 'Belum ada produk. Klik \u201cTambah Produk\u201d untuk mulai.'}
+                  : statusFilter === 'all'
+                    ? 'Belum ada produk. Klik \u201cTambah Produk\u201d untuk mulai.'
+                    : 'Tidak ada produk aktif untuk ditampilkan.'}
             </p>
+            {(statusFilter === 'active' || activeFilterCount > 0) && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {statusFilter === 'active' && (
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    className="min-h-[44px] rounded-[10px] border border-[#0f6d5f] px-4 text-[14px] font-medium text-[#0f6d5f] transition-colors hover:bg-[#e2f2ee]"
+                  >
+                    {debouncedSearch
+                      ? 'Cari juga di produk nonaktif'
+                      : 'Tampilkan produk nonaktif juga'}
+                  </button>
+                )}
+                {activeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={resetPanelFilters}
+                    className="min-h-[44px] rounded-[10px] border border-[#e2e6ec] px-4 text-[14px] font-medium text-[#5a6675] transition-colors hover:border-[#182230] hover:text-[#182230]"
+                  >
+                    Reset filter
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <>
@@ -838,6 +1009,68 @@ export default function ProductsPage() {
           </>
         )}
       </div>
+
+      {/* Mobile filter bottom sheet */}
+      <DialogPrimitive.Root
+        open={filterSheetOpen}
+        onOpenChange={(open) => {
+          if (open) setFilterSheetOpen(true);
+          else closeFilterPanel();
+        }}
+      >
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgba(15,22,33,0.5)] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+          <DialogPrimitive.Content
+            id="produk-filter-panel"
+            className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full flex-col gap-0 rounded-t-[14px] border border-b-0 border-[#e2e6ec] bg-white p-0 shadow-lg focus:outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-bottom-full data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom-full"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-[#e2e6ec] px-4 py-3">
+              <div className="min-w-0">
+                <DialogPrimitive.Title className="m-0 text-[15px] font-semibold text-[#182230]">
+                  Filter produk
+                </DialogPrimitive.Title>
+                <DialogPrimitive.Description className="m-0 mt-0.5 text-[12px] text-[#5a6675]">
+                  Atur status, urutan, dan kategori tampilan.
+                </DialogPrimitive.Description>
+              </div>
+              <DialogPrimitive.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Tutup filter"
+                  className="flex h-11 w-11 flex-none items-center justify-center rounded-[10px] text-[#5a6675] transition-colors hover:bg-[#f7f8fa] hover:text-[#182230]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </DialogPrimitive.Close>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+              <ProductFilterFields
+                idPrefix="produk-sheet-filter"
+                value={draftFilters}
+                onChange={updateDraftFilters}
+              />
+            </div>
+            <div className="border-t border-[#e2e6ec] bg-[#f7f8fa] px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={resetPanelFilters}
+                  className="min-h-[44px] flex-1 rounded-[10px] border border-[#e2e6ec] bg-white px-4 text-[14px] font-medium text-[#5a6675] transition-colors hover:border-[#182230] hover:text-[#182230]"
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={applyDraftFilters}
+                  className="min-h-[44px] flex-1 rounded-[10px] bg-[#0f6d5f] px-4 text-[14px] font-medium text-white transition-opacity hover:opacity-90"
+                >
+                  Terapkan
+                </button>
+              </div>
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
 
       <AlertDialog
         open={deactivateTarget !== null}
