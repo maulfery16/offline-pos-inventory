@@ -19,7 +19,7 @@ CSV-only export makes owners and accountants work too hard: Indonesian Excel oft
 ## Non-Goals
 
 - No server-side export endpoints, no email scheduling, no PDF library.
-- No new export on stock overview, expiry, inbound history, or operational document histories.
+- No new export on inbound history or operational document histories (stock overview and expiry are added by `2026-12-29-inventory-surface-exports-design.md`).
 - No redesign of the specialized profit print sheet or stock-count count sheet.
 
 ## Constraints

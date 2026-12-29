@@ -139,3 +139,95 @@ test('owner downloads cash report CSV/XLSX and prints one titled sheet', async (
 
   await context.close();
 });
+
+test('owner exports stock overview with the active tab and numeric XLSX cells', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await installPrintMock(page);
+  await registerAndLoginOwner(page, `E2E Export Stok ${Date.now()}`);
+
+  await page.goto('/inventory');
+  await expect(page.getByRole('heading', { name: 'Daftar stok cabang' })).toBeVisible();
+
+  const xlsx = await downloadWithMenu(page, /Excel \(\.xlsx\)/);
+  expect(xlsx.filename).toMatch(/^stok-cabang-all-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const workbook = XLSX.read(await readFile(xlsx.path), { type: 'buffer' });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 });
+  const headerIndex = rows.findIndex((row) => row.includes('Tersedia'));
+  expect(headerIndex).toBeGreaterThanOrEqual(0);
+  expect(
+    rows
+      .slice(headerIndex + 1)
+      .some((row) => typeof row[4] === 'number' && typeof row[5] === 'number'),
+  ).toBe(true);
+
+  await page.getByRole('tab', { name: /Menipis/ }).click();
+  const csv = await downloadWithMenu(page, /CSV \(\.csv\)/);
+  expect(csv.filename).toMatch(/^stok-cabang-low-\d{4}-\d{2}-\d{2}\.csv$/);
+  const csvText = await readFile(csv.path, 'utf8');
+  expect(csvText.startsWith('\uFEFF')).toBe(true);
+  expect(csvText).toContain('Filter;Menipis');
+  expect(csvText).toContain(
+    'SKU;Produk;Kategori;Rak;Tersedia;Reorder;Status;Sisa Hari Kedaluwarsa',
+  );
+
+  await page.getByRole('button', { name: 'Ekspor' }).click();
+  await page.getByRole('menuitem', { name: /Cetak \/ PDF/ }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __printHtml: string }).__printHtml), {
+      timeout: 15_000,
+    })
+    .toContain('Daftar stok cabang');
+  const html = await page.evaluate(
+    () => (window as unknown as { __printHtml: string }).__printHtml,
+  );
+  expect(html).toContain('<th>SKU</th>');
+  expect(html).toContain('window.print()');
+
+  await context.close();
+});
+
+test('owner exports expiry batches with the active range and sort', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await installPrintMock(page);
+  await registerAndLoginOwner(page, `E2E Export Expiry ${Date.now()}`);
+
+  await page.goto('/expiry');
+  await expect(page.getByRole('heading', { name: 'Batch menurut urutan FEFO' })).toBeVisible();
+  await page.getByRole('button', { name: 'Semua batch', exact: true }).click();
+
+  const csv = await downloadWithMenu(page, /CSV \(\.csv\)/);
+  expect(csv.filename).toMatch(/^laporan-kedaluwarsa-all-\d{4}-\d{2}-\d{2}\.csv$/);
+  const csvText = await readFile(csv.path, 'utf8');
+  expect(csvText.startsWith('\uFEFF')).toBe(true);
+  expect(csvText).toContain('Rentang;Semua batch');
+  expect(csvText).toContain('Urutan;FEFO (terdekat dulu)');
+  expect(csvText).toContain(
+    'SKU;Produk;Batch;Kedaluwarsa;Sisa Hari;Stok;HPP Satuan;Nilai HPP;Status;Diblokir',
+  );
+
+  const xlsx = await downloadWithMenu(page, /Excel \(\.xlsx\)/);
+  expect(xlsx.filename).toMatch(/^laporan-kedaluwarsa-all-.*\.xlsx$/);
+  const workbook = XLSX.read(await readFile(xlsx.path), { type: 'buffer' });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 });
+  expect(rows[0]).toEqual(['Cabang', expect.any(String)]);
+  expect(rows.some((row) => row.includes('Kedaluwarsa'))).toBe(true);
+
+  await page.getByRole('button', { name: 'Ekspor' }).click();
+  await page.getByRole('menuitem', { name: /Cetak \/ PDF/ }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __printHtml: string }).__printHtml), {
+      timeout: 15_000,
+    })
+    .toContain('Laporan kedaluwarsa batch');
+  const html = await page.evaluate(
+    () => (window as unknown as { __printHtml: string }).__printHtml,
+  );
+  expect(html).toContain('<th>Status</th>');
+  expect(html).toContain('window.print()');
+
+  await context.close();
+});

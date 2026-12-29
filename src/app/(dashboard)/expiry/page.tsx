@@ -10,6 +10,11 @@ import { notifyInventoryChanged } from '@/features/inventory/events';
 import { apiFetch, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
+import { fetchAllExpiryExportData } from '@/features/inventory/expiryRows';
+import { buildExpiryExport } from '@/features/inventory/expiryExport';
 
 interface Batch {
   id: string;
@@ -84,6 +89,7 @@ export default function ExpiryPage() {
   const [tick, setTick] = useState(0);
   const [pendingBlock, setPendingBlock] = useState<Set<string>>(new Set());
   const [log, setLog] = useState<string[]>([]);
+  const { exporting, run } = useExportDocument();
 
   useEffect(() => {
     setPage(1);
@@ -123,6 +129,23 @@ export default function ExpiryPage() {
   }, [page, pageSize, range, sort, blockedPage, blockedPageSize, tick]);
 
   const refetch = () => setTick((value) => value + 1);
+
+  const exportReport = (format: ExportFormat) =>
+    run(format, async () => {
+      const snapshotRange = range;
+      const snapshotSort = sort;
+      const { rows, blocked } = await fetchAllExpiryExportData({
+        range: snapshotRange,
+        sort: snapshotSort,
+      });
+      return buildExpiryExport({
+        branchName,
+        range: snapshotRange,
+        sort: snapshotSort,
+        rows,
+        blocked,
+      });
+    });
 
   const batches: Batch[] = (data?.data ?? []).map((b) => ({
     id: b.id,
@@ -300,7 +323,14 @@ export default function ExpiryPage() {
           <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
             <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
               <h2 className="m-0 text-[15px] font-semibold">Batch menurut urutan FEFO</h2>
-              <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">{pagination.total} batch</span>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">{pagination.total} batch</span>
+                <ExportMenu
+                  onExport={exportReport}
+                  disabled={!data || isLoading || Boolean(error)}
+                  busy={exporting !== null}
+                />
+              </div>
             </div>
             <div className="p-4 lg:p-5 grid gap-4">
               <div className="flex items-center justify-between gap-3 flex-wrap">
