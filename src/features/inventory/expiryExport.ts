@@ -3,6 +3,7 @@
  */
 import type { ExportDocument } from '@/shared/export/document';
 import { wibDay } from './expiryGuard';
+import { expiryDateOnly, expiryDaysLeft, expiryStatus } from './expiryDisplay';
 import type {
   ExpiryBlockedRow,
   ExpiryExportRow,
@@ -32,31 +33,6 @@ const SORT_LABEL: Record<ExpirySort, string> = {
   value: 'Nilai HPP terbesar',
 };
 
-function dateOnly(value: string): string | null {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toISOString().slice(0, 10);
-}
-
-function daysUntil(expiryDate: string, today: string): number | null {
-  const expiry = dateOnly(expiryDate);
-  if (!expiry) return null;
-  const expiryMs = Date.parse(`${expiry}T00:00:00Z`);
-  const todayMs = Date.parse(`${today}T00:00:00Z`);
-  if (!Number.isFinite(expiryMs) || !Number.isFinite(todayMs)) return null;
-  return Math.round((expiryMs - todayMs) / 86400000);
-}
-
-function statusLabel(isBlocked: boolean, days: number | null): string {
-  if (isBlocked) return 'Diblokir';
-  if (days === null) return 'Tidak diketahui';
-  if (days < 0) return 'Kritis';
-  if (days === 0) return 'Hari terakhir';
-  if (days <= 7) return 'Prioritas';
-  if (days <= 30) return 'Perhatian';
-  return 'Normal';
-}
-
 export function buildExpiryExport(input: ExpiryExportInput): ExportDocument {
   const today = input.today ?? wibDay(new Date());
   const sections: ExportDocument['sections'] = [
@@ -74,8 +50,8 @@ export function buildExpiryExport(input: ExpiryExportInput): ExportDocument {
         'Stok', 'HPP Satuan', 'Nilai HPP', 'Status', 'Diblokir',
       ],
       rows: input.rows.map((row) => {
-        const expiry = dateOnly(row.expiryDate) ?? row.expiryDate;
-        const days = daysUntil(row.expiryDate, today);
+        const expiry = expiryDateOnly(row.expiryDate) ?? row.expiryDate;
+        const days = expiryDaysLeft(row.expiryDate, today);
         return [
           row.sku,
           row.productName,
@@ -85,7 +61,7 @@ export function buildExpiryExport(input: ExpiryExportInput): ExportDocument {
           row.currentQty,
           row.unitCost,
           row.currentQty * row.unitCost,
-          statusLabel(row.isBlocked, days),
+          expiryStatus(row.isBlocked, days).label,
           row.isBlocked ? 'Ya' : 'Tidak',
         ];
       }),

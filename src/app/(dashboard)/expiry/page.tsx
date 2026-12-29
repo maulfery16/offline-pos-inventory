@@ -15,6 +15,12 @@ import type { ExportFormat } from '@/shared/export/browser';
 import { useExportDocument } from '@/shared/export/useExportDocument';
 import { fetchAllExpiryExportData } from '@/features/inventory/expiryRows';
 import { buildExpiryExport } from '@/features/inventory/expiryExport';
+import {
+  expiryDateOnly,
+  expiryDaysLeft,
+  expiryStatus,
+  type ExpiryStatusKey,
+} from '@/features/inventory/expiryDisplay';
 
 interface Batch {
   id: string;
@@ -57,8 +63,16 @@ interface ExpiryResponse {
   blockedPagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
-const daysLeftAt = (iso: string, now: number) =>
-  Math.round((new Date(iso + 'T00:00:00').getTime() - now) / 86400000);
+const STATUS_CHIP: Record<ExpiryStatusKey, string> = {
+  blocked: 'bg-[#101828] text-white',
+  critical: 'bg-[#fbe8e5] text-[#a52b22]',
+  last_day: 'bg-[#fbe8e5] text-[#a52b22]',
+  priority: 'bg-[#fbe8e5] text-[#a52b22]',
+  attention: 'bg-[#fdf0da] text-[#8a5300]',
+  normal: 'bg-[#e3f4e9] text-[#136b3f]',
+  unknown: 'bg-[#f7f8fa] text-[#5a6675]',
+};
+
 type Range = '7' | '14' | '30' | 'all';
 type Sort = 'fefo' | 'latest' | 'value';
 
@@ -75,7 +89,7 @@ export default function ExpiryPage() {
     const interval = setInterval(() => setNow(Date.now()), 60 * 60 * 1000);
     return () => clearInterval(interval);
   }, []);
-  const daysLeft = (iso: string) => daysLeftAt(iso, now);
+  const daysLeft = (iso: string) => expiryDaysLeft(iso, now);
 
   const [range, setRange] = useState<Range>('30');
   const [sort, setSort] = useState<Sort>('fefo');
@@ -152,7 +166,7 @@ export default function ExpiryPage() {
     sku: b.sku,
     name: b.productName ?? b.batchNumber ?? 'Produk',
     batch: b.batchNumber ?? '',
-    expiry: new Date(b.expiryDate).toISOString().split('T')[0],
+    expiry: expiryDateOnly(b.expiryDate) ?? b.expiryDate,
     branch: branchName,
     qty: b.currentQty,
     cost: b.unitCost,
@@ -176,13 +190,8 @@ export default function ExpiryPage() {
     { key: 'later', label: '>30 hari', tone: 'calm' },
   ];
   const getStatus = (batch: Batch) => {
-    const days = daysLeft(batch.expiry);
-    if (batch.blocked) return { chip: 'bg-[#101828] text-white', text: 'Diblokir' };
-    if (days < 0) return { chip: 'bg-[#fbe8e5] text-[#a52b22]', text: 'Kritis' };
-    if (days === 0) return { chip: 'bg-[#fbe8e5] text-[#a52b22]', text: 'Hari terakhir' };
-    if (days <= 7) return { chip: 'bg-[#fbe8e5] text-[#a52b22]', text: 'Prioritas' };
-    if (days <= 30) return { chip: 'bg-[#fdf0da] text-[#8a5300]', text: 'Perhatian' };
-    return { chip: 'bg-[#e3f4e9] text-[#136b3f]', text: 'Normal' };
+    const status = expiryStatus(batch.blocked, daysLeft(batch.expiry));
+    return { chip: STATUS_CHIP[status.key], text: status.label };
   };
   const setBatchBlocked = async (id: string, blocked: boolean) => {
     if (pendingBlock.has(id)) return;
@@ -403,8 +412,8 @@ export default function ExpiryPage() {
                           <td className="p-2.5">
                             {new Date(batch.expiry + 'T00:00:00').toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}
                           </td>
-                          <td className={cn('p-2.5 text-right tabular-nums', days <= 7 ? 'text-[#a52b22] font-semibold' : '')}>
-                            {days < 0 ? `Lewat ${Math.abs(days)} hari` : days === 0 ? 'Hari ini' : `${days} hari`}
+                          <td className={cn('p-2.5 text-right tabular-nums', days !== null && days <= 7 ? 'text-[#a52b22] font-semibold' : '')}>
+                            {days === null ? '—' : days < 0 ? `Lewat ${Math.abs(days)} hari` : days === 0 ? 'Hari ini' : `${days} hari`}
                           </td>
                           <td className="p-2.5">{batch.branch}</td>
                           <td className="p-2.5 text-right tabular-nums">{batch.qty}</td>
