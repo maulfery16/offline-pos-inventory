@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { serializeCsv } from '@/shared/export/document';
-import { buildProfitExport } from '../profitExport';
+import { buildProfitExport, isProfitExportCurrent } from '../profitExport';
 
 describe('buildProfitExport', () => {
   it('exports summary and product rows with escaped semicolon CSV', () => {
@@ -30,5 +30,24 @@ describe('buildProfitExport', () => {
     expect(csv).toContain('Total Penjualan;50000');
     expect(csv).toContain('SKU;Nama Produk;Qty;Penjualan;HPP;Laba Kotor');
     expect(csv).toContain(`SKU-1;"'=SUM(1,2); Gula";2;50000;20000;30000`);
+  });
+});
+
+describe('isProfitExportCurrent', () => {
+  const base = {
+    loadedKey: '2026-12-01|2026-12-31|all',
+    currentKey: '2026-12-01|2026-12-31|all',
+    isLoading: false,
+    isError: false,
+    hasData: true,
+  };
+
+  it('allows export only when loaded summary matches the active filters', () => {
+    expect(isProfitExportCurrent(base)).toBe(true);
+    expect(isProfitExportCurrent({ ...base, currentKey: '2026-12-02|2026-12-31|all' })).toBe(false);
+    expect(isProfitExportCurrent({ ...base, loadedKey: null })).toBe(false);
+    expect(isProfitExportCurrent({ ...base, isLoading: true })).toBe(false);
+    expect(isProfitExportCurrent({ ...base, isError: true })).toBe(false);
+    expect(isProfitExportCurrent({ ...base, hasData: false })).toBe(false);
   });
 });

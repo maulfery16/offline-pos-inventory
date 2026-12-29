@@ -27,6 +27,22 @@ export interface ProfitExportInput {
   items: ProfitExportItem[];
 }
 
+/** Returns true only when the loaded profit summary matches the active filters. */
+export function isProfitExportCurrent(input: {
+  loadedKey: string | null;
+  currentKey: string;
+  isLoading: boolean;
+  isError: boolean;
+  hasData: boolean;
+}): boolean {
+  return (
+    input.hasData &&
+    !input.isLoading &&
+    !input.isError &&
+    input.loadedKey === input.currentKey
+  );
+}
+
 /** Builds the shared export document for the profit report. */
 export function buildProfitExport(input: ProfitExportInput): ExportDocument {
   const margin = Number(input.grossMarginPct);

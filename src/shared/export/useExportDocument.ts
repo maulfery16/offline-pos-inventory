@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ExportDocument } from './document';
 import {
@@ -10,42 +10,35 @@ import {
   writePrintDocument,
   type ExportFormat,
 } from './browser';
+import { runExportDocument } from './runner';
 
 /** Shared export runner: handles busy state, async document build, print popup, and errors. */
 export function useExportDocument() {
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
+  const busyRef = useRef(false);
 
   const run = useCallback(
     async (
       format: ExportFormat,
       build: () => Promise<ExportDocument | null> | ExportDocument | null,
     ) => {
-      if (exporting) return;
-      // Open print tab before awaiting data so browsers treat it as part of the click.
-      const printWindow = format === 'print' ? openPrintWindow() : null;
-      if (format === 'print' && !printWindow) {
-        toast.error('Popup diblokir. Izinkan popup untuk mencetak laporan.');
-        return;
-      }
-
+      if (busyRef.current) return;
+      busyRef.current = true;
       setExporting(format);
       try {
-        const doc = await build();
-        if (!doc) {
-          printWindow?.close();
-          return;
-        }
-        if (format === 'csv') downloadCsvDocument(doc);
-        else if (format === 'xlsx') await downloadXlsxDocument(doc);
-        else writePrintDocument(printWindow!, doc);
-      } catch (error) {
-        printWindow?.close();
-        toast.error(error instanceof Error ? error.message : 'Gagal mengekspor laporan. Coba lagi.');
+        await runExportDocument(format, build, {
+          openPrintWindow,
+          downloadCsv: downloadCsvDocument,
+          downloadXlsx: downloadXlsxDocument,
+          writePrint: writePrintDocument,
+          notifyError: (message) => toast.error(message),
+        });
       } finally {
+        busyRef.current = false;
         setExporting(null);
       }
     },
-    [exporting],
+    [],
   );
 
   return { exporting, run };

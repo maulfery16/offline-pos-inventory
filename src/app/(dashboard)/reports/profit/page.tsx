@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
@@ -15,7 +15,7 @@ import {
   fetchAllProfitProducts,
   fetchAllProfitShifts,
 } from '@/features/reports/profitPrint';
-import { buildProfitExport } from '@/features/reports/profitExport';
+import { buildProfitExport, isProfitExportCurrent } from '@/features/reports/profitExport';
 import { ExportMenu } from '@/shared/components/ExportMenu';
 import type { ExportFormat } from '@/shared/export/browser';
 import { useExportDocument } from '@/shared/export/useExportDocument';
@@ -114,6 +114,13 @@ export default function ProfitReportPage() {
   const [productPageSize, setProductPageSize] = useState<PageSize>(10);
   const [isPrinting, setIsPrinting] = useState(false);
   const { exporting, run } = useExportDocument();
+  const loadedKeyRef = useRef<string | null>(null);
+  const filterKey = `${from}|${to}|${branchScope}`;
+  const filterKeyRef = useRef(filterKey);
+
+  useEffect(() => {
+    filterKeyRef.current = filterKey;
+  }, [filterKey]);
 
   const fetchShiftHistory = () => {
     if (sessionInfo?.role !== 'owner') return;
@@ -143,6 +150,7 @@ export default function ProfitReportPage() {
     if (!from || !to) return;
     setIsLoadingReport(true);
     setIsErrorReport(false);
+    const requestKey = `${from}|${to}|${branchScope}`;
     const qs = new URLSearchParams({
       from,
       to,
@@ -155,8 +163,14 @@ export default function ProfitReportPage() {
         if (!res.ok) throw new Error('Non-OK response');
         return res.json();
       })
-      .then((json: ReportData) => setReportData(json))
-      .catch(() => setIsErrorReport(true))
+      .then((json: ReportData) => {
+        setReportData(json);
+        loadedKeyRef.current = requestKey;
+      })
+      .catch(() => {
+        loadedKeyRef.current = null;
+        setIsErrorReport(true);
+      })
       .finally(() => setIsLoadingReport(false));
   };
 
@@ -188,29 +202,69 @@ export default function ProfitReportPage() {
 
   const exportReport = (format: ExportFormat) => {
     if (format === 'print') return printReport();
+    const snapshot = reportData;
+    const exportFrom = from;
+    const exportTo = to;
+    const exportBranchScope = branchScope;
+    const exportKey = `${exportFrom}|${exportTo}|${exportBranchScope}`;
+    if (
+      !snapshot ||
+      !exportFrom ||
+      !exportTo ||
+      !isProfitExportCurrent({
+        loadedKey: loadedKeyRef.current,
+        currentKey: exportKey,
+        isLoading: isLoadingReport,
+        isError: isErrorReport,
+        hasData: true,
+      })
+    ) {
+      return Promise.resolve();
+    }
     return run(format, async () => {
-      if (!reportData || !from || !to) return null;
       const allItems = await fetchAllProfitProducts({
-        from,
-        to,
-        allBranches: branchScope === 'all',
+        from: exportFrom,
+        to: exportTo,
+        allBranches: exportBranchScope === 'all',
       });
+      if (filterKeyRef.current !== exportKey || loadedKeyRef.current !== exportKey) {
+        return null;
+      }
       return buildProfitExport({
-        from,
-        to,
-        totalRevenue,
-        totalRounding,
-        totalCOGS,
-        grossProfit,
-        grossMarginPct: reportData.grossMarginPct,
-        transactionCount: trxCount,
+        from: exportFrom,
+        to: exportTo,
+        totalRevenue: snapshot.totalRevenue,
+        totalRounding: snapshot.totalRounding ?? 0,
+        totalCOGS: snapshot.totalCOGS,
+        grossProfit: snapshot.grossProfit,
+        grossMarginPct: snapshot.grossMarginPct,
+        transactionCount: snapshot.transactionCount,
         items: allItems,
       });
     });
   };
 
   const printReport = async () => {
-    if (!reportData || !from || !to || isPrinting) return;
+    const snapshot = reportData;
+    const exportFrom = from;
+    const exportTo = to;
+    const exportBranchScope = branchScope;
+    const exportKey = `${exportFrom}|${exportTo}|${exportBranchScope}`;
+    if (
+      !snapshot ||
+      !exportFrom ||
+      !exportTo ||
+      isPrinting ||
+      !isProfitExportCurrent({
+        loadedKey: loadedKeyRef.current,
+        currentKey: exportKey,
+        isLoading: isLoadingReport,
+        isError: isErrorReport,
+        hasData: true,
+      })
+    ) {
+      return;
+    }
     setIsPrinting(true);
     // Open before fetching so the browser treats the new tab as part of the click gesture.
     const win = window.open('', '_blank', 'width=1100,height=800');
@@ -221,19 +275,27 @@ export default function ProfitReportPage() {
     }
     try {
       const [allProducts, allShifts] = await Promise.all([
-        fetchAllProfitProducts({ from, to, allBranches: branchScope === 'all' }),
-        fetchAllProfitShifts({ allBranches: branchScope === 'all' }),
+        fetchAllProfitProducts({
+          from: exportFrom,
+          to: exportTo,
+          allBranches: exportBranchScope === 'all',
+        }),
+        fetchAllProfitShifts({ allBranches: exportBranchScope === 'all' }),
       ]);
+      if (filterKeyRef.current !== exportKey || loadedKeyRef.current !== exportKey) {
+        win.close();
+        return;
+      }
       const html = buildProfitSheetHtml({
-        from,
-        to,
-        scopeLabel: branchScope === 'all' ? 'Semua cabang' : 'Cabang ini',
-        totalRevenue,
-        totalRounding,
-        totalCOGS,
-        grossProfit,
-        grossMarginPct: reportData.grossMarginPct,
-        transactionCount: trxCount,
+        from: exportFrom,
+        to: exportTo,
+        scopeLabel: exportBranchScope === 'all' ? 'Semua cabang' : 'Cabang ini',
+        totalRevenue: snapshot.totalRevenue,
+        totalRounding: snapshot.totalRounding ?? 0,
+        totalCOGS: snapshot.totalCOGS,
+        grossProfit: snapshot.grossProfit,
+        grossMarginPct: snapshot.grossMarginPct,
+        transactionCount: snapshot.transactionCount,
         products: allProducts,
         shifts: allShifts,
       });
@@ -320,7 +382,7 @@ export default function ProfitReportPage() {
         <div className="flex items-center gap-2">
           <ExportMenu
             onExport={exportReport}
-            disabled={!reportData}
+            disabled={!reportData || isLoadingReport || isErrorReport}
             busy={exporting !== null || isPrinting}
           />
         </div>
