@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Download } from 'lucide-react';
+import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
@@ -10,6 +10,11 @@ import { formatIDR } from '@/shared/utils';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize, PaginationMeta } from '@/shared/utils/pagination';
 import { applyDateChange, defaultReportRange } from '@/features/reports/reportRange';
+import {
+  buildProfitSheetHtml,
+  fetchAllProfitProducts,
+  fetchAllProfitShifts,
+} from '@/features/reports/profitPrint';
 
 interface ReportItem {
   productId: string;
@@ -104,6 +109,7 @@ export default function ProfitReportPage() {
   const [productPage, setProductPage] = useState(1);
   const [productPageSize, setProductPageSize] = useState<PageSize>(10);
   const [isExporting, setIsExporting] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
 
   const fetchShiftHistory = () => {
     if (sessionInfo?.role !== 'owner') return;
@@ -226,6 +232,46 @@ export default function ProfitReportPage() {
     }
   };
 
+  const printReport = async () => {
+    if (!reportData || !from || !to || isPrinting) return;
+    setIsPrinting(true);
+    // Open before fetching so the browser treats the new tab as part of the click gesture.
+    const win = window.open('', '_blank', 'width=1100,height=800');
+    if (!win) {
+      toast.error('Popup diblokir. Izinkan popup untuk mencetak laporan.');
+      setIsPrinting(false);
+      return;
+    }
+    try {
+      const [allProducts, allShifts] = await Promise.all([
+        fetchAllProfitProducts({ from, to, allBranches: branchScope === 'all' }),
+        fetchAllProfitShifts({ allBranches: branchScope === 'all' }),
+      ]);
+      const html = buildProfitSheetHtml({
+        from,
+        to,
+        scopeLabel: branchScope === 'all' ? 'Semua cabang' : 'Cabang ini',
+        totalRevenue,
+        totalRounding,
+        totalCOGS,
+        grossProfit,
+        grossMarginPct: reportData.grossMarginPct,
+        transactionCount: trxCount,
+        products: allProducts,
+        shifts: allShifts,
+      });
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      win.print();
+    } catch (error) {
+      win.close();
+      toast.error(error instanceof Error ? error.message : 'Gagal menyiapkan laporan cetak');
+    } finally {
+      setIsPrinting(false);
+    }
+  };
+
   const handleResolveShift = async (id: string) => {
     setResolvingId(id);
     try {
@@ -298,8 +344,14 @@ export default function ProfitReportPage() {
           <button type="button" onClick={() => void exportCsv()} disabled={!reportData || isExporting} className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer">
             <Download className="w-3.5 h-3.5" /> {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
           </button>
-          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] cursor-pointer">
-            Cetak
+          <button
+            type="button"
+            onClick={() => void printReport()}
+            disabled={!reportData || isPrinting}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
+          >
+            {isPrinting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {isPrinting ? 'Menyiapkan…' : 'Cetak'}
           </button>
         </div>
       </div>

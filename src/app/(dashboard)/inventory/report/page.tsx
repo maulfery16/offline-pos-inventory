@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Download, Loader2, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 
 import {
   apiFetch, decodeSessionRole, getSessionInfo,
@@ -11,20 +12,12 @@ import {
 import { formatIDR } from '@/shared/utils';
 import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import { buildInventoryReportCsv } from '@/features/inventory/report';
+import {
+  fetchAllInventoryReportRows,
+  type InventoryReportRow,
+} from '@/features/inventory/inventoryReportRows';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
-
-interface ReportRow {
-  productId: string;
-  productName: string;
-  sku: string;
-  openingQty: number;
-  inQty: number;
-  outQty: number;
-  closingQty: number;
-  inValue: number;
-  outValue: number;
-}
 
 interface ReportData {
   from: string;
@@ -39,7 +32,7 @@ interface ReportData {
     currentQty: number;
     currentValue: number;
   };
-  rows: ReportRow[];
+  rows: InventoryReportRow[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
@@ -74,6 +67,7 @@ export default function InventoryReportPage() {
   const [pageSize, setPageSize] = useState<PageSize>(10);
   const [data, setData] = useState<ReportData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -106,15 +100,27 @@ export default function InventoryReportPage() {
     if (isAdmin) void load();
   }, [isAdmin, load]);
 
-  const exportCsv = () => {
-    if (!data) return;
-    const csv = buildInventoryReportCsv(data.rows, { from: data.from, to: data.to });
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `laporan-persediaan-${data.from}-${data.to}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+  const exportCsv = async () => {
+    if (!data || isExporting) return;
+    setIsExporting(true);
+    try {
+      const allRows = await fetchAllInventoryReportRows({
+        from: data.from,
+        to: data.to,
+        branchId: data.branchId,
+      });
+      const csv = buildInventoryReportCsv(allRows, { from: data.from, to: data.to });
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `laporan-persediaan-${data.from}-${data.to}.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengekspor laporan persediaan');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   if (!isAdmin) return null;
@@ -138,12 +144,16 @@ export default function InventoryReportPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={exportCsv}
-            disabled={!data || data.rows.length === 0}
+            onClick={() => void exportCsv()}
+            disabled={!data || data.pagination.total === 0 || isExporting}
             className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
           >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            Ekspor CSV
+            {isExporting ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Download className="h-4 w-4" aria-hidden="true" />
+            )}
+            {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
           </button>
           <button
             type="button"

@@ -550,6 +550,58 @@ test('product filters use desktop popover, mobile sheet, active chips, and statu
   await context.close();
 });
 
+test('stock count print sheet includes all matching rows beyond first page', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const target = window as unknown as { __printHtml: string };
+    target.__printHtml = '';
+    window.open = (() => ({
+      document: {
+        write: (html: string) => {
+          target.__printHtml = html;
+        },
+        close: () => {},
+      },
+      focus: () => {},
+      print: () => {},
+      close: () => {},
+    }) as unknown as Window) as typeof window.open;
+  });
+  const stamp = Date.now();
+  await registerDevice(page, `E2E Opname Print ${stamp}`);
+  await page.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
+  await page.getByLabel('Email kerja').fill('siti@rbbl.id');
+  await page.locator('#password').fill('admin123');
+  await page.getByRole('button', { name: 'Masuk ke dasbor' }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+
+  const batchesRes = await page.request.get('/api/inventory/batches?includeEmpty=1&page=1&limit=100');
+  expect(batchesRes.ok()).toBe(true);
+  const batchesJson = (await batchesRes.json()) as {
+    pagination: { total: number };
+  };
+  expect(batchesJson.pagination.total).toBeGreaterThan(10);
+
+  await page.goto('/inventory/stock-count');
+  const printButton = page.getByRole('button', { name: 'Cetak lembar' });
+  await expect(printButton).toBeEnabled({ timeout: 25_000 });
+  await printButton.click();
+
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __printHtml: string }).__printHtml), {
+      timeout: 15_000,
+    })
+    .toContain('Lembar hitung stok opname');
+  const html = await page.evaluate(
+    () => (window as unknown as { __printHtml: string }).__printHtml,
+  );
+  const tbody = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? '';
+  const printedRows = (tbody.match(/<tr>/g) ?? []).length;
+  expect(printedRows).toBe(batchesJson.pagination.total);
+  await context.close();
+});
+
 test('edit product can clear base selling price and recalculate margin', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();

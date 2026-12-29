@@ -9,7 +9,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { useInventoryBatches } from '@/features/inventory/hooks/useInventoryBatches';
+import {
+  useInventoryBatches,
+  type InventoryBatchRow,
+} from '@/features/inventory/hooks/useInventoryBatches';
 import { lookupInventoryProduct } from '@/features/inventory/productClient';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { cn, formatDate } from '@/shared/utils';
@@ -26,6 +29,7 @@ import {
   STOCK_COUNT_REASONS, STOCK_COUNT_REASON_LABELS,
 } from '@/features/inventory/stockCount';
 import { buildStockCountCsv, buildStockCountSheetHtml } from '@/features/inventory/stockCountSheet';
+import { fetchAllStockCountRows } from '@/features/inventory/stockCountRows';
 import { scanFeedback } from '@/features/pos/hardware/feedback';
 import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
 
@@ -136,6 +140,23 @@ const readCount = (entry?: CountEntry): number | null => {
   return Number(entry.physical);
 };
 
+const toCountRow = (row: InventoryBatchRow): CountRow => ({
+  key: row.key,
+  productId: row.productId,
+  productName: row.productName,
+  sku: row.sku,
+  unitId: row.unitId,
+  unitCode: row.unitCode ?? 'unit',
+  categoryId: row.categoryId,
+  categoryName: row.categoryName ?? null,
+  rack: row.rack,
+  batchId: row.batchId,
+  batchNumber: row.batchNumber ?? '',
+  expiryDate: row.expiryDate ? new Date(row.expiryDate) : null,
+  systemQty: row.currentQty,
+  isBlocked: row.isBlocked,
+});
+
 function Stat({ label, value, tone }: { label: string; value: string; tone?: 'danger' | 'success' }) {
   return (
     <div className="px-4 py-3 border-[#e2e6ec] sm:border-l first:border-l-0">
@@ -176,6 +197,7 @@ export default function StockCountPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
   const [attempted, setAttempted] = useState(false);
+  const [exportBusy, setExportBusy] = useState<'print' | 'csv' | null>(null);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
@@ -231,26 +253,7 @@ export default function StockCountPage() {
   });
   const loadError = batchesError;
 
-  const rows = useMemo<CountRow[]>(
-    () =>
-      batchRows.map((row) => ({
-        key: row.key,
-        productId: row.productId,
-        productName: row.productName,
-        sku: row.sku,
-        unitId: row.unitId,
-        unitCode: row.unitCode ?? 'unit',
-        categoryId: row.categoryId,
-        categoryName: row.categoryName ?? null,
-        rack: row.rack,
-        batchId: row.batchId,
-        batchNumber: row.batchNumber ?? '',
-        expiryDate: row.expiryDate ? new Date(row.expiryDate) : null,
-        systemQty: row.currentQty,
-        isBlocked: row.isBlocked,
-      })),
-    [batchRows],
-  );
+  const rows = useMemo<CountRow[]>(() => batchRows.map(toCountRow), [batchRows]);
 
   useEffect(() => {
     if (rows.length === 0) return;
@@ -342,13 +345,30 @@ export default function StockCountPage() {
     return sum + (physical - row.systemQty);
   }, 0);
 
-  const filteredRows = rows.filter((row) => {
-    const entry = counts[row.key];
-    const physical = readCount(entry);
-    if (filter === 'uncounted' && physical !== null) return false;
-    if (filter === 'variance' && (physical === null || physical === row.systemQty)) return false;
-    return true;
-  });
+  const matchesRowFilter = useCallback(
+    (row: CountRow) => {
+      const entry = counts[row.key];
+      const physical = readCount(entry);
+      if (filter === 'uncounted' && physical !== null) return false;
+      if (filter === 'variance' && (physical === null || physical === row.systemQty)) return false;
+      return true;
+    },
+    [counts, filter],
+  );
+
+  const filteredRows = useMemo(
+    () => rows.filter(matchesRowFilter),
+    [rows, matchesRowFilter],
+  );
+
+  const loadFilteredRowsForExport = useCallback(async () => {
+    const allBatchRows = await fetchAllStockCountRows({
+      search: debouncedSearch,
+      categoryId: categoryFilter === 'all' ? '' : categoryFilter,
+      rack: rackFilter === 'all' ? '' : rackFilter,
+    });
+    return allBatchRows.map(toCountRow).filter(matchesRowFilter);
+  }, [debouncedSearch, categoryFilter, rackFilter, matchesRowFilter]);
 
   const countedNewBatches = countedRows.filter(
     (row) => row.batchId === null && (readCount(counts[row.key]) ?? 0) > 0,
@@ -445,48 +465,78 @@ export default function StockCountPage() {
     }
   };
 
-  const printSheet = () => {
-    const html = buildStockCountSheetHtml({
-      date: countedDate,
-      rows: filteredRows.map((row) => ({
-        productName: row.productName,
-        sku: row.sku,
-        category: row.categoryName ?? null,
-        rack: row.rack,
-        batchNumber: row.batchNumber,
-        expiryDate: row.expiryDate,
-        systemQty: row.systemQty,
-      })),
-    });
+  const printSheet = async () => {
+    if (exportBusy) return;
+    setExportBusy('print');
+    // Open before fetching so the browser treats the new tab as part of the click gesture.
     const win = window.open('', '_blank', 'width=920,height=720');
     if (!win) {
       toast.error('Popup diblokir. Izinkan popup untuk mencetak lembar hitung.');
+      setExportBusy(null);
       return;
     }
-    win.document.write(html);
-    win.document.close();
-    win.focus();
-    win.print();
+    try {
+      const exportRows = await loadFilteredRowsForExport();
+      if (exportRows.length === 0) {
+        win.close();
+        toast.error('Tidak ada baris yang cocok untuk dicetak.');
+        return;
+      }
+      const html = buildStockCountSheetHtml({
+        date: countedDate,
+        rows: exportRows.map((row) => ({
+          productName: row.productName,
+          sku: row.sku,
+          category: row.categoryName ?? null,
+          rack: row.rack,
+          batchNumber: row.batchNumber,
+          expiryDate: row.expiryDate,
+          systemQty: row.systemQty,
+        })),
+      });
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      win.print();
+    } catch (error) {
+      win.close();
+      toast.error(error instanceof Error ? error.message : 'Gagal memuat data cetak');
+    } finally {
+      setExportBusy(null);
+    }
   };
 
-  const exportCsv = () => {
-    const csv = buildStockCountCsv(
-      filteredRows.map((row) => ({
-        productName: row.productName,
-        sku: row.sku,
-        category: row.categoryName ?? null,
-        rack: row.rack,
-        batchNumber: row.batchNumber,
-        expiryDate: row.expiryDate,
-        systemQty: row.systemQty,
-      })),
-    );
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `opname-${countedDate || 'draft'}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+  const exportCsv = async () => {
+    if (exportBusy) return;
+    setExportBusy('csv');
+    try {
+      const exportRows = await loadFilteredRowsForExport();
+      if (exportRows.length === 0) {
+        toast.error('Tidak ada baris yang cocok untuk diekspor.');
+        return;
+      }
+      const csv = buildStockCountCsv(
+        exportRows.map((row) => ({
+          productName: row.productName,
+          sku: row.sku,
+          category: row.categoryName ?? null,
+          rack: row.rack,
+          batchNumber: row.batchNumber,
+          expiryDate: row.expiryDate,
+          systemQty: row.systemQty,
+        })),
+      );
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `opname-${countedDate || 'draft'}.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Gagal memuat data ekspor');
+    } finally {
+      setExportBusy(null);
+    }
   };
 
   const validationMessage = (() => {
@@ -590,20 +640,28 @@ export default function StockCountPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={exportCsv}
-            disabled={filteredRows.length === 0}
+            onClick={() => void exportCsv()}
+            disabled={pagination.total === 0 || exportBusy !== null}
             className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
           >
-            <Download className="w-4 h-4" aria-hidden="true" />
+            {exportBusy === 'csv' ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Download className="w-4 h-4" aria-hidden="true" />
+            )}
             Ekspor CSV
           </button>
           <button
             type="button"
-            onClick={printSheet}
-            disabled={filteredRows.length === 0}
+            onClick={() => void printSheet()}
+            disabled={pagination.total === 0 || exportBusy !== null}
             className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
           >
-            <Printer className="w-4 h-4" aria-hidden="true" />
+            {exportBusy === 'print' ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Printer className="w-4 h-4" aria-hidden="true" />
+            )}
             Cetak lembar
           </button>
           <button
