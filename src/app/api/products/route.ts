@@ -9,6 +9,7 @@ import { authenticateRole, requireActiveDevice } from '@/core/auth/requireRole';
 import { recordPriceChange } from '@/features/products/priceHistory';
 import { validateProductReferences } from '@/features/products/references';
 import { logError } from '@/core/observability/logger';
+import { applyBranchQuickOrder } from '@/features/products/quickOrder';
 // GET /api/products?search=&page=&limit=&sort=&order=
 export async function GET(request: NextRequest) {
   try {
@@ -92,6 +93,7 @@ export async function GET(request: NextRequest) {
               priceScheme: true,
               margin: true,
               autoUpdatePrice: true,
+              quickOrder: true,
             },
           },
           _count: {
@@ -115,6 +117,7 @@ export async function GET(request: NextRequest) {
       data: products.map(({ branchProducts, ...product }) => ({
         ...product,
         ...resolveBranchPricing(product, branchProducts?.[0]),
+        quickOrder: branchProducts?.[0]?.quickOrder ?? null,
       })),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
@@ -164,6 +167,7 @@ export async function POST(request: NextRequest) {
       basePrice,
       margin,
       autoUpdatePrice,
+      quickOrder,
       priceTiers,
     } = parsed.data;
 
@@ -278,6 +282,15 @@ export async function POST(request: NextRequest) {
           autoUpdatePrice,
         },
       });
+
+      if (typeof quickOrder === 'number') {
+        await applyBranchQuickOrder(tx, {
+          tenantId,
+          branchId,
+          productId: created.id,
+          quickOrder,
+        });
+      }
 
       await recordPriceChange(tx, {
         tenantId,

@@ -200,6 +200,46 @@ export function PricingTab({ control, errors, watch, setValue, units, selectedGr
         )}
       />
 
+      <div className="grid max-w-[280px] gap-1.5">
+        <label htmlFor="produk-quick-order" className="text-[12px] font-medium text-[#5a6675]">
+          Urutan Produk Cepat POS (cabang ini)
+        </label>
+        <Controller
+          control={control}
+          name="quickOrder"
+          render={({ field: f, fieldState: fs }) => (
+            <input
+              id="produk-quick-order"
+              type="number"
+              min={1}
+              max={9999}
+              step={1}
+              inputMode="numeric"
+              placeholder="Kosongkan jika tidak tampil"
+              value={f.value ?? ''}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                f.onChange(raw === '' ? null : Number(raw));
+              }}
+              onBlur={f.onBlur}
+              className={cn(
+                'h-10 w-full rounded-[10px] border border-[#e2e6ec] bg-white px-3 text-[13px] tabular-nums text-[#182230]',
+                'focus:border-[#0f6d5f] focus:outline-none focus:ring-2 focus:ring-[#0f6d5f]/20',
+                fs.error && 'border-[#a52b22]',
+              )}
+            />
+          )}
+        />
+        {errors.quickOrder && (
+          <p className="text-[11px] text-[#a52b22]">{errors.quickOrder.message}</p>
+        )}
+        <p className="text-[11px] text-[#8a94a3]">
+          Angka 1 tampil paling depan di grid Produk cepat POS cabang aktif. Nomor yang sudah
+          dipakai akan bergeser otomatis saat nomor baru disimpan. Kosongkan agar produk tidak
+          tampil di Produk cepat.
+        </p>
+      </div>
+
       {/* Price Tier Table */}
       {priceScheme !== 'SINGLE' &&
         (units.length === 0 ? (

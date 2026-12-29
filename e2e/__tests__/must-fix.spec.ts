@@ -53,6 +53,16 @@ test('cashier sale via REST, shift closes, and held cart survives reload', async
   await expect(product).toBeVisible({ timeout: 25_000 });
   await product.click();
 
+  // Checkout CTA stays in the viewport without scrolling the page.
+  const payButton = page.getByRole('button', { name: /Bayar & cetak struk/ });
+  await expect(payButton).toBeVisible();
+  expect(
+    await payButton.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= window.innerHeight;
+    }),
+  ).toBe(true);
+
   // Held cart survives a reload (persisted in localStorage).
   await page.getByRole('button', { name: 'Tahan' }).click();
   await page.reload();
@@ -88,6 +98,41 @@ test('cashier sale via REST, shift closes, and held cart survives reload', async
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
 
+  await context.close();
+});
+
+test('mobile POS opens the cart sheet with the pay action in view', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const stamp = Date.now();
+
+  await registerDevice(page, `E2E Mobile ${stamp}`);
+  await page.locator('#cashier').click();
+  await page.getByRole('option', { name: 'Budi Santoso' }).click();
+  await enterPinAndSubmit(page, '1234');
+  await expect(page).toHaveURL(/\/pos$/);
+
+  const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
+  await expect(product).toBeVisible({ timeout: 25_000 });
+  await product.click();
+
+  const cartBar = page.getByRole('button', { name: 'Buka keranjang dan pembayaran' });
+  await expect(cartBar).toBeVisible();
+  await cartBar.click();
+
+  const payButton = page.getByRole('button', { name: /Bayar & cetak struk/ });
+  await expect(payButton).toBeVisible();
+  expect(
+    await payButton.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= window.innerHeight;
+    }),
+  ).toBe(true);
+
+  await page.getByRole('button', { name: 'Uang pas' }).click();
+  await expect(payButton).toBeEnabled();
+  await page.getByRole('button', { name: 'Tutup keranjang' }).click();
+  await expect(cartBar).toBeVisible();
   await context.close();
 });
 
@@ -451,5 +496,42 @@ test('WebUSB printer profile/test-print and global barcode scanner work', async 
   await page.keyboard.press('Enter');
   await expect(page.getByText(/Keranjang ·/)).toContainText('1');
   await expect(page.getByText('Indomie Goreng').first()).toBeVisible();
+  await context.close();
+});
+
+test('POS defaults to curated quick products and toggle/search reveal all products', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const stamp = Date.now();
+  await registerDevice(page, `E2E Quick ${stamp}`);
+  await page.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
+  await page.getByLabel('Email kerja').fill('siti@rbbl.id');
+  await page.locator('#password').fill('admin123');
+  await page.getByRole('button', { name: 'Masuk ke dasbor' }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+
+  await page.goto('/products');
+  await expect(page.getByText('Cepat #1').last()).toBeVisible({ timeout: 25_000 });
+
+  await page.goto('/pos');
+  await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
+  const quickButton = page.getByRole('button', { name: 'Produk cepat' });
+  const allButton = page.getByRole('button', { name: 'Semua produk' });
+  await expect(quickButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /Indomie Goreng/i }).first()).toBeVisible({
+    timeout: 25_000,
+  });
+  await expect(page.getByRole('button', { name: /Mie Sedaap Goreng/i })).toHaveCount(0);
+
+  await allButton.click();
+  await expect(allButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /Mie Sedaap Goreng/i }).first()).toBeVisible();
+
+  await quickButton.click();
+  await expect(page.getByRole('button', { name: /Mie Sedaap Goreng/i })).toHaveCount(0);
+
+  await page.getByPlaceholder('Pindai barcode atau ketik nama barang…').fill('Mie Sedaap');
+  await expect(allButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /Mie Sedaap Goreng/i }).first()).toBeVisible();
   await context.close();
 });

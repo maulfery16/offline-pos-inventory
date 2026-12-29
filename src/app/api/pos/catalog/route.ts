@@ -21,6 +21,7 @@ const BRANCH_PRICING_SELECT = {
   priceScheme: true,
   margin: true,
   autoUpdatePrice: true,
+  quickOrder: true,
 } satisfies Prisma.ProductBranchSelect;
 
 const PRODUCT_SELECT = {
@@ -79,6 +80,7 @@ export async function GET(request: NextRequest) {
     const code = (searchParams.get('code') ?? '').trim().slice(0, 100);
     const rawIds = (searchParams.get('ids') ?? '').trim();
     const q = (searchParams.get('q') ?? '').trim().slice(0, 100);
+    const quickOnly = searchParams.get('quick') === '1' && !code && !rawIds;
     const { page, limit, skip } = parsePagination(searchParams, 25, 100);
 
     const ids = rawIds
@@ -134,9 +136,39 @@ export async function GET(request: NextRequest) {
       },
     };
 
-    let products;
+    type CatalogProduct = Prisma.ProductGetPayload<{ select: typeof select }>;
+    let products: CatalogProduct[];
     let total: number;
-    if (exactMode) {
+    if (quickOnly) {
+      const quickWhere: Prisma.ProductBranchWhereInput = {
+        tenantId,
+        branchId,
+        quickOrder: { not: null },
+        product: productWhere,
+      };
+      const [count, quickRows] = await Promise.all([
+        prisma.productBranch.count({ where: quickWhere }),
+        prisma.productBranch.findMany({
+          where: quickWhere,
+          orderBy: [{ quickOrder: 'asc' }, { productId: 'asc' }],
+          skip,
+          take: limit,
+          select: { productId: true },
+        }),
+      ]);
+      const orderedIds = quickRows.map((row) => row.productId);
+      const rows = orderedIds.length
+        ? await prisma.product.findMany({
+            where: { id: { in: orderedIds }, tenantId, deletedAt: null },
+            select,
+          })
+        : [];
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      products = orderedIds
+        .map((id) => byId.get(id))
+        .filter((row): row is CatalogProduct => Boolean(row));
+      total = count;
+    } else if (exactMode) {
       products = await prisma.product.findMany({
         where: productWhere,
         orderBy: { name: 'asc' },
@@ -215,6 +247,7 @@ export async function GET(request: NextRequest) {
           barcode: p.barcode,
           reorderPoint: p.reorderPoint,
           trackExpiry: p.trackExpiry,
+          quickOrder: branchSetting?.quickOrder ?? null,
           unitConversions: p.unitConversions.map((c) => ({
             unitId: c.unitId,
             conversionFactor: c.conversionFactor,

@@ -44,7 +44,6 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
   let emptyBranchToken = '';
   let productLowId = '';
   let productOkId = '';
-  let productDeletedId = '';
   let lowCategoryName = '';
 
   beforeAll(async () => {
@@ -136,7 +135,6 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('inventory stock read models
         deletedAt: new Date(),
       },
     });
-    productDeletedId = deleted.id;
 
     await prisma.unitConversion.create({
       data: {

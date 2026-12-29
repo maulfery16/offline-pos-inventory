@@ -7,6 +7,7 @@ export interface UsePosCatalogParams {
   search?: string;
   page?: number;
   pageSize?: number;
+  quick?: boolean;
 }
 
 /**
@@ -18,6 +19,7 @@ export function usePosCatalog({
   search = '',
   page = 1,
   pageSize = 25,
+  quick = false,
 }: UsePosCatalogParams = {}): {
   catalog: PosCatalog | null;
   isLoading: boolean;
@@ -35,7 +37,7 @@ export function usePosCatalog({
       setIsLoading(true);
       setError(null);
       try {
-        const json = await fetchPosCatalog({ search, page, limit: pageSize }, signal);
+        const json = await fetchPosCatalog({ search, page, limit: pageSize, quick }, signal);
         if (id !== requestId.current) return;
         setCatalog(json);
       } catch (err) {
@@ -46,7 +48,7 @@ export function usePosCatalog({
         if (id === requestId.current) setIsLoading(false);
       }
     },
-    [search, page, pageSize],
+    [search, page, pageSize, quick],
   );
 
   useEffect(() => {

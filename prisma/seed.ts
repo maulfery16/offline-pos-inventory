@@ -555,6 +555,7 @@ async function main() {
           (p.batches.reduce((sum, b) => sum + b.unitCost * b.qty, 0) / batchQty) * 100,
         ) / 100
       : 0;
+    const quickOrder = ({ 'SKU-001': 1, 'SKU-002': 2, 'SKU-003': 3 } as Record<string, number>)[p.sku] ?? null;
     await prisma.productBranch.upsert({
       where: {
         tenantId_branchId_productId: {
@@ -563,13 +564,18 @@ async function main() {
           productId: product.id,
         },
       },
-      update: { baseCost: weightedCost, basePrice: p.defaultPrice },
+      update: {
+        baseCost: weightedCost,
+        basePrice: p.defaultPrice,
+        ...(quickOrder !== null ? { quickOrder } : {}),
+      },
       create: {
         tenantId: tenant.id,
         branchId: branch.id,
         productId: product.id,
         baseCost: weightedCost,
         basePrice: p.defaultPrice,
+        quickOrder,
       },
     });
 

@@ -127,6 +127,16 @@ describe('productFormSchema', () => {
     expect(productFormSchema.safeParse({ ...validForm, basePrice: 0 }).success).toBe(false);
   });
 
+  it('accepts omitted, null, and integer quickOrder 1..9999 only', () => {
+    expect(productFormSchema.safeParse(validForm).success).toBe(true);
+    expect(productFormSchema.safeParse({ ...validForm, quickOrder: null }).success).toBe(true);
+    expect(productFormSchema.safeParse({ ...validForm, quickOrder: 1 }).success).toBe(true);
+    expect(productFormSchema.safeParse({ ...validForm, quickOrder: 9999 }).success).toBe(true);
+    expect(productFormSchema.safeParse({ ...validForm, quickOrder: 0 }).success).toBe(false);
+    expect(productFormSchema.safeParse({ ...validForm, quickOrder: 10000 }).success).toBe(false);
+    expect(productFormSchema.safeParse({ ...validForm, quickOrder: 1.5 }).success).toBe(false);
+  });
+
   const conv = { unitId: UNIT_B, conversionFactor: 12, barcode: null, unitCost: 60000 };
   const withConversion = { ...validForm, conversions: [conv] };
 

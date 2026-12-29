@@ -36,7 +36,7 @@ const TAB_FIELDS: Array<{ value: string; label: string; fields: (keyof ProductFo
     label: 'Satuan',
     fields: ['baseUnitId', 'baseCost', 'baseBarcode', 'conversions'],
   },
-  { value: 'pricing', label: 'Harga Jual', fields: ['priceScheme', 'basePrice', 'margin', 'autoUpdatePrice', 'priceTiers'] },
+  { value: 'pricing', label: 'Harga Jual', fields: ['priceScheme', 'basePrice', 'margin', 'autoUpdatePrice', 'quickOrder', 'priceTiers'] },
 ];
 
 const DEFAULT_VALUES: ProductFormValues = {
@@ -57,6 +57,7 @@ const DEFAULT_VALUES: ProductFormValues = {
   basePrice: 0,
   margin: 0,
   autoUpdatePrice: false,
+  quickOrder: null,
   priceTiers: [],
 };
 
@@ -149,6 +150,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
           basePrice?: number;
           margin?: number | string;
           autoUpdatePrice?: boolean;
+          quickOrder?: number | null;
           priceTiers?: Array<{
             unitId: string;
             qtyFrom: number | null;
@@ -187,6 +189,7 @@ export function ProductForm({ mode, productId }: ProductFormProps) {
           reorderPoint: Number((p as { reorderPoint?: number }).reorderPoint ?? 0),
           margin: Number(p.margin ?? 0),
           autoUpdatePrice: Boolean(p.autoUpdatePrice ?? false),
+          quickOrder: p.quickOrder ?? null,
           // SINGLE has no price rows — do not carry over old hidden rows
           priceTiers:
             (p.priceScheme ?? 'SINGLE') === 'SINGLE'

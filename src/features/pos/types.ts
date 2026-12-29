@@ -28,6 +28,7 @@ export interface PosProduct {
   barcode: string | null;
   reorderPoint: number;
   trackExpiry: boolean;
+  quickOrder?: number | null;
   unitConversions: PosUnitConversion[];
   priceTiers: PosPriceTier[];
 }

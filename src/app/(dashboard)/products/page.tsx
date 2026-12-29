@@ -63,6 +63,7 @@ interface Product {
   brandRef?: { id: string; name: string } | null;
   defaultPrice: number;
   priceScheme?: string;
+  quickOrder?: number | null;
   deletedAt: string | null;
 }
 const ALL = '__all__';
@@ -580,6 +581,11 @@ export default function ProductsPage() {
                         <TableCell className="text-[14px] font-medium text-[#182230]">
                           <div className="flex flex-wrap items-center gap-2">
                             {product.name}
+                            {typeof product.quickOrder === 'number' && (
+                              <Badge variant="success" className="whitespace-nowrap !px-2 !py-0.5">
+                                Cepat #{product.quickOrder}
+                              </Badge>
+                            )}
                             {!active && (
                               <span className="inline-flex items-center rounded-full bg-[#f0f2f5] px-2 py-0.5 text-[12px] font-medium text-[#5a6675]">
                                 Nonaktif
@@ -695,8 +701,13 @@ export default function ProductsPage() {
                           {' · '}
                           {ITEM_TYPE_LABELS[product.itemType as ItemType] ?? product.itemType}
                         </p>
-                        {(product.categoryRef || product.brandRef) && (
+                        {(product.categoryRef || product.brandRef || typeof product.quickOrder === 'number') && (
                           <div className="m-0 mt-1 flex flex-wrap gap-1">
+                            {typeof product.quickOrder === 'number' && (
+                              <Badge variant="success" className="whitespace-nowrap !px-2 !py-0.5">
+                                Cepat #{product.quickOrder}
+                              </Badge>
+                            )}
                             {product.categoryRef && (
                               <Badge variant="info" className="uppercase !px-2 !py-0.5">
                                 {product.categoryRef.name}

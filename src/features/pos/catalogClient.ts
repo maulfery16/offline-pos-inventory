@@ -7,6 +7,7 @@ export interface PosCatalogQuery {
   ids?: string[];
   page?: number;
   limit?: number;
+  quick?: boolean;
 }
 
 /** Fetches one POS catalog page or an exact lookup ({ code } / { ids }). */
@@ -20,6 +21,7 @@ export async function fetchPosCatalog(
   if (query.ids?.length) qs.set('ids', query.ids.join(','));
   if (query.page) qs.set('page', String(query.page));
   if (query.limit) qs.set('limit', String(query.limit));
+  if (query.quick) qs.set('quick', '1');
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   const res = await apiFetch(`/api/pos/catalog${suffix}`, { signal });
   if (!res.ok) throw new Error('Gagal memuat katalog produk');
