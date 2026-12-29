@@ -1,9 +1,10 @@
 /**
- * Builds printable stock-count sheets and CSV exports.
+ * Builds printable stock-count sheets and export data.
  */
 
 import { formatDate } from '@/shared/utils';
-import { escapeCsvCell } from '@/shared/utils/csv';
+import { serializeCsv } from '@/shared/export/document';
+import type { ExportDocument } from '@/shared/export/document';
 
 export interface SheetRow {
   productName: string;
@@ -15,12 +16,7 @@ export interface SheetRow {
   systemQty: number;
 }
 
-/**
- * Escapes text for safe interpolation into generated HTML.
- *
- * @param value - Raw text.
- * @returns HTML-safe text.
- */
+/** Escapes text for safe interpolation into generated HTML. */
 export function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -90,26 +86,38 @@ export function buildStockCountSheetHtml({
 </html>`;
 }
 
-/** Spreadsheet version of the count sheet; Excel gets a UTF-8 BOM. */
-export function buildStockCountCsv(rows: SheetRow[]): string {
-  const header = [
-    'Barang', 'SKU', 'Kategori', 'Rak', 'Batch', 'Kedaluwarsa',
-    'Stok sistem', 'Fisik', 'Selisih',
-  ];
-  const lines = rows.map((row) =>
-    [
-      row.productName,
-      row.sku,
-      row.category ?? '',
-      row.rack ?? '',
-      row.batchNumber,
-      row.expiryDate ? formatDate(row.expiryDate) : '',
-      row.systemQty,
-      '',
-      '',
-    ]
-      .map(escapeCsvCell)
-      .join(','),
-  );
-  return `\uFEFF${[header.join(','), ...lines].join('\n')}`;
+/** Builds the shared export document for the stock-count count sheet. */
+export function buildStockCountExport(
+  rows: SheetRow[],
+  meta?: { date?: string },
+): ExportDocument {
+  const title = `Lembar hitung stok opname${meta?.date ? ` ${meta.date}` : ''}`;
+  return {
+    title,
+    filename: `opname-${meta?.date || 'draft'}`,
+    sections: [
+      {
+        headers: [
+          'Barang', 'SKU', 'Kategori', 'Rak', 'Batch', 'Kedaluwarsa',
+          'Stok sistem', 'Fisik', 'Selisih',
+        ],
+        rows: rows.map((row) => [
+          row.productName,
+          row.sku,
+          row.category ?? '',
+          row.rack ?? '',
+          row.batchNumber,
+          row.expiryDate ? formatDate(row.expiryDate) : '',
+          row.systemQty,
+          '',
+          '',
+        ]),
+      },
+    ],
+  };
+}
+
+/** Semicolon-separated spreadsheet version of the count sheet. */
+export function buildStockCountCsv(rows: SheetRow[], meta?: { date?: string }): string {
+  return serializeCsv(buildStockCountExport(rows, meta));
 }

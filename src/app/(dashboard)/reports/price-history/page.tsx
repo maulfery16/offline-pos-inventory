@@ -1,15 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
-import { Download, Info, RefreshCw } from 'lucide-react';
+import { Info, RefreshCw } from 'lucide-react';
 import { cn, formatIDR } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
 import { applyDateChange, defaultReportRange } from '@/features/reports/reportRange';
-import { buildPriceHistoryCsv } from '@/features/reports/priceHistoryCsv';
+import { buildPriceHistoryExport } from '@/features/reports/priceHistoryCsv';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
 
 interface PriceHistoryRow {
   id: string;
@@ -71,8 +73,8 @@ export default function PriceHistoryReportPage() {
   const [data, setData] = useState<PriceHistoryResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
   const [tick, setTick] = useState(0);
+  const { exporting, run } = useExportDocument();
   const latestKeyRef = useRef(`${from}|${to}|${branchScope}|${debouncedSearch}`);
 
   useEffect(() => {
@@ -129,13 +131,12 @@ export default function PriceHistoryReportPage() {
   const rows = data?.data ?? [];
   const pagination = data?.pagination ?? { page: 1, limit: pageSize, total: 0, totalPages: 1 };
 
-  const exportCsv = async () => {
-    if (!data || isError || isExporting) return;
-    const snapshotKey = `${from}|${to}|${branchScope}|${debouncedSearch}`;
-    const exportFrom = data.from;
-    const exportTo = data.to;
-    setIsExporting(true);
-    try {
+  const exportReport = (format: ExportFormat) =>
+    run(format, async () => {
+      if (!data || isError) return null;
+      const snapshotKey = `${from}|${to}|${branchScope}|${debouncedSearch}`;
+      const exportFrom = data.from;
+      const exportTo = data.to;
       const allRows: PriceHistoryRow[] = [];
       let pageNo = 1;
       let totalPages = 1;
@@ -149,27 +150,15 @@ export default function PriceHistoryReportPage() {
         if (data.branchId === null) qs.set('branchId', 'all');
         if (debouncedSearch) qs.set('q', debouncedSearch);
         const res = await apiFetch(`/api/reports/price-history?${qs.toString()}`);
-        if (!res.ok) throw new Error('export failed');
+        if (!res.ok) throw new Error('Gagal mengekspor laporan. Coba lagi.');
         const chunk = (await res.json()) as PriceHistoryResponse;
         allRows.push(...chunk.data);
         totalPages = chunk.pagination.totalPages;
         pageNo += 1;
       } while (pageNo <= totalPages);
-      if (latestKeyRef.current !== snapshotKey) return;
-      const csv = buildPriceHistoryCsv(exportFrom, exportTo, allRows);
-      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `history-harga-jual-${exportFrom}-${exportTo}.csv`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.error('Gagal mengekspor CSV. Coba lagi.');
-    } finally {
-      setIsExporting(false);
-    }
-  };
+      if (latestKeyRef.current !== snapshotKey) return null;
+      return buildPriceHistoryExport(exportFrom, exportTo, allRows);
+    });
 
   return (
     <div className="grid gap-6">
@@ -253,14 +242,11 @@ export default function PriceHistoryReportPage() {
             className="min-h-[40px] w-56 max-w-full px-3 text-[13px] border border-[#cbd2dc] rounded-[10px] bg-white focus:outline-none focus:border-[#0f6d5f] focus:ring-[3px] focus:ring-[#e2f2ee]"
           />
         </div>
-        <button
-          type="button"
-          onClick={() => void exportCsv()}
-          disabled={!data || isLoading || isError || isExporting}
-          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5" /> {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
-        </button>
+        <ExportMenu
+          onExport={exportReport}
+          disabled={!data || isLoading || isError}
+          busy={exporting !== null}
+        />
       </div>
 
       {isError && !isLoading && (

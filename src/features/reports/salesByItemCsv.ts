@@ -1,8 +1,9 @@
 /**
- * Builds CSV export rows for the sales-by-item report.
+ * Builds export data for the sales-by-item report.
  */
 
-import { escapeCsvCell } from '@/shared/utils/csv';
+import { serializeCsv } from '@/shared/export/document';
+import type { ExportDocument } from '@/shared/export/document';
 import { roundMoney } from '@/shared/utils/currency';
 
 export interface SalesByItemCsvRow {
@@ -16,15 +17,49 @@ export interface SalesByItemCsvRow {
   marginPct: number;
 }
 
-/**
- * Builds the sales-by-item report CSV from summary and item rows.
- *
- * @param from - Start date.
- * @param to - End date.
- * @param summary - Report totals.
- * @param rows - Per-item sales rows.
- * @returns CSV string.
- */
+/** Builds the shared export document for the sales-by-item report. */
+export function buildSalesByItemExport(
+  from: string,
+  to: string,
+  summary: {
+    totalQty: number;
+    totalRevenue: number;
+    totalCogs: number;
+    totalGrossProfit: number;
+  },
+  rows: SalesByItemCsvRow[],
+): ExportDocument {
+  return {
+    title: `Laporan penjualan per item ${from} s/d ${to}`,
+    filename: `laporan-penjualan-item-${from}-${to}`,
+    sections: [
+      {
+        rows: [
+          ['Tanggal', `${from} s/d ${to}`],
+          ['Total qty', summary.totalQty],
+          ['Total penjualan', roundMoney(summary.totalRevenue)],
+          ['Total HPP', roundMoney(summary.totalCogs)],
+          ['Total laba kotor', roundMoney(summary.totalGrossProfit)],
+        ],
+      },
+      {
+        headers: ['SKU', 'Produk', 'Qty', 'Transaksi', 'Penjualan', 'HPP', 'Laba Kotor', 'Margin (%)'],
+        rows: rows.map((row) => [
+          row.sku,
+          row.productName,
+          row.qty,
+          row.transactionCount,
+          roundMoney(row.revenue),
+          roundMoney(row.cogs),
+          roundMoney(row.grossProfit),
+          roundMoney(row.marginPct),
+        ]),
+      },
+    ],
+  };
+}
+
+/** Semicolon-separated CSV for the sales-by-item report. */
 export function buildSalesByItemCsv(
   from: string,
   to: string,
@@ -36,26 +71,5 @@ export function buildSalesByItemCsv(
   },
   rows: SalesByItemCsvRow[],
 ): string {
-  const line = (cells: Array<string | number | null>) => cells.map(escapeCsvCell).join(',');
-  return [
-    line(['Tanggal', `${from} s/d ${to}`]),
-    line(['Total qty', summary.totalQty]),
-    line(['Total penjualan', roundMoney(summary.totalRevenue)]),
-    line(['Total HPP', roundMoney(summary.totalCogs)]),
-    line(['Total laba kotor', roundMoney(summary.totalGrossProfit)]),
-    '',
-    line(['SKU', 'Produk', 'Qty', 'Transaksi', 'Penjualan', 'HPP', 'Laba Kotor', 'Margin (%)']),
-    ...rows.map((row) =>
-      line([
-        row.sku,
-        row.productName,
-        row.qty,
-        row.transactionCount,
-        roundMoney(row.revenue),
-        roundMoney(row.cogs),
-        roundMoney(row.grossProfit),
-        roundMoney(row.marginPct),
-      ]),
-    ),
-  ].join('\n');
+  return serializeCsv(buildSalesByItemExport(from, to, summary, rows));
 }

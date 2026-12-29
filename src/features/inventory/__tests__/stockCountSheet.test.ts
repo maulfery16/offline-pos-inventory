@@ -55,6 +55,7 @@ describe('buildStockCountCsv', () => {
       },
     ]);
     expect(csv).toContain('"Gula, ""Premium"""');
+    expect(csv).toContain('Barang;SKU;Kategori;Rak;Batch;Kedaluwarsa;Stok sistem;Fisik;Selisih');
     expect(csv.split('\n')[0]).toContain('Fisik');
   });
 });

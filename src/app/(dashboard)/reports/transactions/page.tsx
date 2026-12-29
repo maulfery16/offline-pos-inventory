@@ -10,6 +10,11 @@ import { formatIDR } from '@/shared/utils';
 import { cn } from '@/shared/utils';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import { DEFAULT_PAGE_SIZE, type PageSize } from '@/shared/utils/pagination';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
+import { buildTransactionHistoryExport } from '@/features/reports/transactionHistoryExport';
+import { fetchAllTransactionRows } from '@/features/reports/transactionHistoryRows';
 
 interface TransactionRow {
   id: string;
@@ -49,6 +54,7 @@ export default function TransactionHistoryPage() {
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
   const requestIdRef = useRef(0);
+  const { exporting, run } = useExportDocument();
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -92,6 +98,22 @@ export default function TransactionHistoryPage() {
   useEffect(() => {
     if (authRole === 'owner') void load();
   }, [authRole, load]);
+
+  const exportReport = (format: ExportFormat) =>
+    run(format, async () => {
+      const allRows = await fetchAllTransactionRows({
+        from,
+        to,
+        search: debouncedSearch,
+        allBranches: branchScope === 'all',
+      });
+      return buildTransactionHistoryExport({
+        from,
+        to,
+        scopeLabel: branchScope === 'all' ? 'Semua cabang' : 'Cabang ini',
+        rows: allRows,
+      });
+    });
 
   async function submitVoid() {
     if (!voidTarget) return;
@@ -144,6 +166,11 @@ export default function TransactionHistoryPage() {
             <button type="button" onClick={() => void load()} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border border-[#cbd2dc] px-3 text-[13px] font-medium text-[#5a6675] hover:border-[#0f6d5f] cursor-pointer">
               <RefreshCw className="h-3.5 w-3.5" /> Muat
             </button>
+            <ExportMenu
+              onExport={exportReport}
+              disabled={loading}
+              busy={exporting !== null}
+            />
           </div>
         </div>
 

@@ -41,7 +41,7 @@ describe('buildCashCsv', () => {
 
   it('includes the summary and header even without rows', () => {
     const csv = buildCashCsv({ from: '2026-12-01', to: '2026-12-31', summary, rows: [] });
-    expect(csv).toContain('Kas awal,100000');
-    expect(csv).toContain('Tanggal,Tipe,Keterangan,Petugas,Cabang,Jumlah');
+    expect(csv).toContain('Kas awal;100000');
+    expect(csv).toContain('Tanggal;Tipe;Keterangan;Petugas;Cabang;Jumlah');
   });
 });

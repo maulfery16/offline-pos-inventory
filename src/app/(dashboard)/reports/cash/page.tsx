@@ -1,14 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Download, Info, RefreshCw } from 'lucide-react';
+import { Info, RefreshCw } from 'lucide-react';
 import { cn, formatIDR } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
 import { applyDateChange, defaultReportRange } from '@/features/reports/reportRange';
-import { buildCashCsv } from '@/features/reports/cashCsv';
+import { buildCashExport } from '@/features/reports/cashCsv';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
 
 interface CashRow {
   id: string;
@@ -77,6 +80,7 @@ export default function CashReportPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [isError, setIsError] = useState(false);
   const [tick, setTick] = useState(0);
+  const { exporting, run } = useExportDocument();
 
   useEffect(() => {
     setPage(1);
@@ -119,35 +123,29 @@ export default function CashReportPage() {
   const rows = data?.rows ?? [];
   const pagination = data?.pagination ?? { page: 1, limit: pageSize, total: 0, totalPages: 1 };
 
-  const exportCsv = async () => {
-    if (!data || !from || !to || isError) return;
-    const allRows: CashRow[] = [];
-    let pageNo = 1;
-    let totalPages = 1;
-    do {
-      const qs = new URLSearchParams({
-        from: data.from,
-        to: data.to,
-        page: String(pageNo),
-        limit: '100',
-      });
-      if (data.branchId === null) qs.set('branchId', 'all');
-      const res = await apiFetch(`/api/reports/cash?${qs.toString()}`);
-      if (!res.ok) return;
-      const chunk = (await res.json()) as CashReport;
-      allRows.push(...chunk.rows);
-      totalPages = chunk.pagination.totalPages;
-      pageNo += 1;
-    } while (pageNo <= totalPages);
-    const csv = buildCashCsv({ from, to, summary: data.summary, rows: allRows });
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `laporan-kas-${from}-${to}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
+  const exportReport = (format: ExportFormat) =>
+    run(format, async () => {
+      if (!data || !from || !to || isError) return null;
+      const allRows: CashRow[] = [];
+      let pageNo = 1;
+      let totalPages = 1;
+      do {
+        const qs = new URLSearchParams({
+          from: data.from,
+          to: data.to,
+          page: String(pageNo),
+          limit: '100',
+        });
+        if (data.branchId === null) qs.set('branchId', 'all');
+        const res = await apiFetch(`/api/reports/cash?${qs.toString()}`);
+        if (!res.ok) throw new Error('Gagal mengekspor laporan. Coba lagi.');
+        const chunk = (await res.json()) as CashReport;
+        allRows.push(...chunk.rows);
+        totalPages = chunk.pagination.totalPages;
+        pageNo += 1;
+      } while (pageNo <= totalPages);
+      return buildCashExport({ from, to, summary: data.summary, rows: allRows });
+    });
 
   return (
     <div className="grid gap-6">
@@ -203,14 +201,11 @@ export default function CashReportPage() {
             />
           </label>
         </div>
-        <button
-          type="button"
-          onClick={() => void exportCsv()}
+        <ExportMenu
+          onExport={exportReport}
           disabled={!data || isLoading || isError}
-          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5" /> Ekspor CSV
-        </button>
+          busy={exporting !== null}
+        />
       </div>
 
       {isError && !isLoading && (

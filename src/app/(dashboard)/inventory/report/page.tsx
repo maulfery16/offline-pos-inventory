@@ -3,21 +3,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Download, Loader2, RefreshCw } from 'lucide-react';
-import { toast } from 'sonner';
+import { ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
 
 import {
   apiFetch, decodeSessionRole, getSessionInfo,
 } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
-import { buildInventoryReportCsv } from '@/features/inventory/report';
+import { buildInventoryReportExport } from '@/features/inventory/report';
 import {
   fetchAllInventoryReportRows,
   type InventoryReportRow,
 } from '@/features/inventory/inventoryReportRows';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
 
 interface ReportData {
   from: string;
@@ -48,6 +50,7 @@ export default function InventoryReportPage() {
   const router = useRouter();
   const [isAdmin, setIsAdmin] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
+  const { exporting, run } = useExportDocument();
   const currentBranchId =
     getSessionInfo()?.branchId ?? '';
   const [scopeBranch, setScopeBranch] = useState(currentBranchId);
@@ -67,7 +70,6 @@ export default function InventoryReportPage() {
   const [pageSize, setPageSize] = useState<PageSize>(10);
   const [data, setData] = useState<ReportData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -100,28 +102,16 @@ export default function InventoryReportPage() {
     if (isAdmin) void load();
   }, [isAdmin, load]);
 
-  const exportCsv = async () => {
-    if (!data || isExporting) return;
-    setIsExporting(true);
-    try {
+  const exportReport = (format: ExportFormat) =>
+    run(format, async () => {
+      if (!data) return null;
       const allRows = await fetchAllInventoryReportRows({
         from: data.from,
         to: data.to,
         branchId: data.branchId,
       });
-      const csv = buildInventoryReportCsv(allRows, { from: data.from, to: data.to });
-      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `laporan-persediaan-${data.from}-${data.to}.csv`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal mengekspor laporan persediaan');
-    } finally {
-      setIsExporting(false);
-    }
-  };
+      return buildInventoryReportExport(allRows, { from: data.from, to: data.to });
+    });
 
   if (!isAdmin) return null;
 
@@ -142,19 +132,11 @@ export default function InventoryReportPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void exportCsv()}
-            disabled={!data || data.pagination.total === 0 || isExporting}
-            className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
-          >
-            {isExporting ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Download className="h-4 w-4" aria-hidden="true" />
-            )}
-            {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
-          </button>
+          <ExportMenu
+            onExport={exportReport}
+            disabled={!data || data.pagination.total === 0}
+            busy={exporting !== null}
+          />
           <button
             type="button"
             onClick={() => void load()}

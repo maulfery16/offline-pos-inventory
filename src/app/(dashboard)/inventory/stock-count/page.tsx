@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowLeft, Ban, CheckCircle2, Download, History, Loader2, PackageSearch, Printer,
+  ArrowLeft, Ban, CheckCircle2, History, Loader2, PackageSearch, Printer,
   RotateCcw, ScanBarcode, Search, TriangleAlert,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -28,10 +28,13 @@ import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-s
 import {
   STOCK_COUNT_REASONS, STOCK_COUNT_REASON_LABELS,
 } from '@/features/inventory/stockCount';
-import { buildStockCountCsv, buildStockCountSheetHtml } from '@/features/inventory/stockCountSheet';
+import { buildStockCountExport, buildStockCountSheetHtml } from '@/features/inventory/stockCountSheet';
 import { fetchAllStockCountRows } from '@/features/inventory/stockCountRows';
 import { scanFeedback } from '@/features/pos/hardware/feedback';
 import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
 
 interface CountRow {
   key: string;
@@ -197,7 +200,8 @@ export default function StockCountPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
   const [attempted, setAttempted] = useState(false);
-  const [exportBusy, setExportBusy] = useState<'print' | 'csv' | null>(null);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const { exporting, run } = useExportDocument();
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
@@ -466,13 +470,13 @@ export default function StockCountPage() {
   };
 
   const printSheet = async () => {
-    if (exportBusy) return;
-    setExportBusy('print');
+    if (isPrinting || exporting) return;
+    setIsPrinting(true);
     // Open before fetching so the browser treats the new tab as part of the click gesture.
     const win = window.open('', '_blank', 'width=920,height=720');
     if (!win) {
       toast.error('Popup diblokir. Izinkan popup untuk mencetak lembar hitung.');
-      setExportBusy(null);
+      setIsPrinting(false);
       return;
     }
     try {
@@ -502,20 +506,18 @@ export default function StockCountPage() {
       win.close();
       toast.error(error instanceof Error ? error.message : 'Gagal memuat data cetak');
     } finally {
-      setExportBusy(null);
+      setIsPrinting(false);
     }
   };
 
-  const exportCsv = async () => {
-    if (exportBusy) return;
-    setExportBusy('csv');
-    try {
+  const exportReport = (format: ExportFormat) =>
+    run(format, async () => {
       const exportRows = await loadFilteredRowsForExport();
       if (exportRows.length === 0) {
         toast.error('Tidak ada baris yang cocok untuk diekspor.');
-        return;
+        return null;
       }
-      const csv = buildStockCountCsv(
+      return buildStockCountExport(
         exportRows.map((row) => ({
           productName: row.productName,
           sku: row.sku,
@@ -525,19 +527,9 @@ export default function StockCountPage() {
           expiryDate: row.expiryDate,
           systemQty: row.systemQty,
         })),
+        { date: countedDate },
       );
-      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `opname-${countedDate || 'draft'}.csv`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Gagal memuat data ekspor');
-    } finally {
-      setExportBusy(null);
-    }
-  };
+    });
 
   const validationMessage = (() => {
     if (!countedDate) return 'Tanggal hitung wajib diisi.';
@@ -638,26 +630,19 @@ export default function StockCountPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void exportCsv()}
-            disabled={pagination.total === 0 || exportBusy !== null}
-            className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
-          >
-            {exportBusy === 'csv' ? (
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Download className="w-4 h-4" aria-hidden="true" />
-            )}
-            Ekspor CSV
-          </button>
+          <ExportMenu
+            onExport={exportReport}
+            disabled={pagination.total === 0 || isPrinting}
+            busy={exporting !== null}
+            showPrint={false}
+          />
           <button
             type="button"
             onClick={() => void printSheet()}
-            disabled={pagination.total === 0 || exportBusy !== null}
+            disabled={pagination.total === 0 || exporting !== null || isPrinting}
             className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
           >
-            {exportBusy === 'print' ? (
+            {isPrinting ? (
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
             ) : (
               <Printer className="w-4 h-4" aria-hidden="true" />

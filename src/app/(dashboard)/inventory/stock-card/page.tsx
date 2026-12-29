@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, BookOpen, Download, Loader2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, Loader2 } from 'lucide-react';
 
 import {
   fetchInventoryProductsByIds,
@@ -16,7 +16,6 @@ import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
 import { toast } from 'sonner';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { cn, formatDateTime } from '@/shared/utils';
-import { escapeCsvCell } from '@/shared/utils/csv';
 import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
@@ -25,6 +24,10 @@ import {
   fetchAllStockCardMovements,
   type StockCardMovement,
 } from '@/features/inventory/stockCardRows';
+import { buildStockCardExport } from '@/features/inventory/stockCardExport';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
 
 interface CardData {
   product: { id: string; name: string; sku: string };
@@ -55,8 +58,8 @@ export default function StockCardPage() {
   const [to, setTo] = useState('');
   const [data, setData] = useState<CardData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState('');
+  const { exporting, run } = useExportDocument();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
 
@@ -146,42 +149,22 @@ export default function StockCardPage() {
     );
   }, [data]);
 
-  const exportMovements = async () => {
-    if (!data || isExporting) return;
-    setIsExporting(true);
-    try {
+  const exportMovements = (format: ExportFormat) =>
+    run(format, async () => {
+      if (!data) return null;
       const allMovements = await fetchAllStockCardMovements({
         productId: data.product.id,
         from: data.from ?? '',
         to: data.to ?? '',
       });
-      const header = ['Waktu', 'Tipe', 'Referensi', 'Batch', 'Masuk', 'Keluar', 'Saldo', 'HPP', 'Catatan'];
-      const lines = allMovements.map((movement) =>
-        [
-          formatDateTime(movement.createdAt),
-          MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type,
-          movement.referenceNumber ?? '',
-          movement.batchNumber ?? '',
-          movement.qtyDelta > 0 ? movement.qtyDelta : '',
-          movement.qtyDelta < 0 ? Math.abs(movement.qtyDelta) : '',
-          movement.balance,
-          movement.unitCost,
-          movement.note ?? movement.userName ?? '',
-        ].map(escapeCsvCell).join(','),
-      );
-      const csv = `\uFEFF${[header.join(','), ...lines].join('\n')}`;
-      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `kartu-stok-${data.product.sku}.csv`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal mengekspor kartu stok');
-    } finally {
-      setIsExporting(false);
-    }
-  };
+      return buildStockCardExport({
+        productName: data.product.name,
+        sku: data.product.sku,
+        from: data.from ?? '',
+        to: data.to ?? '',
+        rows: allMovements,
+      });
+    });
 
   if (!isAdmin) return null;
 
@@ -294,19 +277,11 @@ export default function StockCardPage() {
                 <p className="m-0 text-xs text-[#5a6675]">
                   {`${data.pagination.total} mutasi`}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => void exportMovements()}
-                  disabled={data.pagination.total === 0 || isExporting}
-                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[8px] border border-[#cbd2dc] bg-white px-2.5 text-xs font-semibold text-[#0f6d5f] hover:border-[#0f6d5f] disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
-                >
-                  {isExporting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
-                </button>
+                <ExportMenu
+                  onExport={exportMovements}
+                  disabled={data.pagination.total === 0}
+                  busy={exporting !== null}
+                />
               </div>
             </div>
             <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">

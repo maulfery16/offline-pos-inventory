@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Download, Loader2 } from 'lucide-react';
+import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
@@ -15,6 +15,10 @@ import {
   fetchAllProfitProducts,
   fetchAllProfitShifts,
 } from '@/features/reports/profitPrint';
+import { buildProfitExport } from '@/features/reports/profitExport';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
 
 interface ReportItem {
   productId: string;
@@ -108,8 +112,8 @@ export default function ProfitReportPage() {
   const [shiftPagination, setShiftPagination] = useState({ total: 0, totalPages: 1 });
   const [productPage, setProductPage] = useState(1);
   const [productPageSize, setProductPageSize] = useState<PageSize>(10);
-  const [isExporting, setIsExporting] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
+  const { exporting, run } = useExportDocument();
 
   const fetchShiftHistory = () => {
     if (sessionInfo?.role !== 'owner') return;
@@ -182,54 +186,27 @@ export default function ProfitReportPage() {
   };
   const basket = trxCount > 0 ? totalRevenue / trxCount : 0;
 
-  const exportCsv = async () => {
-    if (!reportData || !from || !to || isExporting) return;
-    setIsExporting(true);
-    try {
-      const allItems: ReportItem[] = [];
-      let pageNo = 1;
-      let totalPages = 1;
-      do {
-        const qs = new URLSearchParams({
-          from,
-          to,
-          page: String(pageNo),
-          limit: '100',
-        });
-        if (branchScope === 'all') qs.set('branchId', 'all');
-        const res = await apiFetch(`/api/reports/profit?${qs.toString()}`);
-        if (!res.ok) throw new Error('export failed');
-        const chunk = (await res.json()) as ReportData;
-        allItems.push(...chunk.items);
-        totalPages = chunk.pagination?.totalPages ?? 1;
-        pageNo += 1;
-      } while (pageNo <= totalPages);
-      const lines = [
-        ['Tanggal', from + ' s/d ' + to].join(','),
-        ['Total Penjualan', reportData.totalRevenue].join(','),
-        ['Pembulatan', reportData.totalRounding ?? 0].join(','),
-        ['HPP', reportData.totalCOGS].join(','),
-        ['Laba Kotor', reportData.grossProfit].join(','),
-        ['Margin %', reportData.grossMarginPct].join(','),
-        ['Jumlah Transaksi', reportData.transactionCount].join(','),
-        '',
-        'SKU,Nama Produk,Qty,Penjualan,HPP,Laba Kotor',
-        ...allItems.map((item) =>
-          [item.sku, `"${item.productName.replace(/"/g, '""')}"`, item.quantity, item.revenue, item.cogs, item.grossProfit].join(','),
-        ),
-      ];
-      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `laporan-laba-${from}-${to}.csv`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.error('Gagal mengekspor CSV. Coba lagi.');
-    } finally {
-      setIsExporting(false);
-    }
+  const exportReport = (format: ExportFormat) => {
+    if (format === 'print') return printReport();
+    return run(format, async () => {
+      if (!reportData || !from || !to) return null;
+      const allItems = await fetchAllProfitProducts({
+        from,
+        to,
+        allBranches: branchScope === 'all',
+      });
+      return buildProfitExport({
+        from,
+        to,
+        totalRevenue,
+        totalRounding,
+        totalCOGS,
+        grossProfit,
+        grossMarginPct: reportData.grossMarginPct,
+        transactionCount: trxCount,
+        items: allItems,
+      });
+    });
   };
 
   const printReport = async () => {
@@ -341,18 +318,11 @@ export default function ProfitReportPage() {
           </label>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void exportCsv()} disabled={!reportData || isExporting} className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer">
-            <Download className="w-3.5 h-3.5" /> {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void printReport()}
-            disabled={!reportData || isPrinting}
-            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
-          >
-            {isPrinting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {isPrinting ? 'Menyiapkan…' : 'Cetak'}
-          </button>
+          <ExportMenu
+            onExport={exportReport}
+            disabled={!reportData}
+            busy={exporting !== null || isPrinting}
+          />
         </div>
       </div>
 
