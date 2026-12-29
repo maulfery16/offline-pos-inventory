@@ -61,6 +61,21 @@ describe('profit print helpers', () => {
     expect(first.get('limit')).toBe('100');
   });
 
+  it('uses a format-neutral error message when product export fetch fails', async () => {
+    apiFetchMock.mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({}),
+    } as Response);
+
+    await expect(
+      fetchAllProfitProducts({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        allBranches: false,
+      }),
+    ).rejects.toThrow('Gagal memuat laporan laba. Coba lagi.');
+  });
+
   it('loops all shift pages', async () => {
     apiFetchMock
       .mockResolvedValueOnce(

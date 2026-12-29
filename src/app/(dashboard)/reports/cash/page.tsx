@@ -144,7 +144,7 @@ export default function CashReportPage() {
         totalPages = chunk.pagination.totalPages;
         pageNo += 1;
       } while (pageNo <= totalPages);
-      return buildCashExport({ from, to, summary: data.summary, rows: allRows });
+      return buildCashExport({ from: data.from, to: data.to, summary: data.summary, rows: allRows });
     });
 
   return (

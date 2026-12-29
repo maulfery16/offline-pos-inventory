@@ -46,7 +46,7 @@ export function buildPrintHtml(doc: ExportDocument): string {
   const sections = doc.sections
     .map(
       (section) =>
-        `${section.heading ? `<h2>${escapeHtml(section.heading)}</h2>` : ''}${renderTable(section)}`,
+        `${section.heading && section.heading !== doc.title ? `<h2>${escapeHtml(section.heading)}</h2>` : ''}${renderTable(section)}`,
     )
     .join('\n');
 

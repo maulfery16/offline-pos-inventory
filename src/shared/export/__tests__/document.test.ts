@@ -98,6 +98,37 @@ describe('buildPrintHtml', () => {
     expect(html).toContain('<th>Produk</th>');
     expect(html).toContain('window.print()');
   });
+
+  it('does not repeat a section heading that equals the document title', () => {
+    const html = buildPrintHtml({
+      title: 'Laporan persediaan 2026-12-01 s/d 2026-12-31',
+      filename: 'laporan-persediaan',
+      sections: [
+        {
+          heading: 'Laporan persediaan 2026-12-01 s/d 2026-12-31',
+          headers: ['Produk', 'Saldo awal'],
+          rows: [['Gula', 10]],
+        },
+      ],
+    });
+    expect(html).not.toContain('<h2>Laporan persediaan');
+    expect(html).toContain('<h1>Laporan persediaan 2026-12-01 s/d 2026-12-31</h1>');
+  });
+
+  it('keeps a distinct section heading', () => {
+    const html = buildPrintHtml({
+      title: 'Laporan persediaan',
+      filename: 'laporan-persediaan',
+      sections: [
+        {
+          heading: 'Ringkasan mutasi',
+          headers: ['Produk'],
+          rows: [['Gula']],
+        },
+      ],
+    });
+    expect(html).toContain('<h2>Ringkasan mutasi</h2>');
+  });
 });
 
 describe('buildXlsxArrayBuffer', () => {
