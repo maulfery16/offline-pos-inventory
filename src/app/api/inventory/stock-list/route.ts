@@ -96,7 +96,7 @@ export async function GET(request: NextRequest) {
         LEFT JOIN categories c ON c.id = p."categoryId" AND c."deletedAt" IS NULL
         WHERE p."tenantId" = ${tenantId}::uuid
           AND p."deletedAt" IS NULL
-          AND p."itemType" NOT IN ('SRV', 'NON_INV')
+          AND p."itemType" NOT IN ('SRV', 'NON-INV')
           AND ${belongsToBranch}
           AND (${search} = '' OR p.name ILIKE ${pattern} OR p.sku ILIKE ${pattern})
       )
@@ -126,9 +126,9 @@ export async function GET(request: NextRequest) {
       prisma.$queryRaw<SummaryRow[]>`
         WITH batch_agg AS (${batchAgg})
         SELECT
-          COUNT(*) FILTER (WHERE p."itemType" NOT IN ('SRV', 'NON_INV'))::int AS "totalProducts",
-          COUNT(*) FILTER (WHERE p."itemType" NOT IN ('SRV', 'NON_INV') AND COALESCE(a.available, 0) <= p."reorderPoint")::int AS "lowCount",
-          COUNT(*) FILTER (WHERE p."itemType" NOT IN ('SRV', 'NON_INV') AND a.nearest_expiry IS NOT NULL AND a.nearest_expiry <= (${deadlineUtc}::timestamptz AT TIME ZONE 'UTC'))::int AS "expiryCount"
+          COUNT(*) FILTER (WHERE p."itemType" NOT IN ('SRV', 'NON-INV'))::int AS "totalProducts",
+          COUNT(*) FILTER (WHERE p."itemType" NOT IN ('SRV', 'NON-INV') AND COALESCE(a.available, 0) <= p."reorderPoint")::int AS "lowCount",
+          COUNT(*) FILTER (WHERE p."itemType" NOT IN ('SRV', 'NON-INV') AND a.nearest_expiry IS NOT NULL AND a.nearest_expiry <= (${deadlineUtc}::timestamptz AT TIME ZONE 'UTC'))::int AS "expiryCount"
         FROM products p
         LEFT JOIN batch_agg a ON a."productId" = p.id
         WHERE p."tenantId" = ${tenantId}::uuid AND p."deletedAt" IS NULL

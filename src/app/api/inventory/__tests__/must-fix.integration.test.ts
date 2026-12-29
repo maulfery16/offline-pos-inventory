@@ -15,6 +15,8 @@ import { GET as recentGet } from '../../transactions/recent/route';
 import { POST as shiftClosePost } from '../../reports/shift/close/route';
 import { GET as shiftOpenGet } from '../../reports/shift/open/route';
 import { GET as profitGet } from '../../reports/profit/route';
+import { GET as salesByItemGet } from '../../reports/sales-by-item/route';
+import { DELETE as customerGroupDelete } from '../../customer-groups/[id]/route';
 import { POST as loginPost } from '../../auth/login/route';
 import { POST as usersPost } from '../../users/route';
 import { PATCH as userPatch } from '../../users/[id]/route';
@@ -26,6 +28,8 @@ import { PATCH as shiftResolvePatch } from '../../reports/shift/[id]/resolve/rou
 import { POST as switchBranchPost } from '../../auth/switch-branch/route';
 import { POST as changePasswordPost } from '../../auth/change-password/route';
 import { checkRateLimit, clearRateLimit, recordRateLimitFailure } from '@/core/auth/rateLimit';
+import { getNextCodePreview as nextCustomerCode } from '@/features/customers/handlers';
+import { getNextCodePreview as nextSupplierCode } from '@/features/suppliers/handlers';
 
 const run = process.env.RUN_DB_TESTS === '1';
 const secret = new TextEncoder().encode(process.env.JWT_SECRET ?? '');
@@ -844,5 +848,461 @@ describe.skipIf(!run)('production must-fix integration', () => {
 
     const adminRes = await makeLogin(fx.adminEmail, 'admin-pass', fx.branch2Id, fx.deviceId, fx.branchId);
     expect(adminRes.status).toBe(403);
+  });
+
+  it('refuses to void a sale that belongs to a closed shift', async () => {
+    const txId = randomUUID();
+    const txTime = new Date(Date.now() - 60_000);
+    await prisma.transaction.create({
+      data: {
+        id: txId,
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        deviceId: fx.deviceId,
+        receiptNumber: `RCP-CLOSED-${txId.slice(0, 6)}`,
+        totalAmount: 5000,
+        paymentMethod: 'tunai',
+        transactionDate: txTime,
+        createdAt: txTime,
+      },
+    });
+    const shift = await prisma.shiftReport.create({
+      data: {
+        tenantId: fx.tenantId,
+        branchId: fx.branchId,
+        expectedCash: 5000,
+        physicalCash: 5000,
+        variance: 0,
+        status: 'ok',
+        closedByDeviceId: fx.deviceId,
+        transactionCount: 1,
+        totalRevenue: 5000,
+      },
+    });
+
+    try {
+      const res = await transactionVoidPost(
+        new NextRequest(`http://localhost/api/transactions/${txId}/void`, {
+          method: 'POST',
+          headers: headersFor(
+            { tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId },
+            fx.ownerToken,
+          ),
+          body: JSON.stringify({ reason: 'salah input' }),
+        }),
+        { params: Promise.resolve({ id: txId }) },
+      );
+      const json = await res.json();
+      expect(res.status, JSON.stringify(json)).toBe(409);
+      expect(json.code).toBe('SHIFT_CLOSED');
+      const after = await prisma.transaction.findUnique({ where: { id: txId } });
+      expect(after?.status).toBe('posted');
+    } finally {
+      await prisma.transaction.deleteMany({ where: { id: txId } });
+      await prisma.shiftReport.deleteMany({ where: { id: shift.id } });
+    }
+  });
+
+  it('applies PER_ITEM customer group discount per line', async () => {
+    const stamp = Date.now().toString(36).toUpperCase();
+    const group = await prisma.customerGroup.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: `PI${stamp.slice(-6)}`,
+        name: `Per Item Group ${stamp}`,
+        discount: 10,
+        priceLevel: 1,
+      },
+    });
+    const customer = await prisma.customer.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: `PC${stamp.slice(-6)}`,
+        name: `Per Item Customer ${stamp}`,
+        phone: '081234567890',
+        customerGroupId: group.id,
+        discountType: 'PER_ITEM',
+      },
+    });
+    const productA = await prisma.product.create({
+      data: {
+        tenantId: fx.tenantId,
+        sku: `PIA-${stamp}`,
+        name: `Per Item A ${stamp}`,
+        itemType: 'SRV',
+        defaultPrice: 333,
+        basePrice: 333,
+      },
+    });
+    const productB = await prisma.product.create({
+      data: {
+        tenantId: fx.tenantId,
+        sku: `PIB-${stamp}`,
+        name: `Per Item B ${stamp}`,
+        itemType: 'SRV',
+        defaultPrice: 333,
+        basePrice: 333,
+      },
+    });
+    const txId = randomUUID();
+    try {
+      const res = await transactionsPost(
+        new NextRequest('http://localhost/api/transactions', {
+          method: 'POST',
+          headers: headersFor(
+            { tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId },
+            fx.adminToken,
+          ),
+          body: JSON.stringify({
+            id: txId,
+            customerId: customer.id,
+            paymentMethod: 'tunai',
+            cashReceived: 600,
+            expectedTotal: 600,
+            items: [
+              { productId: productA.id, unitId: null, quantity: 1, sellingPrice: 333 },
+              { productId: productB.id, unitId: null, quantity: 1, sellingPrice: 333 },
+            ],
+          }),
+        }),
+      );
+      const body = await res.json();
+      expect(res.status, JSON.stringify(body)).toBe(201);
+      const saved = await prisma.transaction.findUnique({
+        where: { id: txId },
+        include: { items: true },
+      });
+      expect(Number(saved?.totalAmount)).toBe(600);
+      expect(Number(saved?.discountAmount)).toBe(66);
+      expect(
+        saved!.items.reduce((sum, item) => sum + Number(item.discountAmount), 0),
+      ).toBe(66);
+    } finally {
+      await prisma.transaction.deleteMany({ where: { id: txId } });
+      await prisma.product.deleteMany({ where: { id: { in: [productA.id, productB.id] } } });
+      await prisma.customer.deleteMany({ where: { id: customer.id } });
+      await prisma.customerGroup.deleteMany({ where: { id: group.id } });
+    }
+  });
+
+  it('deletes a customer group when only soft-deleted customers reference it', async () => {
+    const stamp = Date.now().toString(36).toUpperCase();
+    const group = await prisma.customerGroup.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: `DG${stamp.slice(-6)}`,
+        name: `Delete Group ${stamp}`,
+        discount: 0,
+        priceLevel: 1,
+      },
+    });
+    const customer = await prisma.customer.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: `DC${stamp.slice(-6)}`,
+        name: `Deleted Customer ${stamp}`,
+        phone: '081234567890',
+        customerGroupId: group.id,
+        discountType: 'PER_FAKTUR',
+        deletedAt: new Date(),
+      },
+    });
+    try {
+      const res = await customerGroupDelete(
+        new NextRequest(`http://localhost/api/customer-groups/${group.id}`, {
+          method: 'DELETE',
+          headers: headersFor(
+            { tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId },
+            fx.adminToken,
+          ),
+        }),
+        { params: Promise.resolve({ id: group.id }) },
+      );
+      expect(res.status).toBe(204);
+      const after = await prisma.customerGroup.findUnique({ where: { id: group.id } });
+      expect(after?.deletedAt).not.toBeNull();
+    } finally {
+      await prisma.customer.deleteMany({ where: { id: customer.id } });
+      await prisma.customerGroup.deleteMany({ where: { id: group.id } });
+    }
+  });
+
+  it('reports profit revenue consistently with sales-by-item excluding rounding', async () => {
+    const stamp = Date.now().toString(36).toUpperCase();
+    const product = await prisma.product.create({
+      data: {
+        tenantId: fx.tenantId,
+        sku: `RND-${stamp}`,
+        name: `Rounding Product ${stamp}`,
+        itemType: 'SRV',
+        defaultPrice: 1025,
+        basePrice: 1025,
+      },
+    });
+    const txId = randomUUID();
+    const txDate = new Date();
+    try {
+      await prisma.transaction.create({
+        data: {
+          id: txId,
+          tenantId: fx.tenantId,
+          branchId: fx.branchId,
+          deviceId: fx.deviceId,
+          receiptNumber: `RCP-RND-${stamp}`,
+          totalAmount: 1800,
+          discountAmount: 300,
+          roundingAmount: 50,
+          paymentMethod: 'tunai',
+          transactionDate: txDate,
+          items: {
+            create: {
+              productId: product.id,
+              quantity: 2,
+              sellingPrice: 1025,
+              discountAmount: 300,
+            },
+          },
+        },
+      });
+      const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const headers = headersFor(
+        { tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId },
+        fx.ownerToken,
+      );
+      const profitRes = await profitGet(
+        new NextRequest(
+          `http://localhost/api/reports/profit?from=${todayWib}&to=${todayWib}`,
+          { headers },
+        ),
+      );
+      const profitJson = await profitRes.json();
+      const salesRes = await salesByItemGet(
+        new NextRequest(
+          `http://localhost/api/reports/sales-by-item?from=${todayWib}&to=${todayWib}&limit=100`,
+          { headers },
+        ),
+      );
+      const salesJson = await salesRes.json();
+      const item = profitJson.items.find(
+        (row: { productId: string }) => row.productId === product.id,
+      );
+      expect(item?.revenue).toBe(1750);
+      expect(profitJson.totalRounding).toBeGreaterThanOrEqual(50);
+      expect(profitJson.totalRevenue).toBe(salesJson.summary.totalRevenue);
+    } finally {
+      await prisma.transaction.deleteMany({ where: { id: txId } });
+      await prisma.product.deleteMany({ where: { id: product.id } });
+    }
+  });
+
+  it('paginates profit items server-side while keeping totals whole-range', async () => {
+    const stamp = Date.now().toString(36).toUpperCase();
+    const productA = await prisma.product.create({
+      data: {
+        tenantId: fx.tenantId,
+        sku: `PGA-${stamp}`,
+        name: `Paged A ${stamp}`,
+        itemType: 'SRV',
+        defaultPrice: 1000,
+        basePrice: 1000,
+      },
+    });
+    const productB = await prisma.product.create({
+      data: {
+        tenantId: fx.tenantId,
+        sku: `PGB-${stamp}`,
+        name: `Paged B ${stamp}`,
+        itemType: 'SRV',
+        defaultPrice: 2000,
+        basePrice: 2000,
+      },
+    });
+    const txA = randomUUID();
+    const txB = randomUUID();
+    const date = new Date('2020-01-15T03:00:00.000Z');
+    const base = {
+      tenantId: fx.tenantId,
+      branchId: fx.branchId,
+      deviceId: fx.deviceId,
+      paymentMethod: 'tunai',
+      transactionDate: date,
+    };
+    try {
+      await prisma.transaction.create({
+        data: {
+          ...base,
+          id: txA,
+          receiptNumber: `RCP-PGA-${stamp}`,
+          totalAmount: 1000,
+          items: { create: { productId: productA.id, quantity: 1, sellingPrice: 1000 } },
+        },
+      });
+      await prisma.transaction.create({
+        data: {
+          ...base,
+          id: txB,
+          receiptNumber: `RCP-PGB-${stamp}`,
+          totalAmount: 2000,
+          items: { create: { productId: productB.id, quantity: 1, sellingPrice: 2000 } },
+        },
+      });
+      const headers = headersFor(
+        { tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId },
+        fx.ownerToken,
+      );
+      const getPage = async (query: string) =>
+        (
+          await profitGet(
+            new NextRequest(
+              `http://localhost/api/reports/profit?from=2020-01-15&to=2020-01-15&${query}`,
+              { headers },
+            ),
+          )
+        ).json();
+
+      const page1 = await getPage('page=1&limit=1');
+      expect(page1.items).toHaveLength(1);
+      expect(page1.pagination).toEqual({ page: 1, limit: 1, total: 2, totalPages: 2 });
+      expect(page1.totalRevenue).toBe(3000);
+      const page2 = await getPage('page=2&limit=1');
+      expect(page2.items).toHaveLength(1);
+      expect(page2.items[0].productId).not.toBe(page1.items[0].productId);
+      expect(page2.pagination).toEqual({ page: 2, limit: 1, total: 2, totalPages: 2 });
+    } finally {
+      await prisma.transaction.deleteMany({ where: { id: { in: [txA, txB] } } });
+      await prisma.product.deleteMany({ where: { id: { in: [productA.id, productB.id] } } });
+    }
+  });
+
+  it('caps profit breakdown lists and buckets long-range daily totals by month', async () => {
+    const stamp = Date.now().toString(36).toUpperCase();
+    const group = await prisma.customerGroup.create({
+      data: {
+        tenantId: fx.tenantId,
+        code: `CB${stamp.slice(-6)}`,
+        name: `Breakdown Group ${stamp}`,
+        discount: 0,
+        priceLevel: 1,
+      },
+    });
+    const customers = await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        prisma.customer.create({
+          data: {
+            tenantId: fx.tenantId,
+            code: `CX${stamp.slice(-4)}${String(index).padStart(2, '0')}`,
+            name: `Breakdown Customer ${index}`,
+            phone: '081234567890',
+            customerGroupId: group.id,
+            discountType: 'PER_FAKTUR',
+          },
+        }),
+      ),
+    );
+    const txIds: string[] = [];
+    const makeSale = async (date: Date, amount: number, customerId: string) => {
+      const id = randomUUID();
+      txIds.push(id);
+      await prisma.transaction.create({
+        data: {
+          id,
+          tenantId: fx.tenantId,
+          branchId: fx.branchId,
+          deviceId: fx.deviceId,
+          receiptNumber: `RCP-CAP-${id.slice(0, 8)}`,
+          totalAmount: amount,
+          paymentMethod: 'tunai',
+          customerId,
+          transactionDate: date,
+          items: {
+            create: { productId: fx.productId, quantity: 1, sellingPrice: amount },
+          },
+        },
+      });
+    };
+    try {
+      for (let index = 0; index < 12; index += 1) {
+        await makeSale(
+          new Date('2013-06-15T03:00:00.000Z'),
+          (index + 1) * 100,
+          customers[index].id,
+        );
+      }
+      const headers = headersFor(
+        { tenantId: fx.tenantId, branchId: fx.branchId, deviceId: fx.deviceId },
+        fx.ownerToken,
+      );
+      const capped = await (
+        await profitGet(
+          new NextRequest(
+            'http://localhost/api/reports/profit?from=2013-06-15&to=2013-06-15',
+            { headers },
+          ),
+        )
+      ).json();
+      expect(capped.customerBreakdown).toHaveLength(10);
+      expect(capped.customerBreakdown[0].totalRevenue).toBe(1200);
+      expect(capped.customerBreakdown[9].totalRevenue).toBe(300);
+
+      await makeSale(new Date('2015-01-15T03:00:00.000Z'), 1000, customers[0].id);
+      await makeSale(new Date('2015-03-15T03:00:00.000Z'), 2000, customers[0].id);
+      const wide = await (
+        await profitGet(
+          new NextRequest(
+            'http://localhost/api/reports/profit?from=2014-01-01&to=2015-12-31',
+            { headers },
+          ),
+        )
+      ).json();
+      expect(wide.daily.map((row: { date: string }) => row.date)).toEqual([
+        '2015-01-01',
+        '2015-03-01',
+      ]);
+    } finally {
+      await prisma.transaction.deleteMany({ where: { id: { in: txIds } } });
+      await prisma.customer.deleteMany({ where: { id: { in: customers.map((c) => c.id) } } });
+      await prisma.customerGroup.delete({ where: { id: group.id } });
+    }
+  });
+
+  it('computes next customer and supplier codes from the max suffix in SQL', async () => {
+    const stamp = Date.now().toString(36).toUpperCase();
+    const tenant = await prisma.tenant.create({
+      data: { name: `Code Test ${stamp}`, code: `CT${stamp.slice(-10)}` },
+    });
+    const group = await prisma.customerGroup.create({
+      data: { tenantId: tenant.id, code: 'G1', name: 'Code Group', discount: 0, priceLevel: 1 },
+    });
+    try {
+      await prisma.customer.createMany({
+        data: [
+          { tenantId: tenant.id, code: 'PL9998', name: 'C1', phone: '0812', customerGroupId: group.id },
+          { tenantId: tenant.id, code: 'PL9999', name: 'C2', phone: '0812', customerGroupId: group.id },
+          {
+            tenantId: tenant.id,
+            code: 'PL10001',
+            name: 'C3 deleted',
+            phone: '0812',
+            customerGroupId: group.id,
+            deletedAt: new Date(),
+          },
+          { tenantId: tenant.id, code: 'INVALID', name: 'C4', phone: '0812', customerGroupId: group.id },
+        ],
+      });
+      await prisma.supplier.createMany({
+        data: [
+          { tenantId: tenant.id, code: 'SP0001', name: 'S1' },
+          { tenantId: tenant.id, code: 'SP0009', name: 'S2' },
+          { tenantId: tenant.id, code: 'BAD', name: 'S3' },
+        ],
+      });
+      expect(await nextCustomerCode(tenant.id)).toBe('PL10002');
+      expect(await nextSupplierCode(tenant.id)).toBe('SP0010');
+    } finally {
+      await prisma.customer.deleteMany({ where: { tenantId: tenant.id } });
+      await prisma.customerGroup.deleteMany({ where: { tenantId: tenant.id } });
+      await prisma.supplier.deleteMany({ where: { tenantId: tenant.id } });
+      await prisma.tenant.delete({ where: { id: tenant.id } });
+    }
   });
 });

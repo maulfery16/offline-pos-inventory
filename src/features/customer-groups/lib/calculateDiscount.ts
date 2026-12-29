@@ -30,3 +30,23 @@ export function calculateDiscount(
   const discountAmount = subtotal - discountedSubtotal;
   return { discountedSubtotal, discountAmount };
 }
+
+/**
+ * Applies a customer-group percentage discount using the customer's preferred
+ * mode: PER_ITEM rounds each line first, PER_FAKTUR (default) rounds the invoice.
+ */
+export function calculateGroupDiscount(
+  lines: ReadonlyArray<{ subtotal: number }>,
+  discountPercent: number,
+  discountType?: string | null,
+): number {
+  if (!Number.isFinite(discountPercent) || discountPercent <= 0) return 0;
+  if (discountType === 'PER_ITEM') {
+    return lines.reduce(
+      (sum, line) => sum + calculateDiscount(line.subtotal, discountPercent).discountAmount,
+      0,
+    );
+  }
+  const subtotal = lines.reduce((sum, line) => sum + line.subtotal, 0);
+  return calculateDiscount(subtotal, discountPercent).discountAmount;
+}

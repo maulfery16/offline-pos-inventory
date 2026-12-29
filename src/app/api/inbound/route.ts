@@ -57,6 +57,7 @@ interface ResolvedLine {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_INBOUND_ITEMS = 500;
 
 interface ReceiptSummaryInput {
   id: string;
@@ -120,6 +121,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Missing required fields: invoiceNumber, items' },
         { status: 400 }
+      );
+    }
+    if (items.length > MAX_INBOUND_ITEMS) {
+      return NextResponse.json(
+        { error: `Maksimal ${MAX_INBOUND_ITEMS} baris per penerimaan` },
+        { status: 400 },
       );
     }
 
@@ -209,9 +216,78 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Preload product and conversion references once instead of querying per line.
+    const productIdKeys = new Set<string>();
+    const productSkuKeys = new Set<string>();
+    const unitIdKeys = new Set<string>();
+    for (const rawItem of items) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const key = rawItem as Partial<InboundItem>;
+      if (typeof key.productId === 'string' && key.productId) {
+        if (UUID_RE.test(key.productId)) productIdKeys.add(key.productId);
+        else productSkuKeys.add(key.productId);
+      }
+      if (typeof key.unitId === 'string' && key.unitId) unitIdKeys.add(key.unitId);
+    }
+    const productOr: Prisma.ProductWhereInput[] = [];
+    if (productIdKeys.size > 0) productOr.push({ id: { in: Array.from(productIdKeys) } });
+    if (productSkuKeys.size > 0) productOr.push({ sku: { in: Array.from(productSkuKeys) } });
+    const products = productOr.length > 0
+      ? await prisma.product.findMany({
+          where: { tenantId, deletedAt: null, OR: productOr },
+          select: {
+            id: true,
+            sku: true,
+            baseUnitId: true,
+            unitId: true,
+            baseCost: true,
+            basePrice: true,
+            defaultPrice: true,
+            priceScheme: true,
+            autoUpdatePrice: true,
+            margin: true,
+            trackExpiry: true,
+            branchProducts: {
+              where: { branchId: receiptBranchId },
+              take: 1,
+              select: {
+                baseCost: true,
+                basePrice: true,
+                priceScheme: true,
+                margin: true,
+                autoUpdatePrice: true,
+              },
+            },
+          },
+        })
+      : [];
+    const productById = new Map(products.map((product) => [product.id, product]));
+    const productBySku = new Map(products.map((product) => [product.sku, product]));
+    const conversionRows =
+      products.length > 0 && unitIdKeys.size > 0
+        ? await prisma.unitConversion.findMany({
+            where: {
+              tenantId,
+              deletedAt: null,
+              productId: { in: products.map((product) => product.id) },
+              unitId: { in: Array.from(unitIdKeys) },
+            },
+            select: { productId: true, unitId: true, conversionFactor: true },
+          })
+        : [];
+    const conversionFactorByKey = new Map(
+      conversionRows.map((conversion) => [
+        `${conversion.productId}|${conversion.unitId}`,
+        conversion.conversionFactor,
+      ]),
+    );
+
     // Resolve products and units before costing the whole receipt.
     const resolved: ResolvedLine[] = [];
     for (const item of items) {
+      if (!item || typeof item !== 'object') {
+        return NextResponse.json({ error: 'Data baris tidak valid' }, { status: 400 });
+      }
       const { productId, unitId } = item;
       const qty = Number(item.qty);
       const bonusQty = Number(item.bonusQty ?? 0);
@@ -219,7 +295,9 @@ export async function POST(request: NextRequest) {
       const discount = Number(item.discount ?? 0);
 
       if (
+        typeof productId !== 'string' ||
         !productId ||
+        typeof unitId !== 'string' ||
         !unitId ||
         !Number.isInteger(qty) ||
         qty <= 0 ||
@@ -231,7 +309,7 @@ export async function POST(request: NextRequest) {
         discount < 0
       ) {
         return NextResponse.json(
-          { error: `Data baris tidak valid untuk produk: ${productId}` },
+          { error: `Data baris tidak valid untuk produk: ${String(productId ?? '')}` },
           { status: 400 }
         );
       }
@@ -242,36 +320,10 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Accept either a UUID (id) or a SKU string as productId
-      const isUuid = UUID_RE.test(productId);
-      const product = await prisma.product.findFirst({
-        where: isUuid
-          ? { id: productId, tenantId, deletedAt: null }
-          : { sku: productId, tenantId, deletedAt: null },
-        select: {
-          id: true,
-          baseUnitId: true,
-          unitId: true,
-          baseCost: true,
-          basePrice: true,
-          defaultPrice: true,
-          priceScheme: true,
-          autoUpdatePrice: true,
-          margin: true,
-          trackExpiry: true,
-          branchProducts: {
-            where: { branchId: receiptBranchId },
-            take: 1,
-            select: {
-              baseCost: true,
-              basePrice: true,
-              priceScheme: true,
-              margin: true,
-              autoUpdatePrice: true,
-            },
-          },
-        },
-      });
+      // Accept either a UUID (id) or a SKU string as productId.
+      const product = UUID_RE.test(productId)
+        ? productById.get(productId)
+        : productBySku.get(productId);
       if (!product) {
         return NextResponse.json({ error: `Product not found: ${productId}` }, { status: 400 });
       }
@@ -307,22 +359,14 @@ export async function POST(request: NextRequest) {
 
       let factor = 1;
       if (unitId !== baseUnitId) {
-        const conversion = await prisma.unitConversion.findFirst({
-          where: {
-            tenantId,
-            productId: product.id,
-            unitId,
-            deletedAt: null,
-          },
-          select: { conversionFactor: true },
-        });
-        if (!conversion) {
+        const conversionFactor = conversionFactorByKey.get(`${product.id}|${unitId}`);
+        if (conversionFactor == null) {
           return NextResponse.json(
             { error: `Satuan tidak valid untuk produk: ${productId}` },
             { status: 400 }
           );
         }
-        factor = conversion.conversionFactor;
+        factor = conversionFactor;
       }
 
       const pricing = resolveBranchPricing(product, product.branchProducts?.[0]);

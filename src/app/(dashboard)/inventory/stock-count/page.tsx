@@ -10,7 +10,7 @@ import {
 import { toast } from 'sonner';
 
 import { useInventoryBatches } from '@/features/inventory/hooks/useInventoryBatches';
-import { useInventoryProducts } from '@/features/inventory/hooks/useInventoryProducts';
+import { lookupInventoryProduct } from '@/features/inventory/productClient';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { cn, formatDate } from '@/shared/utils';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
@@ -28,7 +28,6 @@ import {
 import { buildStockCountCsv, buildStockCountSheetHtml } from '@/features/inventory/stockCountSheet';
 import { scanFeedback } from '@/features/pos/hardware/feedback';
 import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
-import { resolveBarcode } from '@/features/pos/barcodeResolver';
 
 interface CountRow {
   key: string;
@@ -38,6 +37,7 @@ interface CountRow {
   unitId: string | null;
   unitCode: string;
   categoryId: string | null;
+  categoryName: string | null;
   rack: string | null;
   batchId: string | null;
   batchNumber: string;
@@ -155,7 +155,6 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'da
 
 export default function StockCountPage() {
   const router = useRouter();
-  const { products, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -230,7 +229,7 @@ export default function StockCountPage() {
     rack: rackFilter === 'all' ? '' : rackFilter,
     enabled: isAdmin,
   });
-  const loadError = stockError ?? batchesError;
+  const loadError = batchesError;
 
   const rows = useMemo<CountRow[]>(
     () =>
@@ -242,6 +241,7 @@ export default function StockCountPage() {
         unitId: row.unitId,
         unitCode: row.unitCode ?? 'unit',
         categoryId: row.categoryId,
+        categoryName: row.categoryName ?? null,
         rack: row.rack,
         batchId: row.batchId,
         batchNumber: row.batchNumber ?? '',
@@ -270,37 +270,32 @@ export default function StockCountPage() {
   const knownRowList = useMemo(() => Object.values(knownRows), [knownRows]);
 
   const handleStockCountScan = (rawCode: string) => {
-    const match = resolveBarcode(rawCode, products, unitConversions);
-    if (match) {
-      setSearch(match.product.sku);
-      setScanBarcode('');
-      scanFeedback(true);
-      toast.success(`${match.product.name} ditampilkan.`);
-    } else {
-      scanFeedback(false);
-      toast.error('Barcode tidak ditemukan.');
-    }
+    void lookupInventoryProduct(rawCode)
+      .then((product) => {
+        if (!product) {
+          scanFeedback(false);
+          toast.error('Barcode tidak ditemukan.');
+          return;
+        }
+        setSearch(product.sku);
+        setScanBarcode('');
+        scanFeedback(true);
+        toast.success(`${product.name} ditampilkan.`);
+      })
+      .catch(() => {
+        scanFeedback(false);
+        toast.error('Barcode tidak ditemukan.');
+      });
   };
 
   useKeyboardScanner(handleStockCountScan, { captureInputs: true, minLength: 4 });
-
-  const categoryNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const product of products) {
-      if (product.categoryId && product.categoryName) {
-        map.set(product.categoryId, product.categoryName);
-      }
-    }
-    return map;
-  }, [products]);
 
   const takeSnapshot = useCallback(() => {
     setCounts({});
     setKnownRows({});
     setAttempted(false);
     refetchBatches();
-    void refetchStock();
-  }, [refetchBatches, refetchStock]);
+  }, [refetchBatches]);
 
   const updateEntry = (key: string, patch: Partial<CountEntry>) => {
     setCounts((prev) => ({
@@ -441,7 +436,6 @@ export default function StockCountPage() {
       setVoidConflicts(null);
       setHistory(null);
       await loadHistory(1);
-      await refetchStock();
       refetchBatches();
       setHistoryOpen(true);
     } catch (error) {
@@ -457,7 +451,7 @@ export default function StockCountPage() {
       rows: filteredRows.map((row) => ({
         productName: row.productName,
         sku: row.sku,
-        category: row.categoryId ? (categoryNameById.get(row.categoryId) ?? null) : null,
+        category: row.categoryName ?? null,
         rack: row.rack,
         batchNumber: row.batchNumber,
         expiryDate: row.expiryDate,
@@ -480,7 +474,7 @@ export default function StockCountPage() {
       filteredRows.map((row) => ({
         productName: row.productName,
         sku: row.sku,
-        category: row.categoryId ? (categoryNameById.get(row.categoryId) ?? null) : null,
+        category: row.categoryName ?? null,
         rack: row.rack,
         batchNumber: row.batchNumber,
         expiryDate: row.expiryDate,
@@ -566,7 +560,6 @@ export default function StockCountPage() {
       setHistory(null);
       requestIdRef.current = crypto.randomUUID();
       toast.success(`Opname ${data.documentNumber} tersimpan.`);
-      await refetchStock();
       refetchBatches();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Gagal menyimpan opname');
@@ -823,9 +816,7 @@ export default function StockCountPage() {
                         <p className="m-0 text-[13px] font-semibold text-[#182230]">{row.productName}</p>
                         <p className="m-0 mt-0.5 text-xs text-[#5a6675]">
                           {row.sku} · {unit}
-                          {row.categoryId && categoryNameById.get(row.categoryId)
-                            ? ` · ${categoryNameById.get(row.categoryId)}`
-                            : ''}
+                          {row.categoryName ? ` · ${row.categoryName}` : ''}
                           {row.rack ? ` · Rak ${row.rack}` : ''}
                         </p>
                       </td>

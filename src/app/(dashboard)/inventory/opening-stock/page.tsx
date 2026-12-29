@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -8,9 +8,13 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { useInventoryProducts } from '@/features/inventory/hooks/useInventoryProducts';
+import {
+  lookupInventoryProduct,
+  toInventoryProductFromOption,
+  type InventoryProductOption,
+} from '@/features/inventory/productClient';
+import type { InventoryProduct } from '@/features/inventory/types';
 import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
-import { resolveBarcode } from '@/features/pos/barcodeResolver';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { cn, formatDate, formatIDR } from '@/shared/utils';
@@ -65,7 +69,10 @@ const newRow = (): OpeningRow => ({
 
 export default function OpeningStockPage() {
   const router = useRouter();
-  const { products, units, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
+  const [knownProducts, setKnownProducts] = useState<Record<string, InventoryProduct>>({});
+  const rememberProduct = useCallback((product: InventoryProduct) => {
+    setKnownProducts((prev) => ({ ...prev, [product.id]: product }));
+  }, []);
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -93,35 +100,30 @@ export default function OpeningStockPage() {
   const [isVoiding, setIsVoiding] = useState(false);
   const [voidError, setVoidError] = useState('');
 
-  const stockProducts = useMemo(
-    () => products.filter((product) => product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV),
-    [products],
-  );
-  const productById = useMemo(
-    () => new Map(stockProducts.map((product) => [product.id, product])),
-    [stockProducts],
-  );
-  const unitCodeByProduct = useMemo(() => {
-    const codeById = new Map(units.map((unit) => [unit.id, unit.code]));
-    return new Map(stockProducts.map((product) => [product.id, product.baseUnitId ? codeById.get(product.baseUnitId) : undefined]));
-  }, [units, stockProducts]);
-
   useKeyboardScanner((rawCode) => {
-    const match = resolveBarcode(rawCode, stockProducts, unitConversions);
-    if (!match) {
-      toast.error('Barcode tidak ditemukan.');
-      return;
-    }
-    setRows((prev) => {
-      const emptyIndex = prev.findIndex((row) => !row.productId);
-      if (emptyIndex >= 0) {
-        return prev.map((row, index) =>
-          index === emptyIndex ? { ...row, productId: match.product.id } : row,
-        );
-      }
-      return [...prev, { ...newRow(), productId: match.product.id }];
-    });
-    toast.success(`${match.product.name} ditambahkan ke baris saldo awal.`);
+    void lookupInventoryProduct(rawCode)
+      .then((product) => {
+        if (
+          !product ||
+          product.itemType === ITEM_TYPE.SRV ||
+          product.itemType === ITEM_TYPE.NON_INV
+        ) {
+          toast.error('Barcode tidak ditemukan.');
+          return;
+        }
+        rememberProduct(product);
+        setRows((prev) => {
+          const emptyIndex = prev.findIndex((row) => !row.productId);
+          if (emptyIndex >= 0) {
+            return prev.map((row, index) =>
+              index === emptyIndex ? { ...row, productId: product.id } : row,
+            );
+          }
+          return [...prev, { ...newRow(), productId: product.id }];
+        });
+        toast.success(`${product.name} ditambahkan ke baris saldo awal.`);
+      })
+      .catch(() => toast.error('Barcode tidak ditemukan.'));
   }, { captureInputs: true, minLength: 4 });
 
   const loadHistory = useCallback(async (targetPage = 1, targetSize = historyPageSize) => {
@@ -151,7 +153,7 @@ export default function OpeningStockPage() {
 
   const rowErrors = new Map<string, string>();
   for (const row of filledRows) {
-    const product = productById.get(row.productId);
+    const product = knownProducts[row.productId];
     if (!product) {
       rowErrors.set(row.key, 'Pilih produk.');
       continue;
@@ -225,7 +227,6 @@ export default function OpeningStockPage() {
       setAttempted(false);
       requestIdRef.current = crypto.randomUUID();
       toast.success(`Saldo awal ${data.documentNumber} tersimpan.`);
-      await refetchStock();
       void loadHistory();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Gagal menyimpan saldo awal');
@@ -257,7 +258,6 @@ export default function OpeningStockPage() {
       setVoidReason('');
       setHistory(null);
       await loadHistory();
-      await refetchStock();
     } catch (error) {
       setVoidError(error instanceof Error ? error.message : 'Gagal membatalkan saldo awal');
     } finally {
@@ -285,23 +285,13 @@ export default function OpeningStockPage() {
         </div>
         <button
           type="button"
-          onClick={() => {
-            void refetchStock();
-            void loadHistory();
-          }}
+          onClick={() => void loadHistory()}
           className="inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-3 text-[13px] font-medium text-[#475569] hover:border-[#0f6d5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
         >
           <RotateCcw className="h-4 w-4" aria-hidden="true" />
           Muat ulang
         </button>
       </section>
-
-      {stockError && (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
-          <span>{stockError}</span>
-          <button type="button" onClick={() => void refetchStock()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
-        </div>
-      )}
 
       <section className="rounded-[14px] border border-[#e2e6ec] bg-white p-4 lg:p-5">
         <div className="grid gap-4 md:grid-cols-[180px_1fr]">
@@ -354,9 +344,9 @@ export default function OpeningStockPage() {
 
         <div className="grid gap-3 p-4 lg:p-5">
           {rows.map((row, index) => {
-            const product = productById.get(row.productId);
+            const product = knownProducts[row.productId];
             const error = attempted ? rowErrors.get(row.key) : undefined;
-            const unit = product ? (unitCodeByProduct.get(product.id) ?? 'unit') : 'unit';
+            const unit = product?.baseUnitCode ?? 'unit';
             return (
               <div key={row.key} className={cn(
                 'grid gap-3 rounded-[10px] border p-3 xl:grid-cols-[minmax(220px,1.5fr)_100px_130px_140px_150px_minmax(140px,1fr)_36px]',
@@ -364,11 +354,12 @@ export default function OpeningStockPage() {
               )}>
                 <label className="grid min-w-0 gap-1 text-xs font-medium text-[#5a6675]">
                   Produk
-                  <AsyncSearchableSelect<{ id: string; name: string; sku: string }>
+                  <AsyncSearchableSelect<InventoryProductOption>
                     endpoint="/api/products"
                     extraQuery="stockOnly=1"
                     value={row.productId}
                     onValueChange={(value) => updateRow(row.key, { productId: value })}
+                    onSelectRow={(option) => rememberProduct(toInventoryProductFromOption(option))}
                     selectedOption={
                       product
                         ? { value: product.id, label: `${product.name} · ${product.sku}` }

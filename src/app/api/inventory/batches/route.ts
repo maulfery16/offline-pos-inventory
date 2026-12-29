@@ -19,6 +19,7 @@ interface BatchRow {
   unitId: string | null;
   unitCode: string | null;
   categoryId: string | null;
+  categoryName: string | null;
   rack: string | null;
   batchNumber: string | null;
   expiryDate: Date | null;
@@ -56,25 +57,26 @@ export async function GET(request: NextRequest) {
       Prisma.sql`b."branchId" = ${branchId}::uuid`,
       Prisma.sql`b."deletedAt" IS NULL`,
       Prisma.sql`p."deletedAt" IS NULL`,
-      Prisma.sql`p."itemType" NOT IN ('SRV', 'NON_INV')`,
+      Prisma.sql`p."itemType" NOT IN ('SRV', 'NON-INV')`,
     ];
     if (positiveOnly) batchConditions.push(Prisma.sql`b."currentQty" > 0`);
 
     const batchRows = Prisma.sql`
       SELECT 'batch:' || b.id AS key, b.id AS "batchId", p.id AS "productId",
         p.name AS "productName", p.sku, p."baseUnitId" AS "unitId", u.code AS "unitCode",
-        p."categoryId", p.rack, b."batchNumber", b."expiryDate",
+        p."categoryId", c.name AS "categoryName", p.rack, b."batchNumber", b."expiryDate",
         b."currentQty", b."isBlocked", p."baseBarcode", p."barcode"
       FROM inventory_batches b
       JOIN products p ON p.id = b."productId"
       LEFT JOIN units u ON u.id = p."baseUnitId"
+      LEFT JOIN categories c ON c.id = p."categoryId" AND c."deletedAt" IS NULL
       WHERE ${Prisma.join(batchConditions, ' AND ')}
     `;
 
     const emptyConditions = [
       Prisma.sql`p."tenantId" = ${tenantId}::uuid`,
       Prisma.sql`p."deletedAt" IS NULL`,
-      Prisma.sql`p."itemType" NOT IN ('SRV', 'NON_INV')`,
+      Prisma.sql`p."itemType" NOT IN ('SRV', 'NON-INV')`,
       Prisma.sql`EXISTS (
         SELECT 1 FROM product_branches pb
         WHERE pb."tenantId" = ${tenantId}::uuid
@@ -104,10 +106,11 @@ export async function GET(request: NextRequest) {
           UNION ALL
           SELECT 'new:' || p.id AS key, NULL AS "batchId", p.id AS "productId",
             p.name AS "productName", p.sku, p."baseUnitId" AS "unitId", u.code AS "unitCode",
-            p."categoryId", p.rack, NULL AS "batchNumber", NULL AS "expiryDate",
+            p."categoryId", c.name AS "categoryName", p.rack, NULL AS "batchNumber", NULL AS "expiryDate",
             0 AS "currentQty", false AS "isBlocked", p."baseBarcode", p.barcode
           FROM products p
           LEFT JOIN units u ON u.id = p."baseUnitId"
+          LEFT JOIN categories c ON c.id = p."categoryId" AND c."deletedAt" IS NULL
           WHERE ${Prisma.join(emptyConditions, ' AND ')}
             AND NOT EXISTS (
               SELECT 1 FROM inventory_batches b
@@ -160,7 +163,7 @@ export async function GET(request: NextRequest) {
         ? prisma.$queryRaw<Array<{ rack: string }>>`
             SELECT DISTINCT p.rack FROM products p
             WHERE p."tenantId" = ${tenantId}::uuid AND p."deletedAt" IS NULL
-              AND p."itemType" NOT IN ('SRV', 'NON_INV') AND p.rack IS NOT NULL AND p.rack <> ''
+              AND p."itemType" NOT IN ('SRV', 'NON-INV') AND p.rack IS NOT NULL AND p.rack <> ''
               AND (
                 EXISTS (
                   SELECT 1 FROM product_branches pb

@@ -34,7 +34,7 @@ const receiptDataArb: fc.Arbitrary<ReceiptData> = fc.record({
   transactionDate: fc.date({ min: new Date('2020-01-01'), max: new Date('2030-12-31') }),
   items: fc.array(receiptItemArb, { minLength: 1, maxLength: 10 }),
   subtotal: fc.integer({ min: 0, max: 100_000_000 }),
-  paymentMethod: printableString,
+  paymentMethod: fc.constantFrom('Tunai', 'QRIS', 'Kartu'),
   cashReceived: fc.integer({ min: 0, max: 200_000_000 }),
   change: fc.integer({ min: 0, max: 100_000_000 }),
 })
@@ -66,8 +66,14 @@ describe('Property 4: buildReceipt includes all required fields', () => {
         // paymentMethod present
         expect(decoded).toContain(data.paymentMethod)
 
-        // change amount present (formatted)
-        expect(decoded).toContain(formatRupiah(data.change))
+        if (data.paymentMethod.trim().toLowerCase() === 'tunai') {
+          if (data.cashReceived > 0) expect(decoded).toContain('Diterima')
+          expect(decoded).toContain('Kembalian')
+          expect(decoded).toContain(formatRupiah(data.change))
+        } else {
+          expect(decoded).not.toContain('Diterima')
+          expect(decoded).not.toContain('Kembalian')
+        }
       }),
       { numRuns: 100 },
     )
@@ -145,6 +151,21 @@ describe('receipt profiles and HTML fallback', () => {
     expect(html).toContain('Rp 18.500');
     expect(html).toContain('QRIS-&lt;123&gt;');
     expect(html).toContain('width: 300px');
+  });
+
+  it('hides cash received and change rows for non-cash payments', () => {
+    const text = new TextDecoder('latin1').decode(buildReceipt(sample));
+    expect(text).not.toContain('Diterima');
+    expect(text).not.toContain('Kembalian');
+    const html = buildReceiptHtml(sample);
+    expect(html).not.toContain('Diterima');
+    expect(html).not.toContain('Kembalian');
+
+    const cash = { ...sample, paymentMethod: 'Tunai' };
+    const cashText = new TextDecoder('latin1').decode(buildReceipt(cash));
+    expect(cashText).toContain('Diterima');
+    expect(cashText).toContain('Kembalian');
+    expect(cashText).toContain(formatRupiah(sample.change));
   });
 
   it('uses paper-width separators and transliterates unsupported Unicode', () => {

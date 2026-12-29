@@ -25,7 +25,12 @@ export function generateNextCode(existingCodes: string[], prefix = 'PL'): string
       max = n;
     }
   }
-  const next = max + 1;
+  return nextCodeFromMax(max, prefix);
+}
+
+/** Formats the next code directly from the highest numeric suffix. */
+export function nextCodeFromMax(maxSuffix: number, prefix = 'PL'): string {
+  const next = maxSuffix + 1;
   const digits = next <= 9999 ? String(next).padStart(4, '0') : String(next);
   return prefix + digits;
 }

@@ -38,6 +38,7 @@ import {
   getTenantInfo,
 } from '@/core/auth/client';
 import { cn } from '@/shared/utils';
+import { hasAllowedRole } from '@/core/auth/roles';
 import { useInventoryBadges } from '@/features/inventory/hooks/useInventoryBadges';
 import { clearLegacyOfflineState } from '@/core/storage/legacyCleanup';
 import { getPageTitle, isChildPathActive, isPathActive } from './navPaths';
@@ -72,7 +73,7 @@ interface NavigationItem {
 // Keep the rail to ~7 rows: the five rarely-used reference tables live behind
 // one collapsible parent instead of competing with the daily pages.
 const mainNavigationItems: NavigationItem[] = [
-  { label: 'Kasir (POS)',        href: '/pos',        icon: <ScanBarcode   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['kasir'] },
+  { label: 'Kasir (POS)',        href: '/pos',        icon: <ScanBarcode   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['kasir', 'admin'] },
   { label: 'Barang Masuk',       href: '/inbound', icon: <PackagePlus   className="w-[18px] h-[18px]" />, group: 'Operasional', roles: ['admin'] },
   {
     label: 'Inventaris',
@@ -434,11 +435,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
   // Fail closed while the role is unknown (one frame): showing the admin rail to
   // a cashier and then collapsing it is the bug this avoids.
   const canSee = (item: NavigationItem) =>
-    !!userRole &&
-    (!item.roles ||
-      item.roles.includes(userRole) ||
-      // Owner is a superset of admin.
-      (userRole === 'owner' && item.roles.includes('admin')));
+    !!userRole && hasAllowedRole(userRole, item.roles);
   const visibleNavItems = navigationItems.filter(canSee);
 
   const openDrawer  = () => setIsDrawerOpen(true);

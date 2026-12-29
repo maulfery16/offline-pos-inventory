@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import { Download, Info, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn, formatIDR } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
-import type { PageSize } from '@/shared/utils/pagination';
+import type { PageSize, PaginationMeta } from '@/shared/utils/pagination';
 import { applyDateChange, defaultReportRange } from '@/features/reports/reportRange';
 import { buildPurchaseCsv } from '@/features/reports/purchaseCsv';
 
@@ -48,6 +49,11 @@ interface PurchaseReport {
   perSupplier: SupplierRow[];
   perItem: ItemRow[];
   returns: ReturnRow[];
+  pagination?: {
+    suppliers: PaginationMeta;
+    items: PaginationMeta;
+    returns: PaginationMeta;
+  };
 }
 
 function formatDateWib(iso: string): string {
@@ -57,10 +63,6 @@ function formatDateWib(iso: string): string {
     month: 'short',
     year: 'numeric',
   });
-}
-
-function paginate<T>(rows: T[], page: number, pageSize: number): T[] {
-  return rows.slice((page - 1) * pageSize, page * pageSize);
 }
 
 export default function PurchaseReportPage() {
@@ -73,6 +75,7 @@ export default function PurchaseReportPage() {
   const [data, setData] = useState<PurchaseReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [tick, setTick] = useState(0);
 
   const [supplierPageSize, setSupplierPageSize] = useState<PageSize>(10);
@@ -94,7 +97,16 @@ export default function PurchaseReportPage() {
     const controller = new AbortController();
     setIsLoading(true);
     setIsError(false);
-    const qs = new URLSearchParams({ from, to });
+    const qs = new URLSearchParams({
+      from,
+      to,
+      supplierPage: String(supplierPage),
+      supplierLimit: String(supplierPageSize),
+      itemPage: String(itemPage),
+      itemLimit: String(itemPageSize),
+      returnPage: String(returnPage),
+      returnLimit: String(returnPageSize),
+    });
     if (branchScope === 'all') qs.set('branchId', 'all');
     apiFetch(`/api/reports/purchase?${qs.toString()}`, { signal: controller.signal })
       .then((res) => {
@@ -112,7 +124,18 @@ export default function PurchaseReportPage() {
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, branchScope, tick]);
+  }, [
+    from,
+    to,
+    branchScope,
+    supplierPage,
+    supplierPageSize,
+    itemPage,
+    itemPageSize,
+    returnPage,
+    returnPageSize,
+    tick,
+  ]);
 
   if (sessionInfo?.role !== 'owner') return null;
 
@@ -120,22 +143,65 @@ export default function PurchaseReportPage() {
   const perSupplier = data?.perSupplier ?? [];
   const perItem = data?.perItem ?? [];
   const returns = data?.returns ?? [];
+  const supplierMeta = data?.pagination?.suppliers ?? {
+    page: supplierPage,
+    limit: supplierPageSize,
+    total: 0,
+    totalPages: 1,
+  };
+  const itemMeta = data?.pagination?.items ?? {
+    page: itemPage,
+    limit: itemPageSize,
+    total: 0,
+    totalPages: 1,
+  };
+  const returnMeta = data?.pagination?.returns ?? {
+    page: returnPage,
+    limit: returnPageSize,
+    total: 0,
+    totalPages: 1,
+  };
 
-  const exportCsv = () => {
-    if (!data || !from || !to || isError) return;
-    const csv = buildPurchaseCsv({
-      from: data.from,
-      to: data.to,
-      summary: data.summary,
-      perItem: data.perItem,
-    });
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `laporan-pembelian-${data.from}-${data.to}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+  const exportCsv = async () => {
+    if (!data || isError || isExporting) return;
+    setIsExporting(true);
+    try {
+      const allItems: ItemRow[] = [];
+      let pageNo = 1;
+      let totalPages = 1;
+      do {
+        const qs = new URLSearchParams({
+          from: data.from,
+          to: data.to,
+          itemPage: String(pageNo),
+          itemLimit: '100',
+        });
+        if (data.branchId === null) qs.set('branchId', 'all');
+        const res = await apiFetch(`/api/reports/purchase?${qs.toString()}`);
+        if (!res.ok) throw new Error('export failed');
+        const chunk = (await res.json()) as PurchaseReport;
+        allItems.push(...chunk.perItem);
+        totalPages = chunk.pagination?.items.totalPages ?? 1;
+        pageNo += 1;
+      } while (pageNo <= totalPages);
+      const csv = buildPurchaseCsv({
+        from: data.from,
+        to: data.to,
+        summary: data.summary,
+        perItem: allItems,
+      });
+      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `laporan-pembelian-${data.from}-${data.to}.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Gagal mengekspor CSV. Coba lagi.');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const tableSection = (
@@ -236,11 +302,11 @@ export default function PurchaseReportPage() {
         </div>
         <button
           type="button"
-          onClick={exportCsv}
-          disabled={!data || isLoading || isError}
+          onClick={() => void exportCsv()}
+          disabled={!data || isLoading || isError || isExporting}
           className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
         >
-          <Download className="w-3.5 h-3.5" /> Ekspor CSV
+          <Download className="w-3.5 h-3.5" /> {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
         </button>
       </div>
 
@@ -291,10 +357,10 @@ export default function PurchaseReportPage() {
       {/* Per supplier */}
       {tableSection(
         'Pembelian per supplier',
-        `${perSupplier.length} supplier`,
+        `${supplierMeta.total} supplier`,
         perSupplier.length === 0
           ? emptyRow('Belum ada pembelian pada periode ini.', 4)
-          : paginate(perSupplier, supplierPage, supplierPageSize).map((row) => (
+          : perSupplier.map((row) => (
               <tr key={row.supplierId} className="border-b border-[#e2e6ec]">
                 <td className="p-3 font-semibold">{row.supplierName}</td>
                 <td className="p-3 text-right tabular-nums">{row.invoiceCount}</td>
@@ -308,12 +374,12 @@ export default function PurchaseReportPage() {
           <th scope="col" className="text-right p-3">Qty</th>
           <th scope="col" className="text-right p-3">Total HPP</th>
         </>,
-        perSupplier.length > 0 && (
+        supplierMeta.total > 0 && (
           <TablePagination
             page={supplierPage}
             pageSize={supplierPageSize}
-            total={perSupplier.length}
-            totalPages={Math.max(1, Math.ceil(perSupplier.length / supplierPageSize))}
+            total={supplierMeta.total}
+            totalPages={supplierMeta.totalPages}
             onPageChange={setSupplierPage}
             onPageSizeChange={(size) => {
               setSupplierPageSize(size);
@@ -326,10 +392,10 @@ export default function PurchaseReportPage() {
       {/* Per item */}
       {tableSection(
         'Pembelian per item',
-        `${perItem.length} item`,
+        `${itemMeta.total} item`,
         perItem.length === 0
           ? emptyRow('Belum ada item pembelian pada periode ini.', 3)
-          : paginate(perItem, itemPage, itemPageSize).map((row) => (
+          : perItem.map((row) => (
               <tr key={row.productId} className="border-b border-[#e2e6ec]">
                 <td className="p-3">
                   <span className="font-semibold">{row.productName}</span>
@@ -344,12 +410,12 @@ export default function PurchaseReportPage() {
           <th scope="col" className="text-right p-3">Qty</th>
           <th scope="col" className="text-right p-3">Total HPP</th>
         </>,
-        perItem.length > 0 && (
+        itemMeta.total > 0 && (
           <TablePagination
             page={itemPage}
             pageSize={itemPageSize}
-            total={perItem.length}
-            totalPages={Math.max(1, Math.ceil(perItem.length / itemPageSize))}
+            total={itemMeta.total}
+            totalPages={itemMeta.totalPages}
             onPageChange={setItemPage}
             onPageSizeChange={(size) => {
               setItemPageSize(size);
@@ -362,10 +428,10 @@ export default function PurchaseReportPage() {
       {/* Returns */}
       {tableSection(
         'Retur pembelian',
-        `${returns.length} retur`,
+        `${returnMeta.total} retur`,
         returns.length === 0
           ? emptyRow('Belum ada retur pembelian pada periode ini.', 4)
-          : paginate(returns, returnPage, returnPageSize).map((row) => (
+          : returns.map((row) => (
               <tr key={row.id} className="border-b border-[#e2e6ec]">
                 <td className="p-3 whitespace-nowrap tabular-nums">{formatDateWib(row.creditDate)}</td>
                 <td className="p-3 font-mono text-xs">{row.documentNumber}</td>
@@ -379,12 +445,12 @@ export default function PurchaseReportPage() {
           <th scope="col" className="text-left p-3">Supplier</th>
           <th scope="col" className="text-right p-3">Nilai</th>
         </>,
-        returns.length > 0 && (
+        returnMeta.total > 0 && (
           <TablePagination
             page={returnPage}
             pageSize={returnPageSize}
-            total={returns.length}
-            totalPages={Math.max(1, Math.ceil(returns.length / returnPageSize))}
+            total={returnMeta.total}
+            totalPages={returnMeta.totalPages}
             onPageChange={setReturnPage}
             onPageSizeChange={(size) => {
               setReturnPageSize(size);

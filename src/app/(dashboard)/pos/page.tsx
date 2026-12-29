@@ -6,15 +6,22 @@ import { NumericFormat } from 'react-number-format';
 import { cn } from '@/shared/utils';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { apiFetch, getSessionInfo, getTenantInfo } from '@/core/auth/client';
-import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
+import { notifyInventoryChanged } from '@/features/inventory/events';
 import { formatIDR } from '@/shared/utils';
 import { useCartStore, cartKey, type CartItem } from '@/features/pos/store';
-import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
+import { calculateGroupDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 import { v4 as uuidv4 } from 'uuid';
 import { checkProductExpiry } from '@/features/inventory/expiryGuard';
 import { usePosCatalog } from '@/features/pos/hooks/usePosCatalog';
 import { usePosTransactions } from '@/features/pos/hooks/usePosTransactions';
-import type { RecentSale } from '@/features/pos/types';
+import type {
+  PosBatch,
+  PosCatalog,
+  PosCustomer,
+  PosProduct,
+  RecentSale,
+} from '@/features/pos/types';
+import { fetchPosCatalog } from '@/features/pos/catalogClient';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { toast } from 'sonner';
 import { usePrinter } from '@/features/pos/hooks/usePrinter';
@@ -24,6 +31,8 @@ import { resolveBarcode } from '@/features/pos/barcodeResolver';
 import { effectiveBasePrice, resolveSellingPrice } from '@/features/pos/priceResolver';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/components/ui/select';
 import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
 
@@ -81,7 +90,7 @@ interface CheckoutResponse {
 
 
 export default function PosPage() {
-  useRequireAuth(['kasir']);
+  useRequireAuth(['kasir', 'admin']);
 
   const sessionInfo = getSessionInfo();
   const userName = sessionInfo?.userName ?? 'Kasir';
@@ -91,6 +100,13 @@ export default function PosPage() {
   const [shiftStart] = useState(() => new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
 
   const [scanInput, setScanInput] = useState('');
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogPageSize, setCatalogPageSize] = useState<PageSize>(25);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [knownProducts, setKnownProducts] = useState<Record<string, PosProduct>>({});
+  const [knownBatches, setKnownBatches] = useState<Record<string, PosBatch[]>>({});
+  const [pendingScan, setPendingScan] = useState<{ code: string; productIds: string[] } | null>(null);
+  const scanLookupRef = useRef(0);
   const [scanError, setScanError] = useState('');
   const [shaking, setShaking] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Tunai');
@@ -141,7 +157,11 @@ export default function PosPage() {
     else focus();
   }, []);
 
-  const { catalog, isLoading: catalogLoading, error: catalogError, refetch: refetchCatalog } = usePosCatalog();
+  const { catalog, isLoading: catalogLoading, error: catalogError, refetch: refetchCatalog } = usePosCatalog({
+    search: catalogSearch,
+    page: catalogPage,
+    pageSize: catalogPageSize,
+  });
   const { data: recentSales, todayCount, refetch: refetchTransactions } = usePosTransactions();
   const {
     isConnected: printerConnected,
@@ -155,21 +175,69 @@ export default function PosPage() {
     print: printReceipt,
   } = usePrinter();
 
-  // Master data for POS price resolution comes from the REST catalog.
-  const rawProducts = useMemo(() => catalog?.products ?? [], [catalog]);
-  const allBatches = useMemo(() => catalog?.batches ?? [], [catalog]);
+  const mergeCatalogSnapshot = useCallback((snapshot: PosCatalog) => {
+    if (snapshot.products.length === 0) return;
+    setKnownProducts((prev) => {
+      const next = { ...prev };
+      for (const product of snapshot.products) next[product.id] = product;
+      return next;
+    });
+    const batchesByProduct = new Map<string, PosBatch[]>();
+    for (const batch of snapshot.batches) {
+      const list = batchesByProduct.get(batch.productId) ?? [];
+      list.push(batch);
+      batchesByProduct.set(batch.productId, list);
+    }
+    setKnownBatches((prev) => {
+      const next = { ...prev };
+      for (const product of snapshot.products) {
+        next[product.id] = batchesByProduct.get(product.id) ?? [];
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (catalog) mergeCatalogSnapshot(catalog);
+  }, [catalog, mergeCatalogSnapshot]);
+
+  // Master data for POS price resolution comes from the cached REST catalog pages.
+  const pageRawProducts = useMemo(() => catalog?.products ?? [], [catalog]);
+  const allRawProducts = useMemo(() => {
+    const map: Record<string, PosProduct> = { ...knownProducts };
+    for (const product of pageRawProducts) map[product.id] = product;
+    return Object.values(map);
+  }, [knownProducts, pageRawProducts]);
   const units = useMemo(() => catalog?.units ?? [], [catalog]);
-  const customers = useMemo(() => catalog?.customers ?? [], [catalog]);
   const customerGroups = useMemo(() => catalog?.customerGroups ?? [], [catalog]);
+  const effectiveBatchesByProduct = useMemo(() => {
+    const map: Record<string, PosBatch[]> = { ...knownBatches };
+    if (!catalog) return map;
+    const batchesByProduct = new Map<string, PosBatch[]>();
+    for (const batch of catalog.batches) {
+      const list = batchesByProduct.get(batch.productId) ?? [];
+      list.push(batch);
+      batchesByProduct.set(batch.productId, list);
+    }
+    for (const product of catalog.products) {
+      map[product.id] = batchesByProduct.get(product.id) ?? [];
+    }
+    return map;
+  }, [knownBatches, catalog]);
+  const allBatches = useMemo(
+    () => Object.values(effectiveBatchesByProduct).flat(),
+    [effectiveBatchesByProduct],
+  );
   const unitConversions = useMemo(
-    () => rawProducts.flatMap((p) => p.unitConversions.map((c) => ({ productId: p.id, ...c }))),
-    [rawProducts],
+    () => allRawProducts.flatMap((p) => p.unitConversions.map((c) => ({ productId: p.id, ...c }))),
+    [allRawProducts],
   );
   const priceTiers = useMemo(
-    () => rawProducts.flatMap((p) => p.priceTiers.map((t) => ({ productId: p.id, ...t }))),
-    [rawProducts],
+    () => allRawProducts.flatMap((p) => p.priceTiers.map((t) => ({ productId: p.id, ...t }))),
+    [allRawProducts],
   );
   const [customerId, setCustomerId] = useState('');
+  const [selectedCustomer, setSelectedCustomer] = useState<PosCustomer | null>(null);
   const unitsById = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
   const conversionsByProduct = useMemo(() => {
     const map = new Map<string, typeof unitConversions>();
@@ -189,7 +257,6 @@ export default function PosPage() {
     }
     return map;
   }, [priceTiers]);
-  const selectedCustomer = customers.find((c) => c.id === customerId) ?? null;
   const customerGroupId = selectedCustomer?.customerGroupId || null;
   const selectedGroup = customerGroups.find((g) => g.id === customerGroupId) ?? null;
 
@@ -237,8 +304,8 @@ export default function PosPage() {
     return shifted > 8.64e15 ? '9999-12-31' : new Date(shifted).toISOString().slice(0, 10)
   };
   const todayWib = wibDay(now);
-  const products: Product[] = rawProducts.map(p => {
-    const allProductBatches = allBatches.filter(b => b.productId === p.id);
+  const toProduct = (p: PosProduct): Product => {
+    const allProductBatches = effectiveBatchesByProduct[p.id] ?? [];
     const productBatches = allProductBatches.filter(b => !b.isBlocked);
     const totalStock = productBatches.reduce((sum, b) => sum + b.currentQty, 0);
     const nearestBatch = productBatches
@@ -279,7 +346,8 @@ export default function PosPage() {
       // No batches = out of stock, not expired; checkout enforces stock server-side.
       blocked: !isNonStock && (allExpired || allBlocked),
     };
-  });
+  };
+  const products: Product[] = pageRawProducts.map(toProduct);
 
   // Zustand cart store (5.2)
   const cartItems = useCartStore(state => state.items);
@@ -301,28 +369,76 @@ export default function PosPage() {
     hydrateHeld();
   }, [hydrateHeld]);
 
-  // Recalculate cart prices after a catalog refresh (e.g. stale price/stock conflict).
+  // Recalculate cart prices whenever the cached products or selected customer change.
   useEffect(() => {
-    if (!catalog) return;
     for (const item of cartItems) {
-      const product = catalog.products.find((p) => p.id === item.productId);
-      if (!product) continue;
+      const raw = knownProducts[item.productId];
+      if (!raw) continue;
       const freshPrice = priceFor(
         {
-          id: product.id,
-          priceScheme: product.priceScheme,
-          basePrice: effectiveBasePrice(product.basePrice, product.defaultPrice),
+          id: raw.id,
+          priceScheme: raw.priceScheme,
+          basePrice: effectiveBasePrice(raw.basePrice, raw.defaultPrice),
         },
         item.unitId,
         item.quantity,
+        customerGroupId,
       );
       if (Math.abs(freshPrice - item.sellingPrice) > 0.001) {
         storeUpdatePrice(cartKey(item.productId, item.unitId), freshPrice);
       }
     }
-    // Only refresh prices when a new catalog snapshot arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalog]);
+  }, [knownProducts, customerGroupId, cartItems, priceFor]);
+
+  // Debounce typed search into the server catalog query; reset to page 1.
+  useEffect(() => {
+    const value = scanInput.trim();
+    const timer = setTimeout(() => {
+      setCatalogSearch(value);
+      setCatalogPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [scanInput]);
+
+  const refreshCatalog = useCallback(async () => {
+    await refetchCatalog();
+    const ids = Array.from(new Set(cartItems.map((item) => item.productId)));
+    if (ids.length > 0) {
+      try {
+        mergeCatalogSnapshot(
+          await fetchPosCatalog({ ids, limit: Math.min(100, ids.length) }),
+        );
+      } catch {
+        // Page-level catalog error state already reports refresh failures.
+      }
+    }
+  }, [refetchCatalog, cartItems, mergeCatalogSnapshot]);
+
+  // Re-hydrate held-cart products that are not in the current catalog page.
+  const missingCartKey = Array.from(
+    new Set(cartItems.map((item) => item.productId).filter((id) => !knownProducts[id])),
+  )
+    .sort()
+    .join(',');
+  const triedMissingCartRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!missingCartKey) return;
+    const toFetch = missingCartKey
+      .split(',')
+      .filter((id) => !triedMissingCartRef.current.has(id));
+    if (toFetch.length === 0) return;
+    for (const id of toFetch) triedMissingCartRef.current.add(id);
+    let cancelled = false;
+    fetchPosCatalog({ ids: toFetch, limit: Math.min(100, toFetch.length) })
+      .then((snapshot) => {
+        if (!cancelled) mergeCatalogSnapshot(snapshot);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [missingCartKey, mergeCatalogSnapshot]);
 
   // P1-A: Auto-focus on mount
   useEffect(() => {
@@ -331,8 +447,11 @@ export default function PosPage() {
 
   const subtotal = storeSubtotal();
   const discountPercent = selectedCustomer && selectedGroup ? Number(selectedGroup.discount) : 0;
-  const groupDiscount =
-    discountPercent > 0 ? calculateDiscount(subtotal, discountPercent).discountAmount : 0;
+  const groupDiscount = calculateGroupDiscount(
+    cartItems.map((item) => ({ subtotal: item.quantity * item.sellingPrice })),
+    discountPercent,
+    selectedCustomer?.discountType ?? null,
+  );
   const discount = groupDiscount;
   const manualDiscount = Math.max(
     0,
@@ -386,37 +505,62 @@ export default function PosPage() {
     return true;
   }, [addToCart, allBatches]);
 
-  const scanCode = scanInput.trim();
-  const visibleProducts = scanInput.length >= 2
-    ? products.filter((p) =>
-        p.name.toLowerCase().includes(scanInput.toLowerCase()) ||
-        p.sku.toLowerCase().includes(scanCode.toLowerCase()) ||
-        (p.baseBarcode ?? '') === scanCode ||
-        (p.barcode ?? '') === scanCode
-      )
-    : products;
-  const suggestions = scanInput.length >= 2 ? visibleProducts.slice(0, 5) : [];
+  const visibleProducts = products;
+  const suggestions = scanInput.length >= 2 ? products.slice(0, 5) : [];
 
-  const processScanCode = useCallback((rawCode: string): boolean => {
-    const match = resolveBarcode(rawCode, products, unitConversions);
-    if (match) {
-      const added = addWithExpiryCheck(match.product, match.unitId ?? undefined);
-      setScanInput('');
-      if (added) {
-        setScanError('');
-        scanFeedback(true);
-      } else {
-        scanFeedback(false);
-      }
-      return added;
-    }
-    setScanError('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
+  const failScan = useCallback((message: string) => {
+    setScanError(message);
     scanFeedback(false);
     setShaking(false);
     setTimeout(() => setShaking(true), 10);
     setTimeout(() => setShaking(false), 500);
-    return false;
-  }, [products, unitConversions, addWithExpiryCheck]);
+  }, []);
+
+  const processScanCode = useCallback((rawCode: string): void => {
+    const code = rawCode.trim();
+    if (!code) return;
+    const seq = ++scanLookupRef.current;
+    void fetchPosCatalog({ code, limit: 5 })
+      .then((snapshot) => {
+        if (seq !== scanLookupRef.current) return;
+        if (snapshot.products.length === 0) {
+          failScan('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
+          return;
+        }
+        mergeCatalogSnapshot(snapshot);
+        setPendingScan({ code, productIds: snapshot.products.map((p) => p.id) });
+      })
+      .catch(() => {
+        if (seq !== scanLookupRef.current) return;
+        failScan('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
+      });
+  }, [failScan, mergeCatalogSnapshot]);
+
+  useEffect(() => {
+    if (!pendingScan) return;
+    const rawList = pendingScan.productIds
+      .map((id) => knownProducts[id])
+      .filter((p): p is PosProduct => Boolean(p));
+    const candidates = rawList.map(toProduct);
+    const conversions = rawList.flatMap((p) =>
+      p.unitConversions.map((c) => ({ productId: p.id, ...c })),
+    );
+    const match = resolveBarcode(pendingScan.code, candidates, conversions);
+    setPendingScan(null);
+    if (!match) {
+      failScan('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
+      return;
+    }
+    const added = addWithExpiryCheck(match.product, match.unitId ?? undefined);
+    setScanInput('');
+    if (added) {
+      setScanError('');
+      scanFeedback(true);
+    } else {
+      scanFeedback(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingScan, knownProducts, knownBatches, customerGroupId]);
 
   useKeyboardScanner(processScanCode);
 
@@ -432,9 +576,22 @@ export default function PosPage() {
     if (!item) return;
     storeUpdateQty(key, qty);
     if (qty <= 0) return;
-    const product = products.find((p) => p.id === item.productId);
-    if (product) storeUpdatePrice(key, priceFor(product, item.unitId, qty));
-  }, [cartItems, products, storeUpdateQty, storeUpdatePrice, priceFor]);
+    const raw = knownProducts[item.productId];
+    if (raw) {
+      storeUpdatePrice(
+        key,
+        priceFor(
+          {
+            id: raw.id,
+            priceScheme: raw.priceScheme,
+            basePrice: effectiveBasePrice(raw.basePrice, raw.defaultPrice),
+          },
+          item.unitId,
+          qty,
+        ),
+      );
+    }
+  }, [cartItems, knownProducts, storeUpdateQty, storeUpdatePrice, priceFor]);
 
   const updateQty = useCallback((key: string, delta: number) => {
     const item = cartItems.find((i) => cartKey(i.productId, i.unitId) === key);
@@ -443,31 +600,34 @@ export default function PosPage() {
 
   const changeLineUnit = useCallback((item: CartItem, unitId: string) => {
     if (item.unitId === unitId) return;
-    const product = products.find((p) => p.id === item.productId);
-    const unit = product
-      ? unitOptionsFor(item.productId, product.baseUnitId).find((u) => u.unitId === unitId)
+    const raw = knownProducts[item.productId];
+    const unit = raw
+      ? unitOptionsFor(item.productId, raw.baseUnitId).find((u) => u.unitId === unitId)
       : undefined;
-    if (!product || !unit) return;
+    if (!raw || !unit) return;
     const oldKey = cartKey(item.productId, item.unitId);
     const targetKey = cartKey(item.productId, unit.unitId);
     const existingTarget = cartItems.find((i) => cartKey(i.productId, i.unitId) === targetKey);
     const mergedQty = existingTarget ? existingTarget.quantity + item.quantity : item.quantity;
     storeSetUnit(oldKey, unit);
-    storeUpdatePrice(targetKey, priceFor(product, unit.unitId, mergedQty));
-  }, [products, cartItems, unitOptionsFor, storeSetUnit, storeUpdatePrice, priceFor]);
+    storeUpdatePrice(
+      targetKey,
+      priceFor(
+        {
+          id: raw.id,
+          priceScheme: raw.priceScheme,
+          basePrice: effectiveBasePrice(raw.basePrice, raw.defaultPrice),
+        },
+        unit.unitId,
+        mergedQty,
+      ),
+    );
+  }, [knownProducts, cartItems, unitOptionsFor, storeSetUnit, storeUpdatePrice, priceFor]);
 
-  const changeCustomer = useCallback((id: string) => {
-    setCustomerId(id);
-    const groupId = customers.find((c) => c.id === id)?.customerGroupId || null;
-    for (const item of cartItems) {
-      const product = products.find((p) => p.id === item.productId);
-      if (!product) continue;
-      storeUpdatePrice(
-        cartKey(item.productId, item.unitId),
-        priceFor(product, item.unitId, item.quantity, groupId),
-      );
-    }
-  }, [customers, cartItems, products, storeUpdatePrice, priceFor]);
+  const applyCustomer = useCallback((customer: PosCustomer | null) => {
+    setSelectedCustomer(customer);
+    setCustomerId(customer?.id ?? '');
+  }, []);
 
   const removeFromCart = useCallback((key: string) => {
     storeRemoveItem(key);
@@ -534,7 +694,7 @@ export default function PosPage() {
       if (!res.ok || !json.receiptNumber || typeof json.totalAmount !== 'number') {
         if (res.status >= 400 && res.status < 500) pendingCheckoutRef.current = null;
         if (json.code === 'PRICE_CHANGED' || json.code === 'TOTAL_MISMATCH' || json.code === 'INSUFFICIENT_STOCK') {
-          await refetchCatalog();
+          await refreshCatalog();
           toast.error(`${json.error ?? 'Data transaksi berubah'} Katalog sudah dimuat ulang — periksa keranjang.`);
         } else {
           toast.error(json.error || 'Transaksi gagal disimpan. Keranjang tidak diubah — coba lagi.');
@@ -586,6 +746,7 @@ export default function PosPage() {
     setLastTransaction({ total: savedTotal, method: paymentMethod, cash: savedCash, change: savedChange, ref: saved.id, receiptNumber: saved.receiptNumber });
     setShowReceiptDialog(true);
     storeClearCart();
+    setSelectedCustomer(null);
     setCustomerId('');
     setCashReceived(0);
     setManualDiscountInput('');
@@ -594,7 +755,7 @@ export default function PosPage() {
     void refetchCatalog();
     void refetchTransactions();
     notifyInventoryChanged();
-  }, [cartItems, paymentMethod, cashReceived, subtotal, manualDiscount, roundingAmount, total, storeClearCart, selectedCustomer?.id, branchName, storeName, printReceipt, paymentReference, refetchCatalog, refetchTransactions]);
+  }, [cartItems, paymentMethod, cashReceived, subtotal, manualDiscount, roundingAmount, total, storeClearCart, selectedCustomer?.id, branchName, storeName, printReceipt, paymentReference, refetchCatalog, refreshCatalog, refetchTransactions]);
 
   const fetchCashSummary = useCallback(async () => {
     try {
@@ -834,7 +995,7 @@ export default function PosPage() {
               <span>{catalogError}</span>
               <button
                 type="button"
-                onClick={() => void refetchCatalog()}
+                onClick={() => void refreshCatalog()}
                 className="flex-none px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#a52b22] hover:bg-white/60 cursor-pointer"
               >
                 Coba lagi
@@ -954,6 +1115,19 @@ export default function PosPage() {
               ))}
             </ul>
           </div>
+          {catalog && catalog.pagination.total > 0 && (
+            <TablePagination
+              page={catalogPage}
+              pageSize={catalogPageSize}
+              total={catalog.pagination.total}
+              totalPages={catalog.pagination.totalPages}
+              onPageChange={setCatalogPage}
+              onPageSizeChange={(size) => {
+                setCatalogPageSize(size);
+                setCatalogPage(1);
+              }}
+            />
+          )}
         </div>
       </section>
 
@@ -970,14 +1144,17 @@ export default function PosPage() {
           </div>
           <div className="px-4 lg:px-5 py-3 border-b border-[#e2e6ec] grid gap-1">
             <label htmlFor="pos-customer" className="text-xs font-medium text-[#5a6675]">Pelanggan</label>
-            <AsyncSearchableSelect<{ id: string; name: string }>
+            <AsyncSearchableSelect<PosCustomer>
               id="pos-customer"
               endpoint="/api/customers"
               searchParam="q"
               pageSizeParam="pageSize"
               extraQuery="sort=name"
               value={customerId || WALK_IN_CUSTOMER}
-              onValueChange={(value) => changeCustomer(value === WALK_IN_CUSTOMER ? '' : value)}
+              onValueChange={(value) => {
+                if (value === WALK_IN_CUSTOMER) applyCustomer(null);
+              }}
+              onSelectRow={(customer) => applyCustomer(customer)}
               leadingOptions={[{ value: WALK_IN_CUSTOMER, label: 'Umum (tanpa pelanggan)' }]}
               mapOption={(c) => ({ value: c.id, label: c.name })}
               searchPlaceholder="Cari nama pelanggan…"
@@ -998,9 +1175,9 @@ export default function PosPage() {
               <ul className="grid gap-2 list-none m-0 p-0 max-h-[300px] overflow-y-auto">
                 {cart.map((item) => {
                   const key = cartKey(item.productId, item.unitId);
-                  const product = products.find((p) => p.id === item.productId);
-                  const unitOptions = product
-                    ? unitOptionsFor(item.productId, product.baseUnitId)
+                  const rawProduct = knownProducts[item.productId];
+                  const unitOptions = rawProduct
+                    ? unitOptionsFor(item.productId, rawProduct.baseUnitId)
                     : [];
                   return (
                   <li key={key} className="grid grid-cols-[1fr_auto] gap-2 p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">

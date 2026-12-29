@@ -28,6 +28,7 @@ This document records completed work and the remaining roadmap.
 | 6 | Receivables/payables report | Receivables/Payables Report | Needs AP/AR module (aging, ledger, mutations, payments) |
 | 7 | Journal / general ledger / balance sheet | Accounting | Needs full accounting module + year-end close |
 | 8 | Bulk barcode printing (optional) | Barcode Printing | Currently per-product printing; could add multi-select |
+| 9 | Manual discount approval | Multi Discount / authorization | Currently accepted without approval; see `docs/superpowers/specs/2026-12-29-manual-discount-approval-design.md` |
 
 ## Deferred / Not Needed Yet
 

@@ -164,5 +164,9 @@ describe.skipIf(!run)('GET /api/transactions pagination', () => {
     expect(byCustomer.pagination.total).toBe(1);
     expect(byCustomer.data[0].receiptNumber).toBe(`RCP-1-${suffix}`);
     expect(byCustomer.data[0].customerName).toBe('Siti Pelanggan');
+
+    const byCashierRes = await listRequest('search=Owner%20Pagination&page=1&limit=10');
+    const byCashier = await byCashierRes.json();
+    expect(byCashier.pagination.total).toBe(3);
   });
 });

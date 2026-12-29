@@ -2,7 +2,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
@@ -54,90 +54,114 @@ export async function GET(request: NextRequest) {
     const dateFrom = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? new Date(`${from}T00:00:00+07:00`) : null;
     const dateTo = to && /^\d{4}-\d{2}-\d{2}$/.test(to) ? new Date(`${to}T23:59:59.999+07:00`) : null;
 
-    const where: Prisma.TransactionWhereInput = {
-      tenantId,
-      ...(scopeBranch ? { branchId: scopeBranch } : {}),
-      ...(dateFrom || dateTo
-        ? {
-            transactionDate: {
-              ...(dateFrom ? { gte: dateFrom } : {}),
-              ...(dateTo ? { lte: dateTo } : {}),
-            },
-          }
-        : {}),
-    };
-    if (search) {
-      const [matchedUsers, matchedCustomers] = await Promise.all([
-        prisma.user.findMany({
-          where: { tenantId, name: { contains: search, mode: 'insensitive' } },
-          select: { id: true },
-        }),
-        prisma.customer.findMany({
-          where: { tenantId, name: { contains: search, mode: 'insensitive' } },
-          select: { id: true },
-        }),
-      ]);
-      const searchOr: Prisma.TransactionWhereInput[] = [
-        { receiptNumber: { contains: search, mode: 'insensitive' } },
-      ];
-      if (matchedUsers.length) {
-        searchOr.push({ cashierId: { in: matchedUsers.map((u) => u.id) } });
-      }
-      if (matchedCustomers.length) {
-        searchOr.push({ customerId: { in: matchedCustomers.map((c) => c.id) } });
-      }
-      where.OR = searchOr;
+    const filters: Prisma.Sql[] = [Prisma.sql`t."tenantId" = ${tenantId}::uuid`];
+    if (scopeBranch) filters.push(Prisma.sql`t."branchId" = ${scopeBranch}::uuid`);
+    if (dateFrom) {
+      filters.push(
+        Prisma.sql`t."transactionDate" >= (${dateFrom.toISOString()}::timestamptz AT TIME ZONE 'UTC')`,
+      );
     }
+    if (dateTo) {
+      filters.push(
+        Prisma.sql`t."transactionDate" <= (${dateTo.toISOString()}::timestamptz AT TIME ZONE 'UTC')`,
+      );
+    }
+    if (search) {
+      const pattern = `%${search}%`;
+      filters.push(
+        Prisma.sql`(t."receiptNumber" ILIKE ${pattern} OR u.name ILIKE ${pattern} OR c.name ILIKE ${pattern})`,
+      );
+    }
+    const fromJoins = Prisma.sql`
+      FROM transactions t
+      LEFT JOIN users u ON u.id = t."cashierId" AND u."tenantId" = t."tenantId"
+      LEFT JOIN customers c ON c.id = t."customerId" AND c."tenant_id" = t."tenantId"
+      WHERE ${Prisma.join(filters, ' AND ')}
+    `;
 
-    const [total, transactions] = await Promise.all([
-      prisma.transaction.count({ where }),
-      prisma.transaction.findMany({
-        where,
-        orderBy: { transactionDate: 'desc' },
-        skip,
-        take: limit,
-        include: {
-          items: { select: { id: true, quantity: true, sellingPrice: true, productId: true } },
-        },
-      }),
+    const [countRows, rows] = await Promise.all([
+      prisma.$queryRaw<Array<{ total: number }>>`
+        SELECT COUNT(*)::int AS total
+        ${fromJoins}
+      `,
+      prisma.$queryRaw<
+        Array<{
+          id: string;
+          receiptNumber: string;
+          branchId: string;
+          transactionDate: Date;
+          totalAmount: unknown;
+          discountAmount: unknown;
+          roundingAmount: unknown;
+          paymentMethod: string;
+          paymentReference: string | null;
+          status: string;
+          voidedAt: Date | null;
+          voidedBy: string | null;
+          voidReason: string | null;
+          cashierId: string | null;
+          cashierName: string | null;
+          customerId: string | null;
+          customerName: string | null;
+          itemCount: number;
+          totalQty: number;
+        }>
+      >`
+        SELECT
+          t.id,
+          t."receiptNumber",
+          t."branchId",
+          t."transactionDate",
+          t."totalAmount",
+          t."discountAmount",
+          t."roundingAmount",
+          t."paymentMethod",
+          t."paymentReference",
+          t.status,
+          t."voidedAt",
+          t."voidedBy",
+          t."voidReason",
+          t."cashierId",
+          COALESCE(u.name, '—') AS "cashierName",
+          t."customerId",
+          COALESCE(c.name, 'Umum') AS "customerName",
+          COALESCE((
+            SELECT COUNT(*)::int FROM transaction_items ti
+            WHERE ti."transactionId" = t.id
+          ), 0) AS "itemCount",
+          COALESCE((
+            SELECT SUM(ti.quantity)::int FROM transaction_items ti
+            WHERE ti."transactionId" = t.id
+          ), 0) AS "totalQty"
+        ${fromJoins}
+        ORDER BY t."transactionDate" DESC
+        LIMIT ${limit} OFFSET ${skip}
+      `,
     ]);
-
-    const cashierIds = Array.from(new Set(transactions.map((t) => t.cashierId).filter((v): v is string => !!v)));
-    const customerIds = Array.from(new Set(transactions.map((t) => t.customerId).filter((v): v is string => !!v)));
-    const [users, customers] = await Promise.all([
-      cashierIds.length
-        ? prisma.user.findMany({ where: { id: { in: cashierIds }, tenantId }, select: { id: true, name: true } })
-        : [],
-      customerIds.length
-        ? prisma.customer.findMany({ where: { id: { in: customerIds }, tenantId }, select: { id: true, name: true } })
-        : [],
-    ]);
-    const userNameById = new Map(users.map((u) => [u.id, u.name]));
-    const customerNameById = new Map(customers.map((c) => [c.id, c.name]));
 
     return NextResponse.json({
-      data: transactions.map((tx) => ({
-        id: tx.id,
-        receiptNumber: tx.receiptNumber,
-        branchId: tx.branchId,
-        transactionDate: tx.transactionDate,
-        totalAmount: Number(tx.totalAmount),
-        discountAmount: Number(tx.discountAmount),
-        roundingAmount: Number(tx.roundingAmount),
-        paymentMethod: tx.paymentMethod,
-        paymentReference: tx.paymentReference,
-        status: tx.status,
-        voidedAt: tx.voidedAt,
-        voidedBy: tx.voidedBy,
-        voidReason: tx.voidReason,
-        cashierId: tx.cashierId,
-        cashierName: tx.cashierId ? userNameById.get(tx.cashierId) ?? '—' : '—',
-        customerId: tx.customerId,
-        customerName: tx.customerId ? customerNameById.get(tx.customerId) ?? 'Umum' : 'Umum',
-        itemCount: tx.items.length,
-        totalQty: tx.items.reduce((sum, item) => sum + item.quantity, 0),
+      data: rows.map((row) => ({
+        id: row.id,
+        receiptNumber: row.receiptNumber,
+        branchId: row.branchId,
+        transactionDate: row.transactionDate,
+        totalAmount: Number(row.totalAmount),
+        discountAmount: Number(row.discountAmount),
+        roundingAmount: Number(row.roundingAmount),
+        paymentMethod: row.paymentMethod,
+        paymentReference: row.paymentReference,
+        status: row.status,
+        voidedAt: row.voidedAt,
+        voidedBy: row.voidedBy,
+        voidReason: row.voidReason,
+        cashierId: row.cashierId,
+        cashierName: row.cashierId ? row.cashierName ?? '—' : '—',
+        customerId: row.customerId,
+        customerName: row.customerId ? row.customerName ?? 'Umum' : 'Umum',
+        itemCount: Number(row.itemCount),
+        totalQty: Number(row.totalQty),
       })),
-      pagination: buildPagination(page, limit, total),
+      pagination: buildPagination(page, limit, Number(countRows[0]?.total ?? 0)),
     });
   } catch (error) {
     logError('[GET /api/transactions]', error);

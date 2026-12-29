@@ -122,11 +122,9 @@ export async function DELETE(
       return NextResponse.json({ error: 'Grup tidak ditemukan' }, { status: 404 });
     }
 
-    // Check for customers referencing this group.
-    // The Customer model does not yet have a deletedAt column; count all references.
-    // When Customer gains soft-delete support, add `deletedAt: null` to the filter.
+    // Soft-deleted customers no longer block deleting the group.
     const activeCustomerCount = await prisma.customer.count({
-      where: { tenantId, customerGroupId: id },
+      where: { tenantId, customerGroupId: id, deletedAt: null },
     });
     if (activeCustomerCount > 0) {
       return NextResponse.json(

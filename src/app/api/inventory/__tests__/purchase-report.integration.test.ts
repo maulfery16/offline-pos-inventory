@@ -248,6 +248,34 @@ describe.skipIf(!run)('purchase report integration', () => {
     expect(new Set(json.returns.map((r: { id: string }) => r.id))).toEqual(new Set([credit1Id, credit2Id]));
   });
 
+  it('paginates suppliers, items, and returns server-side', async () => {
+    const res = await purchaseGet(
+      new NextRequest(
+        `http://localhost/api/reports/purchase?${range()}&branchId=all&supplierPage=1&supplierLimit=1&itemPage=1&itemLimit=1&returnPage=1&returnLimit=1`,
+        { headers: headersFor(ownerToken, branch1Id) },
+      ),
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.perSupplier).toHaveLength(1);
+    expect(json.pagination.suppliers).toEqual({ page: 1, limit: 1, total: 2, totalPages: 2 });
+    expect(json.perItem).toHaveLength(1);
+    expect(json.pagination.items).toEqual({ page: 1, limit: 1, total: 1, totalPages: 1 });
+    expect(json.returns).toHaveLength(1);
+    expect(json.pagination.returns).toEqual({ page: 1, limit: 1, total: 2, totalPages: 2 });
+
+    const page2 = await purchaseGet(
+      new NextRequest(
+        `http://localhost/api/reports/purchase?${range()}&branchId=all&supplierPage=2&supplierLimit=1&returnPage=2&returnLimit=1`,
+        { headers: headersFor(ownerToken, branch1Id) },
+      ),
+    );
+    const page2Json = await page2.json();
+    expect(page2Json.perSupplier).toHaveLength(1);
+    expect(page2Json.returns).toHaveLength(1);
+    expect(page2Json.returns[0].id).not.toBe(json.returns[0].id);
+  });
+
   it('rejects non-owner and invalid range', async () => {
     const forbidden = await purchaseGet(
       new NextRequest(`http://localhost/api/reports/purchase?${range()}`, {

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
-import { INVENTORY_CHANGED_EVENT } from './useInventoryStock';
+import { INVENTORY_CHANGED_EVENT } from '../events';
 
 interface BadgeCounts {
   lowStockCount: number;
