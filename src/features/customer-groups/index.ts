@@ -6,4 +6,8 @@ export {
   compareCustomerGroups,
   type SortableCustomerGroup,
 } from './lib/sortCustomerGroups';
-export { calculateDiscount, type DiscountResult } from './lib/calculateDiscount';
+export {
+  calculateDiscount,
+  calculateGroupDiscount,
+  type DiscountResult,
+} from './lib/calculateDiscount';

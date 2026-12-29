@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
 import { cn } from '@/shared/utils';
-import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
+import { notifyInventoryChanged } from '@/features/inventory/events';
 import { apiFetch, getTenantInfo } from '@/core/auth/client';
 import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';

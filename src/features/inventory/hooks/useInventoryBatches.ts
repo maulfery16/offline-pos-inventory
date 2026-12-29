@@ -12,6 +12,7 @@ export interface InventoryBatchRow {
   unitId: string | null;
   unitCode: string | null;
   categoryId: string | null;
+  categoryName?: string | null;
   rack: string | null;
   batchNumber: string | null;
   expiryDate: string | null;

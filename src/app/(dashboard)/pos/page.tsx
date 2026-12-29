@@ -1,20 +1,29 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { ScanBarcode, Pause, Trash2, Check, Banknote, QrCode, CreditCard, Printer, AlertCircle, X } from 'lucide-react';
+import Link from 'next/link';
+import { ScanBarcode, Pause, Trash2, Check, Banknote, QrCode, CreditCard, Printer, AlertCircle, X, ChevronUp } from 'lucide-react';
 import { NumericFormat } from 'react-number-format';
 import { cn } from '@/shared/utils';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
+import { useAuthPayload } from '@/core/auth/useAuthPayload';
 import { apiFetch, getSessionInfo, getTenantInfo } from '@/core/auth/client';
-import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
+import { notifyInventoryChanged } from '@/features/inventory/events';
 import { formatIDR } from '@/shared/utils';
 import { useCartStore, cartKey, type CartItem } from '@/features/pos/store';
-import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
+import { calculateGroupDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 import { v4 as uuidv4 } from 'uuid';
 import { checkProductExpiry } from '@/features/inventory/expiryGuard';
 import { usePosCatalog } from '@/features/pos/hooks/usePosCatalog';
 import { usePosTransactions } from '@/features/pos/hooks/usePosTransactions';
-import type { RecentSale } from '@/features/pos/types';
+import type {
+  PosBatch,
+  PosCatalog,
+  PosCustomer,
+  PosProduct,
+  RecentSale,
+} from '@/features/pos/types';
+import { fetchPosCatalog } from '@/features/pos/catalogClient';
 import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { toast } from 'sonner';
 import { usePrinter } from '@/features/pos/hooks/usePrinter';
@@ -24,6 +33,8 @@ import { resolveBarcode } from '@/features/pos/barcodeResolver';
 import { effectiveBasePrice, resolveSellingPrice } from '@/features/pos/priceResolver';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/components/ui/select';
 import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
+import { TablePagination } from '@/shared/components/ui/table-pagination';
+import type { PageSize } from '@/shared/utils/pagination';
 
 type PaymentMethod = 'Tunai' | 'QRIS' | 'Kartu';
 
@@ -81,7 +92,7 @@ interface CheckoutResponse {
 
 
 export default function PosPage() {
-  useRequireAuth(['kasir']);
+  useRequireAuth(['kasir', 'admin']);
 
   const sessionInfo = getSessionInfo();
   const userName = sessionInfo?.userName ?? 'Kasir';
@@ -91,6 +102,16 @@ export default function PosPage() {
   const [shiftStart] = useState(() => new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
 
   const [scanInput, setScanInput] = useState('');
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const auth = useAuthPayload();
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogPageSize, setCatalogPageSize] = useState<PageSize>(25);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogMode, setCatalogMode] = useState<'quick' | 'all'>('quick');
+  const [knownProducts, setKnownProducts] = useState<Record<string, PosProduct>>({});
+  const [knownBatches, setKnownBatches] = useState<Record<string, PosBatch[]>>({});
+  const [pendingScan, setPendingScan] = useState<{ code: string; productIds: string[] } | null>(null);
+  const scanLookupRef = useRef(0);
   const [scanError, setScanError] = useState('');
   const [shaking, setShaking] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Tunai');
@@ -141,7 +162,12 @@ export default function PosPage() {
     else focus();
   }, []);
 
-  const { catalog, isLoading: catalogLoading, error: catalogError, refetch: refetchCatalog } = usePosCatalog();
+  const { catalog, isLoading: catalogLoading, error: catalogError, refetch: refetchCatalog } = usePosCatalog({
+    search: catalogSearch,
+    page: catalogPage,
+    pageSize: catalogPageSize,
+    quick: catalogMode === 'quick',
+  });
   const { data: recentSales, todayCount, refetch: refetchTransactions } = usePosTransactions();
   const {
     isConnected: printerConnected,
@@ -155,21 +181,69 @@ export default function PosPage() {
     print: printReceipt,
   } = usePrinter();
 
-  // Master data for POS price resolution comes from the REST catalog.
-  const rawProducts = useMemo(() => catalog?.products ?? [], [catalog]);
-  const allBatches = useMemo(() => catalog?.batches ?? [], [catalog]);
+  const mergeCatalogSnapshot = useCallback((snapshot: PosCatalog) => {
+    if (snapshot.products.length === 0) return;
+    setKnownProducts((prev) => {
+      const next = { ...prev };
+      for (const product of snapshot.products) next[product.id] = product;
+      return next;
+    });
+    const batchesByProduct = new Map<string, PosBatch[]>();
+    for (const batch of snapshot.batches) {
+      const list = batchesByProduct.get(batch.productId) ?? [];
+      list.push(batch);
+      batchesByProduct.set(batch.productId, list);
+    }
+    setKnownBatches((prev) => {
+      const next = { ...prev };
+      for (const product of snapshot.products) {
+        next[product.id] = batchesByProduct.get(product.id) ?? [];
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (catalog) mergeCatalogSnapshot(catalog);
+  }, [catalog, mergeCatalogSnapshot]);
+
+  // Master data for POS price resolution comes from the cached REST catalog pages.
+  const pageRawProducts = useMemo(() => catalog?.products ?? [], [catalog]);
+  const allRawProducts = useMemo(() => {
+    const map: Record<string, PosProduct> = { ...knownProducts };
+    for (const product of pageRawProducts) map[product.id] = product;
+    return Object.values(map);
+  }, [knownProducts, pageRawProducts]);
   const units = useMemo(() => catalog?.units ?? [], [catalog]);
-  const customers = useMemo(() => catalog?.customers ?? [], [catalog]);
   const customerGroups = useMemo(() => catalog?.customerGroups ?? [], [catalog]);
+  const effectiveBatchesByProduct = useMemo(() => {
+    const map: Record<string, PosBatch[]> = { ...knownBatches };
+    if (!catalog) return map;
+    const batchesByProduct = new Map<string, PosBatch[]>();
+    for (const batch of catalog.batches) {
+      const list = batchesByProduct.get(batch.productId) ?? [];
+      list.push(batch);
+      batchesByProduct.set(batch.productId, list);
+    }
+    for (const product of catalog.products) {
+      map[product.id] = batchesByProduct.get(product.id) ?? [];
+    }
+    return map;
+  }, [knownBatches, catalog]);
+  const allBatches = useMemo(
+    () => Object.values(effectiveBatchesByProduct).flat(),
+    [effectiveBatchesByProduct],
+  );
   const unitConversions = useMemo(
-    () => rawProducts.flatMap((p) => p.unitConversions.map((c) => ({ productId: p.id, ...c }))),
-    [rawProducts],
+    () => allRawProducts.flatMap((p) => p.unitConversions.map((c) => ({ productId: p.id, ...c }))),
+    [allRawProducts],
   );
   const priceTiers = useMemo(
-    () => rawProducts.flatMap((p) => p.priceTiers.map((t) => ({ productId: p.id, ...t }))),
-    [rawProducts],
+    () => allRawProducts.flatMap((p) => p.priceTiers.map((t) => ({ productId: p.id, ...t }))),
+    [allRawProducts],
   );
   const [customerId, setCustomerId] = useState('');
+  const [selectedCustomer, setSelectedCustomer] = useState<PosCustomer | null>(null);
   const unitsById = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
   const conversionsByProduct = useMemo(() => {
     const map = new Map<string, typeof unitConversions>();
@@ -189,7 +263,6 @@ export default function PosPage() {
     }
     return map;
   }, [priceTiers]);
-  const selectedCustomer = customers.find((c) => c.id === customerId) ?? null;
   const customerGroupId = selectedCustomer?.customerGroupId || null;
   const selectedGroup = customerGroups.find((g) => g.id === customerGroupId) ?? null;
 
@@ -237,8 +310,8 @@ export default function PosPage() {
     return shifted > 8.64e15 ? '9999-12-31' : new Date(shifted).toISOString().slice(0, 10)
   };
   const todayWib = wibDay(now);
-  const products: Product[] = rawProducts.map(p => {
-    const allProductBatches = allBatches.filter(b => b.productId === p.id);
+  const toProduct = (p: PosProduct): Product => {
+    const allProductBatches = effectiveBatchesByProduct[p.id] ?? [];
     const productBatches = allProductBatches.filter(b => !b.isBlocked);
     const totalStock = productBatches.reduce((sum, b) => sum + b.currentQty, 0);
     const nearestBatch = productBatches
@@ -279,7 +352,8 @@ export default function PosPage() {
       // No batches = out of stock, not expired; checkout enforces stock server-side.
       blocked: !isNonStock && (allExpired || allBlocked),
     };
-  });
+  };
+  const products: Product[] = pageRawProducts.map(toProduct);
 
   // Zustand cart store (5.2)
   const cartItems = useCartStore(state => state.items);
@@ -301,28 +375,77 @@ export default function PosPage() {
     hydrateHeld();
   }, [hydrateHeld]);
 
-  // Recalculate cart prices after a catalog refresh (e.g. stale price/stock conflict).
+  // Recalculate cart prices whenever the cached products or selected customer change.
   useEffect(() => {
-    if (!catalog) return;
     for (const item of cartItems) {
-      const product = catalog.products.find((p) => p.id === item.productId);
-      if (!product) continue;
+      const raw = knownProducts[item.productId];
+      if (!raw) continue;
       const freshPrice = priceFor(
         {
-          id: product.id,
-          priceScheme: product.priceScheme,
-          basePrice: effectiveBasePrice(product.basePrice, product.defaultPrice),
+          id: raw.id,
+          priceScheme: raw.priceScheme,
+          basePrice: effectiveBasePrice(raw.basePrice, raw.defaultPrice),
         },
         item.unitId,
         item.quantity,
+        customerGroupId,
       );
       if (Math.abs(freshPrice - item.sellingPrice) > 0.001) {
         storeUpdatePrice(cartKey(item.productId, item.unitId), freshPrice);
       }
     }
-    // Only refresh prices when a new catalog snapshot arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalog]);
+  }, [knownProducts, customerGroupId, cartItems, priceFor]);
+
+  // Debounce typed search into the server catalog query; typing searches all products.
+  useEffect(() => {
+    const value = scanInput.trim();
+    const timer = setTimeout(() => {
+      setCatalogSearch(value);
+      if (value) setCatalogMode('all');
+      setCatalogPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [scanInput]);
+
+  const refreshCatalog = useCallback(async () => {
+    await refetchCatalog();
+    const ids = Array.from(new Set(cartItems.map((item) => item.productId)));
+    if (ids.length > 0) {
+      try {
+        mergeCatalogSnapshot(
+          await fetchPosCatalog({ ids, limit: Math.min(100, ids.length) }),
+        );
+      } catch {
+        // Page-level catalog error state already reports refresh failures.
+      }
+    }
+  }, [refetchCatalog, cartItems, mergeCatalogSnapshot]);
+
+  // Re-hydrate held-cart products that are not in the current catalog page.
+  const missingCartKey = Array.from(
+    new Set(cartItems.map((item) => item.productId).filter((id) => !knownProducts[id])),
+  )
+    .sort()
+    .join(',');
+  const triedMissingCartRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!missingCartKey) return;
+    const toFetch = missingCartKey
+      .split(',')
+      .filter((id) => !triedMissingCartRef.current.has(id));
+    if (toFetch.length === 0) return;
+    for (const id of toFetch) triedMissingCartRef.current.add(id);
+    let cancelled = false;
+    fetchPosCatalog({ ids: toFetch, limit: Math.min(100, toFetch.length) })
+      .then((snapshot) => {
+        if (!cancelled) mergeCatalogSnapshot(snapshot);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [missingCartKey, mergeCatalogSnapshot]);
 
   // P1-A: Auto-focus on mount
   useEffect(() => {
@@ -331,8 +454,11 @@ export default function PosPage() {
 
   const subtotal = storeSubtotal();
   const discountPercent = selectedCustomer && selectedGroup ? Number(selectedGroup.discount) : 0;
-  const groupDiscount =
-    discountPercent > 0 ? calculateDiscount(subtotal, discountPercent).discountAmount : 0;
+  const groupDiscount = calculateGroupDiscount(
+    cartItems.map((item) => ({ subtotal: item.quantity * item.sellingPrice })),
+    discountPercent,
+    selectedCustomer?.discountType ?? null,
+  );
   const discount = groupDiscount;
   const manualDiscount = Math.max(
     0,
@@ -386,37 +512,62 @@ export default function PosPage() {
     return true;
   }, [addToCart, allBatches]);
 
-  const scanCode = scanInput.trim();
-  const visibleProducts = scanInput.length >= 2
-    ? products.filter((p) =>
-        p.name.toLowerCase().includes(scanInput.toLowerCase()) ||
-        p.sku.toLowerCase().includes(scanCode.toLowerCase()) ||
-        (p.baseBarcode ?? '') === scanCode ||
-        (p.barcode ?? '') === scanCode
-      )
-    : products;
-  const suggestions = scanInput.length >= 2 ? visibleProducts.slice(0, 5) : [];
+  const visibleProducts = products;
+  const suggestions = scanInput.length >= 2 ? products.slice(0, 5) : [];
 
-  const processScanCode = useCallback((rawCode: string): boolean => {
-    const match = resolveBarcode(rawCode, products, unitConversions);
-    if (match) {
-      const added = addWithExpiryCheck(match.product, match.unitId ?? undefined);
-      setScanInput('');
-      if (added) {
-        setScanError('');
-        scanFeedback(true);
-      } else {
-        scanFeedback(false);
-      }
-      return added;
-    }
-    setScanError('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
+  const failScan = useCallback((message: string) => {
+    setScanError(message);
     scanFeedback(false);
     setShaking(false);
     setTimeout(() => setShaking(true), 10);
     setTimeout(() => setShaking(false), 500);
-    return false;
-  }, [products, unitConversions, addWithExpiryCheck]);
+  }, []);
+
+  const processScanCode = useCallback((rawCode: string): void => {
+    const code = rawCode.trim();
+    if (!code) return;
+    const seq = ++scanLookupRef.current;
+    void fetchPosCatalog({ code, limit: 5 })
+      .then((snapshot) => {
+        if (seq !== scanLookupRef.current) return;
+        if (snapshot.products.length === 0) {
+          failScan('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
+          return;
+        }
+        mergeCatalogSnapshot(snapshot);
+        setPendingScan({ code, productIds: snapshot.products.map((p) => p.id) });
+      })
+      .catch(() => {
+        if (seq !== scanLookupRef.current) return;
+        failScan('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
+      });
+  }, [failScan, mergeCatalogSnapshot]);
+
+  useEffect(() => {
+    if (!pendingScan) return;
+    const rawList = pendingScan.productIds
+      .map((id) => knownProducts[id])
+      .filter((p): p is PosProduct => Boolean(p));
+    const candidates = rawList.map(toProduct);
+    const conversions = rawList.flatMap((p) =>
+      p.unitConversions.map((c) => ({ productId: p.id, ...c })),
+    );
+    const match = resolveBarcode(pendingScan.code, candidates, conversions);
+    setPendingScan(null);
+    if (!match) {
+      failScan('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
+      return;
+    }
+    const added = addWithExpiryCheck(match.product, match.unitId ?? undefined);
+    setScanInput('');
+    if (added) {
+      setScanError('');
+      scanFeedback(true);
+    } else {
+      scanFeedback(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingScan, knownProducts, knownBatches, customerGroupId]);
 
   useKeyboardScanner(processScanCode);
 
@@ -432,9 +583,22 @@ export default function PosPage() {
     if (!item) return;
     storeUpdateQty(key, qty);
     if (qty <= 0) return;
-    const product = products.find((p) => p.id === item.productId);
-    if (product) storeUpdatePrice(key, priceFor(product, item.unitId, qty));
-  }, [cartItems, products, storeUpdateQty, storeUpdatePrice, priceFor]);
+    const raw = knownProducts[item.productId];
+    if (raw) {
+      storeUpdatePrice(
+        key,
+        priceFor(
+          {
+            id: raw.id,
+            priceScheme: raw.priceScheme,
+            basePrice: effectiveBasePrice(raw.basePrice, raw.defaultPrice),
+          },
+          item.unitId,
+          qty,
+        ),
+      );
+    }
+  }, [cartItems, knownProducts, storeUpdateQty, storeUpdatePrice, priceFor]);
 
   const updateQty = useCallback((key: string, delta: number) => {
     const item = cartItems.find((i) => cartKey(i.productId, i.unitId) === key);
@@ -443,31 +607,34 @@ export default function PosPage() {
 
   const changeLineUnit = useCallback((item: CartItem, unitId: string) => {
     if (item.unitId === unitId) return;
-    const product = products.find((p) => p.id === item.productId);
-    const unit = product
-      ? unitOptionsFor(item.productId, product.baseUnitId).find((u) => u.unitId === unitId)
+    const raw = knownProducts[item.productId];
+    const unit = raw
+      ? unitOptionsFor(item.productId, raw.baseUnitId).find((u) => u.unitId === unitId)
       : undefined;
-    if (!product || !unit) return;
+    if (!raw || !unit) return;
     const oldKey = cartKey(item.productId, item.unitId);
     const targetKey = cartKey(item.productId, unit.unitId);
     const existingTarget = cartItems.find((i) => cartKey(i.productId, i.unitId) === targetKey);
     const mergedQty = existingTarget ? existingTarget.quantity + item.quantity : item.quantity;
     storeSetUnit(oldKey, unit);
-    storeUpdatePrice(targetKey, priceFor(product, unit.unitId, mergedQty));
-  }, [products, cartItems, unitOptionsFor, storeSetUnit, storeUpdatePrice, priceFor]);
+    storeUpdatePrice(
+      targetKey,
+      priceFor(
+        {
+          id: raw.id,
+          priceScheme: raw.priceScheme,
+          basePrice: effectiveBasePrice(raw.basePrice, raw.defaultPrice),
+        },
+        unit.unitId,
+        mergedQty,
+      ),
+    );
+  }, [knownProducts, cartItems, unitOptionsFor, storeSetUnit, storeUpdatePrice, priceFor]);
 
-  const changeCustomer = useCallback((id: string) => {
-    setCustomerId(id);
-    const groupId = customers.find((c) => c.id === id)?.customerGroupId || null;
-    for (const item of cartItems) {
-      const product = products.find((p) => p.id === item.productId);
-      if (!product) continue;
-      storeUpdatePrice(
-        cartKey(item.productId, item.unitId),
-        priceFor(product, item.unitId, item.quantity, groupId),
-      );
-    }
-  }, [customers, cartItems, products, storeUpdatePrice, priceFor]);
+  const applyCustomer = useCallback((customer: PosCustomer | null) => {
+    setSelectedCustomer(customer);
+    setCustomerId(customer?.id ?? '');
+  }, []);
 
   const removeFromCart = useCallback((key: string) => {
     storeRemoveItem(key);
@@ -492,7 +659,31 @@ export default function PosPage() {
   const clearCart = () => {
     storeClearCart();
     setCashReceived(0);
+    setMobileCartOpen(false);
   };
+
+  useEffect(() => {
+    if (!mobileCartOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileCartOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileCartOpen]);
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1280px)');
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setMobileCartOpen(false);
+    };
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
 
   // processPayment — checkout via REST; server validates stock, prices, and total.
   const processPayment = useCallback(async () => {
@@ -534,7 +725,7 @@ export default function PosPage() {
       if (!res.ok || !json.receiptNumber || typeof json.totalAmount !== 'number') {
         if (res.status >= 400 && res.status < 500) pendingCheckoutRef.current = null;
         if (json.code === 'PRICE_CHANGED' || json.code === 'TOTAL_MISMATCH' || json.code === 'INSUFFICIENT_STOCK') {
-          await refetchCatalog();
+          await refreshCatalog();
           toast.error(`${json.error ?? 'Data transaksi berubah'} Katalog sudah dimuat ulang — periksa keranjang.`);
         } else {
           toast.error(json.error || 'Transaksi gagal disimpan. Keranjang tidak diubah — coba lagi.');
@@ -586,6 +777,8 @@ export default function PosPage() {
     setLastTransaction({ total: savedTotal, method: paymentMethod, cash: savedCash, change: savedChange, ref: saved.id, receiptNumber: saved.receiptNumber });
     setShowReceiptDialog(true);
     storeClearCart();
+    setMobileCartOpen(false);
+    setSelectedCustomer(null);
     setCustomerId('');
     setCashReceived(0);
     setManualDiscountInput('');
@@ -594,7 +787,7 @@ export default function PosPage() {
     void refetchCatalog();
     void refetchTransactions();
     notifyInventoryChanged();
-  }, [cartItems, paymentMethod, cashReceived, subtotal, manualDiscount, roundingAmount, total, storeClearCart, selectedCustomer?.id, branchName, storeName, printReceipt, paymentReference, refetchCatalog, refetchTransactions]);
+  }, [cartItems, paymentMethod, cashReceived, subtotal, manualDiscount, roundingAmount, total, storeClearCart, selectedCustomer?.id, branchName, storeName, printReceipt, paymentReference, refetchCatalog, refreshCatalog, refetchTransactions]);
 
   const fetchCashSummary = useCallback(async () => {
     try {
@@ -747,9 +940,15 @@ export default function PosPage() {
   };
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[1fr_minmax(360px,420px)] gap-6 items-start">
+    <div
+      className={cn(
+        'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(360px,420px)] gap-6 items-start',
+        (cart.length > 0 || storeHeldTransactions.length > 0) && 'max-xl:pb-24',
+      )}
+    >
+      <div className="grid min-w-0 gap-5">
       {/* Status Bar */}
-      <div role="region" aria-label="Status shift kasir" className="col-span-full bg-white border border-[#e2e6ec] rounded-[14px] p-4 flex flex-col gap-3">
+      <div role="region" aria-label="Status shift kasir" className="bg-white border border-[#e2e6ec] rounded-[14px] p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <h2 className="m-0 text-[15px] font-semibold">Shift kasir · {userName}</h2>
@@ -834,7 +1033,7 @@ export default function PosPage() {
               <span>{catalogError}</span>
               <button
                 type="button"
-                onClick={() => void refetchCatalog()}
+                onClick={() => void refreshCatalog()}
                 className="flex-none px-3 py-1.5 text-xs font-semibold rounded-[8px] border border-[#a52b22] hover:bg-white/60 cursor-pointer"
               >
                 Coba lagi
@@ -918,7 +1117,68 @@ export default function PosPage() {
 
           {/* Product Grid */}
           <div>
-            <h3 className="m-0 mb-3 text-xs uppercase tracking-wider text-[#5a6675]">Produk cepat</h3>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="m-0 text-xs uppercase tracking-wider text-[#5a6675]">Produk</h3>
+              <div
+                role="group"
+                aria-label="Mode tampilan produk"
+                className="inline-flex rounded-[10px] border border-[#e2e6ec] bg-[#f7f8fa] p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={catalogMode === 'quick'}
+                  onClick={() => {
+                    setCatalogMode('quick');
+                    setCatalogPage(1);
+                  }}
+                  className={cn(
+                    'min-h-[32px] rounded-[8px] px-3 text-xs font-medium transition-colors cursor-pointer',
+                    catalogMode === 'quick'
+                      ? 'bg-white text-[#0f6d5f] shadow-sm'
+                      : 'text-[#5a6675] hover:text-[#182230]',
+                  )}
+                >
+                  Produk cepat
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={catalogMode === 'all'}
+                  onClick={() => {
+                    setCatalogMode('all');
+                    setCatalogPage(1);
+                  }}
+                  className={cn(
+                    'min-h-[32px] rounded-[8px] px-3 text-xs font-medium transition-colors cursor-pointer',
+                    catalogMode === 'all'
+                      ? 'bg-white text-[#0f6d5f] shadow-sm'
+                      : 'text-[#5a6675] hover:text-[#182230]',
+                  )}
+                >
+                  Semua produk
+                </button>
+              </div>
+            </div>
+            {!catalogLoading &&
+              !catalogError &&
+              catalog &&
+              catalog.products.length === 0 &&
+              !scanInput.trim() && (
+                <div className="mb-3 rounded-[10px] border border-dashed border-[#cbd2dc] bg-[#f7f8fa] p-6 text-center">
+                  <p className="m-0 text-sm text-[#5a6675]">
+                    {catalogMode === 'quick'
+                      ? 'Belum ada produk cepat untuk cabang ini.'
+                      : 'Belum ada produk yang cocok.'}
+                  </p>
+                  {catalogMode === 'quick' && (auth?.role === 'admin' || auth?.role === 'owner') && (
+                    <Link
+                      href="/products"
+                      className="mt-3 inline-flex text-sm font-medium text-[#0f6d5f] hover:underline"
+                    >
+                      Atur Produk Cepat di Manajemen Produk
+                    </Link>
+                  )}
+                </div>
+              )}
             <ul className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 list-none m-0 p-0">
               {visibleProducts.map((product) => (
                 <li key={product.sku}>
@@ -954,53 +1214,96 @@ export default function PosPage() {
               ))}
             </ul>
           </div>
+          {catalog && catalog.pagination.total > 0 && (
+            <TablePagination
+              page={catalogPage}
+              pageSize={catalogPageSize}
+              total={catalog.pagination.total}
+              totalPages={catalog.pagination.totalPages}
+              onPageChange={setCatalogPage}
+              onPageSizeChange={(size) => {
+                setCatalogPageSize(size);
+                setCatalogPage(1);
+              }}
+            />
+          )}
         </div>
       </section>
+      </div>
 
       {/* Cart Panel */}
-      <aside className="sticky top-[96px] grid gap-3 max-h-[calc(100dvh-120px)] overflow-y-auto">
-        {/* Cart Items */}
-        <div className="bg-white border border-[#e2e6ec] rounded-[14px] overflow-hidden">
-          <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
+      {mobileCartOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-[rgba(15,22,33,0.5)] xl:hidden"
+          onClick={() => setMobileCartOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        className={cn(
+          'min-h-0 flex-col gap-3',
+          mobileCartOpen
+            ? 'max-xl:fixed max-xl:inset-x-0 max-xl:bottom-0 max-xl:z-50 max-xl:flex max-xl:max-h-[88dvh] max-xl:px-3 max-xl:pb-3'
+            : 'max-xl:hidden',
+          'xl:sticky xl:top-[88px] xl:flex xl:max-h-[calc(100dvh-104px)]',
+        )}
+      >
+        {/* Cart + payment card */}
+        <div className="bg-white border border-[#e2e6ec] rounded-[14px] flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#e2e6ec] shrink-0">
             <h2 className="m-0 text-[15px] font-semibold">
               {/* D-B: tabular-nums on cart item count */}
               Keranjang · <span className="tabular-nums">{cart.length}</span> baris
             </h2>
-            <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">FEFO otomatis</span>
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">FEFO otomatis</span>
+              <button
+                type="button"
+                onClick={() => setMobileCartOpen(false)}
+                aria-label="Tutup keranjang"
+                className="grid h-8 w-8 place-items-center rounded-[8px] border border-[#cbd2dc] text-[#5a6675] hover:border-[#0f6d5f] cursor-pointer xl:hidden"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
-          <div className="px-4 lg:px-5 py-3 border-b border-[#e2e6ec] grid gap-1">
+          <div className="px-4 py-2.5 border-b border-[#e2e6ec] grid gap-1 shrink-0">
             <label htmlFor="pos-customer" className="text-xs font-medium text-[#5a6675]">Pelanggan</label>
-            <AsyncSearchableSelect<{ id: string; name: string }>
+            <AsyncSearchableSelect<PosCustomer>
               id="pos-customer"
               endpoint="/api/customers"
               searchParam="q"
               pageSizeParam="pageSize"
               extraQuery="sort=name"
               value={customerId || WALK_IN_CUSTOMER}
-              onValueChange={(value) => changeCustomer(value === WALK_IN_CUSTOMER ? '' : value)}
+              onValueChange={(value) => {
+                if (value === WALK_IN_CUSTOMER) applyCustomer(null);
+              }}
+              onSelectRow={(customer) => applyCustomer(customer)}
               leadingOptions={[{ value: WALK_IN_CUSTOMER, label: 'Umum (tanpa pelanggan)' }]}
               mapOption={(c) => ({ value: c.id, label: c.name })}
               searchPlaceholder="Cari nama pelanggan…"
               emptyMessage="Pelanggan tidak ditemukan."
             />
             {selectedGroup && (
-              <p className="m-0 text-[11px] text-[#5a6675]">
+              <p className="m-0 text-xs text-[#5a6675]">
                 Level harga {selectedGroup.priceLevel} · {selectedGroup.name}
               </p>
             )}
           </div>
-          <div className="p-4 lg:p-5 pb-3">
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="p-3.5">
             {cart.length === 0 ? (
-              <p className="p-5 text-center text-sm text-[#5a6675] border border-dashed border-[#cbd2dc] rounded-[10px]">
+              <p className="p-4 text-center text-sm text-[#5a6675] border border-dashed border-[#cbd2dc] rounded-[10px]">
                 Keranjang kosong. Pindai barcode atau pilih produk cepat.
               </p>
             ) : (
-              <ul className="grid gap-2 list-none m-0 p-0 max-h-[300px] overflow-y-auto">
+              <ul className="grid gap-2 list-none m-0 p-0">
                 {cart.map((item) => {
                   const key = cartKey(item.productId, item.unitId);
-                  const product = products.find((p) => p.id === item.productId);
-                  const unitOptions = product
-                    ? unitOptionsFor(item.productId, product.baseUnitId)
+                  const rawProduct = knownProducts[item.productId];
+                  const unitOptions = rawProduct
+                    ? unitOptionsFor(item.productId, rawProduct.baseUnitId)
                     : [];
                   return (
                   <li key={key} className="grid grid-cols-[1fr_auto] gap-2 p-3 border border-[#e2e6ec] rounded-[10px] bg-[#f7f8fa]">
@@ -1094,72 +1397,72 @@ export default function PosPage() {
                 })}
               </ul>
             )}
+            </div>
+            {cart.length > 0 && (
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-[#e2e6ec] px-3.5 py-3">
+                <div className="grid gap-1">
+                  <label htmlFor="manual-discount" className="text-xs font-medium text-[#5a6675]">Diskon manual (Rp)</label>
+                  <NumericFormat
+                    id="manual-discount"
+                    value={manualDiscountInput}
+                    onValueChange={({ value }) => {
+                      setManualDiscountInput(value);
+                    }}
+                    thousandSeparator="."
+                    decimalSeparator=","
+                    prefix="Rp"
+                    allowNegative={false}
+                    placeholder="Rp0"
+                    inputMode="numeric"
+                    className="min-h-[36px] w-full px-3 text-sm tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                  />
+                </div>
+                <label className="flex items-center gap-1.5 pb-2 text-xs text-[#5a6675] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={roundingEnabled}
+                    onChange={(e) => setRoundingEnabled(e.target.checked)}
+                    className="h-4 w-4 accent-[#0f6d5f]"
+                  />
+                  Bulatkan Rp100
+                </label>
+              </div>
+            )}
           </div>
-          {/* Totals */}
-          <dl className="grid gap-2 p-4 lg:p-5 border-t border-[#e2e6ec]">
-            <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
-              <dt>Subtotal</dt>
-              <dd className="tabular-nums">{formatIDR(subtotal)}</dd>
-            </div>
-            {/* P2-D: hide discount row when zero */}
-            {discount > 0 && (
-              <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
-                <dt>Diskon member{discountPercent > 0 ? ` (${discountPercent}%)` : ''}</dt>
-                <dd className="tabular-nums">−{formatIDR(discount)}</dd>
-              </div>
-            )}
-            <div className="grid gap-1.5">
-              <label htmlFor="manual-discount" className="text-xs font-medium text-[#5a6675]">Diskon manual (Rp)</label>
-              <div className="flex items-center gap-2">
-                <NumericFormat
-                  id="manual-discount"
-                  value={manualDiscountInput}
-                  onValueChange={({ value }) => {
-                    setManualDiscountInput(value);
-                  }}
-                  thousandSeparator="."
-                  decimalSeparator=","
-                  prefix="Rp"
-                  allowNegative={false}
-                  placeholder="Rp0"
-                  inputMode="numeric"
-                  className="min-h-[40px] w-full px-3 text-sm tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
-                />
-              </div>
-            </div>
-            {manualDiscount > 0 && (
-              <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
-                <dt>Diskon manual</dt>
-                <dd className="tabular-nums">−{formatIDR(manualDiscount)}</dd>
-              </div>
-            )}
-            <label className="flex items-center gap-2 text-xs text-[#5a6675] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={roundingEnabled}
-                onChange={(e) => setRoundingEnabled(e.target.checked)}
-                className="h-4 w-4 accent-[#0f6d5f]"
-              />
-              Bulatkan total ke Rp100 terdekat
-            </label>
-            {roundingEnabled && roundingAmount !== 0 && (
-              <div className="flex items-baseline justify-between text-sm text-[#5a6675]">
-                <dt>Pembulatan</dt>
-                <dd className="tabular-nums">{roundingAmount > 0 ? '+' : '−'}{formatIDR(Math.abs(roundingAmount))}</dd>
-              </div>
-            )}
-            {/* P3: 20px/700, A11y-B: aria-live on total */}
-            <div className="flex items-baseline justify-between text-[20px] font-bold text-[#182230]">
-              <dt>Total</dt>
-              <dd className="tabular-nums" aria-live="polite" aria-atomic="true">{formatIDR(total)}</dd>
-            </div>
-          </dl>
-        </div>
 
-        {/* Payment */}
-        <div className="bg-white border border-[#e2e6ec] rounded-[14px]">
-          <div className="p-4 lg:p-5 grid gap-3">
-            <h2 className="m-0 text-[15px] font-semibold">Pembayaran</h2>
+          {/* Checkout footer — pinned while cart items scroll */}
+          <div className="shrink-0 border-t border-[#e2e6ec] bg-[#f7f8fa] p-3 grid gap-1.5">
+            <dl className="grid gap-1">
+              {(discount > 0 || manualDiscount > 0 || (roundingEnabled && roundingAmount !== 0)) && (
+                <div className="flex items-baseline justify-between text-xs text-[#5a6675]">
+                  <dt>Subtotal</dt>
+                  <dd className="tabular-nums">{formatIDR(subtotal)}</dd>
+                </div>
+              )}
+              {/* P2-D: hide discount row when zero */}
+              {discount > 0 && (
+                <div className="flex items-baseline justify-between text-xs text-[#5a6675]">
+                  <dt>Diskon member{discountPercent > 0 ? ` (${discountPercent}%)` : ''}</dt>
+                  <dd className="tabular-nums">−{formatIDR(discount)}</dd>
+                </div>
+              )}
+              {manualDiscount > 0 && (
+                <div className="flex items-baseline justify-between text-xs text-[#5a6675]">
+                  <dt>Diskon manual</dt>
+                  <dd className="tabular-nums">−{formatIDR(manualDiscount)}</dd>
+                </div>
+              )}
+              {roundingEnabled && roundingAmount !== 0 && (
+                <div className="flex items-baseline justify-between text-xs text-[#5a6675]">
+                  <dt>Pembulatan</dt>
+                  <dd className="tabular-nums">{roundingAmount > 0 ? '+' : '−'}{formatIDR(Math.abs(roundingAmount))}</dd>
+                </div>
+              )}
+              <div className="flex items-baseline justify-between pt-0.5">
+                <dt className="text-sm font-semibold text-[#182230]">Total</dt>
+                <dd className="text-[22px] font-bold tabular-nums text-[#182230]" aria-live="polite" aria-atomic="true">{formatIDR(total)}</dd>
+              </div>
+            </dl>
             {/* Payment Methods */}
             <div className="grid grid-cols-3 gap-2" role="group" aria-label="Metode pembayaran">
               {(['Tunai', 'QRIS', 'Kartu'] as PaymentMethod[]).map((method) => (
@@ -1169,15 +1472,15 @@ export default function PosPage() {
                   onClick={() => setPaymentMethod(method)}
                   aria-pressed={paymentMethod === method}
                   className={cn(
-                    'grid gap-0.5 justify-items-center min-h-[60px] p-2 border rounded-[10px] text-xs cursor-pointer',
+                    'grid gap-0.5 justify-items-center min-h-[48px] p-1.5 border rounded-[10px] text-xs cursor-pointer',
                     paymentMethod === method
                       ? 'border-[#0f6d5f] bg-[#e2f2ee] text-[#0b564a] font-semibold'
                       : 'border-[#cbd2dc] bg-white text-inherit'
                   )}
                 >
-                  {method === 'Tunai' && <Banknote className="w-5 h-5" />}
-                  {method === 'QRIS' && <QrCode className="w-5 h-5" />}
-                  {method === 'Kartu' && <CreditCard className="w-5 h-5" />}
+                  {method === 'Tunai' && <Banknote className="w-4 h-4" />}
+                  {method === 'QRIS' && <QrCode className="w-4 h-4" />}
+                  {method === 'Kartu' && <CreditCard className="w-4 h-4" />}
                   {method}
                 </button>
               ))}
@@ -1194,7 +1497,7 @@ export default function PosPage() {
                   value={paymentReference}
                   onChange={(e) => setPaymentReference(e.target.value.slice(0, 100))}
                   placeholder="mis. nomor approval / referensi"
-                  className="min-h-[44px] w-full px-3 text-[15px] border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                  className="min-h-[40px] w-full px-3 text-sm border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
                 />
               </div>
             )}
@@ -1215,22 +1518,22 @@ export default function PosPage() {
                     allowNegative={false}
                     placeholder="Rp0"
                     inputMode="numeric"
-                    className="min-h-[44px] w-full px-3 text-[15px] tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
+                    className="min-h-[40px] w-full px-3 text-sm tabular-nums border border-[#cbd2dc] rounded-[10px] focus:outline-none focus:border-[#0f6d5f]"
                   />
                 </div>
                 {/* P0-A: shortfall warning */}
                 {paymentMethod === 'Tunai' && cashReceived > 0 && cashReceived < total && (
-                  <div className="text-sm text-[#a52b22] bg-[#fbe8e5] px-3 py-2 rounded-[10px]">
+                  <div className="text-xs text-[#a52b22] bg-[#fbe8e5] px-2.5 py-1.5 rounded-[10px]">
                     Uang kurang {formatIDR(total - cashReceived)}
                   </div>
                 )}
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {[50000, 100000].map((amount) => (
                     <button
                       key={amount}
                       type="button"
                       onClick={() => setQuickCash(amount)}
-                      className="min-h-9 px-2.5 text-xs border border-[#cbd2dc] rounded-full bg-white hover:border-[#0f6d5f] cursor-pointer"
+                      className="min-h-8 px-2.5 text-xs border border-[#cbd2dc] rounded-full bg-white hover:border-[#0f6d5f] cursor-pointer"
                     >
                       {formatIDR(amount)}
                     </button>
@@ -1238,16 +1541,18 @@ export default function PosPage() {
                   <button
                     type="button"
                     onClick={() => setQuickCash('exact')}
-                    className="min-h-9 px-2.5 text-xs border border-[#cbd2dc] rounded-full bg-white hover:border-[#0f6d5f] cursor-pointer"
+                    className="min-h-8 px-2.5 text-xs border border-[#cbd2dc] rounded-full bg-white hover:border-[#0f6d5f] cursor-pointer"
                   >
                     Uang pas
                   </button>
                 </div>
-                <div className="flex items-baseline justify-between text-sm">
-                  <span className="text-[#5a6675]">Kembalian</span>
-                  {/* A11y-C: aria-live on change amount */}
-                  <strong className="tabular-nums text-[#182230] font-semibold" aria-live="polite" aria-atomic="true">{formatIDR(change)}</strong>
-                </div>
+                {cashReceived > 0 && (
+                  <div className="flex items-baseline justify-between text-xs">
+                    <span className="text-[#5a6675]">Kembalian</span>
+                    {/* A11y-C: aria-live on change amount */}
+                    <strong className="tabular-nums text-[#182230] font-semibold" aria-live="polite" aria-atomic="true">{formatIDR(change)}</strong>
+                  </div>
+                )}
               </>
             )}
 
@@ -1256,7 +1561,9 @@ export default function PosPage() {
               <button
                 type="button"
                 onClick={holdTransaction}
-                className="flex items-center justify-center gap-2 min-h-[48px] px-4 text-[15px] font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer"
+                title="Tahan transaksi (F4)"
+                aria-keyshortcuts="F4"
+                className="flex items-center justify-center gap-1.5 min-h-[40px] px-3 text-sm font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#0f6d5f] cursor-pointer"
               >
                 <Pause className="w-4 h-4" />
                 Tahan
@@ -1265,23 +1572,20 @@ export default function PosPage() {
               <button
                 type="button"
                 onClick={() => setShowClearConfirm(true)}
-                className="flex items-center justify-center gap-2 min-h-[48px] px-4 text-[15px] font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#a52b22] hover:text-[#a52b22] cursor-pointer"
+                className="flex items-center justify-center gap-1.5 min-h-[40px] px-3 text-sm font-semibold bg-white border border-[#cbd2dc] rounded-[10px] hover:border-[#a52b22] hover:text-[#a52b22] cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
                 Kosongkan
               </button>
             </div>
-            {/* P1-A: Keyboard hints */}
-            <div className="flex justify-between text-xs text-[#8a94a3] px-1">
-              <span>F4 · Tahan</span>
-              <span>F9 · Bayar</span>
-            </div>
             {/* P0-A: disabled when underpayment */}
             <button
               type="button"
               onClick={processPayment}
+              title="Bayar & cetak struk (F9)"
+              aria-keyshortcuts="F9"
               disabled={isPaying || cart.length === 0 || (paymentMethod === 'Tunai' && cashReceived < total)}
-              className="flex items-center justify-center gap-2 min-h-[48px] w-full px-4 text-[15px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+              className="flex items-center justify-center gap-2 min-h-[46px] w-full px-4 text-[15px] font-semibold text-white bg-[#0f6d5f] border border-[#0f6d5f] rounded-[10px] hover:bg-[#0b564a] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
             >
               <Check className="w-4 h-4" />
               Bayar & cetak struk
@@ -1291,7 +1595,7 @@ export default function PosPage() {
 
         {/* P2-C: Held Transactions — only shown when non-empty */}
         {storeHeldTransactions.length > 0 && (
-          <div className="bg-white border border-[#e2e6ec] rounded-[14px]">
+          <div className="bg-white border border-[#e2e6ec] rounded-[14px] shrink-0 max-h-36 overflow-y-auto">
             <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
               <h2 className="m-0 text-[15px] font-semibold">Transaksi ditahan</h2>
               {/* D-B: tabular-nums on held count */}
@@ -1325,6 +1629,32 @@ export default function PosPage() {
           </div>
         )}
       </aside>
+
+      {(cart.length > 0 || storeHeldTransactions.length > 0) && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e2e6ec] bg-white p-3 xl:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileCartOpen(true)}
+            aria-label="Buka keranjang dan pembayaran"
+            className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-[10px] border border-[#cbd2dc] bg-white px-3.5 py-2 text-left cursor-pointer hover:border-[#0f6d5f]"
+          >
+            <span className="grid gap-0.5">
+              <span className="text-xs text-[#5a6675]">
+                {cart.length > 0
+                  ? `Total belanja · ${cart.length} item`
+                  : `Transaksi ditahan · ${storeHeldTransactions.length}`}
+              </span>
+              {cart.length > 0 && (
+                <span className="text-[15px] font-bold tabular-nums text-[#182230]">{formatIDR(total)}</span>
+              )}
+            </span>
+            <span className="flex items-center gap-1 rounded-[8px] bg-[#0f6d5f] px-3.5 py-2 text-sm font-semibold text-white">
+              {cart.length > 0 ? 'Bayar' : 'Lihat'}
+              <ChevronUp className="h-4 w-4" />
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Receipt Dialog */}
       {showReceiptDialog && lastTransaction && (

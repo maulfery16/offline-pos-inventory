@@ -17,7 +17,7 @@ import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-s
 import type { SearchableSelectOption } from '@/shared/components/ui/select';
 import { NumericFormat } from 'react-number-format';
 import { apiFetch, decodeSessionRole, getSessionInfo, getTenantInfo } from '@/core/auth/client';
-import { notifyInventoryChanged } from '@/features/inventory/hooks/useInventoryStock';
+import { notifyInventoryChanged } from '@/features/inventory/events';
 import { formatIDR } from '@/shared/utils';
 import { toast } from 'sonner';
 import { inboundHeaderSchema, inboundLineSchema } from '@/features/inventory/schemas';

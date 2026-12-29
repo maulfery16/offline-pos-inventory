@@ -42,8 +42,16 @@ export async function POST(
     const reason = parsed.data.reason;
 
     const result = await prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<Array<{ id: string; status: string; branchId: string }>>`
-        SELECT id, status, "branchId"
+      const locked = await tx.$queryRaw<
+        Array<{
+          id: string;
+          status: string;
+          branchId: string;
+          deviceId: string | null;
+          createdAt: Date;
+        }>
+      >`
+        SELECT id, status, "branchId", "deviceId", "createdAt"
         FROM transactions
         WHERE id = ${id}::uuid AND "tenantId" = ${tenantId}::uuid
         FOR UPDATE
@@ -62,6 +70,25 @@ export async function POST(
         },
       });
       if (!txRow) return { kind: 'not_found' as const };
+
+      if (existing.deviceId) {
+        // Same lock as checkout/shift close so a void cannot land in a shift
+        // that is being closed, and a closed shift cannot be changed after the fact.
+        await tx.$executeRaw`
+          SELECT pg_advisory_xact_lock(hashtext(${`shift:${tenantId}:${existing.branchId}:${existing.deviceId}`}))
+        `;
+        const closedShift = await tx.shiftReport.findFirst({
+          where: {
+            tenantId,
+            branchId: existing.branchId,
+            closedByDeviceId: existing.deviceId,
+            closedAt: { gte: existing.createdAt },
+          },
+          orderBy: { closedAt: 'desc' },
+          select: { id: true },
+        });
+        if (closedShift) return { kind: 'shift_closed' as const };
+      }
 
       for (const item of txRow.items) {
         for (const applied of item.batchesApplied) {
@@ -108,6 +135,15 @@ export async function POST(
     }
     if (result.kind === 'replayed') {
       return NextResponse.json({ success: true, replayed: true });
+    }
+    if (result.kind === 'shift_closed') {
+      return NextResponse.json(
+        {
+          error: 'Transaksi sudah masuk shift yang ditutup. Void tidak dapat dilakukan.',
+          code: 'SHIFT_CLOSED',
+        },
+        { status: 409 },
+      );
     }
     if (result.kind === 'batch_gone') {
       return NextResponse.json(

@@ -9,7 +9,7 @@ import { ITEM_TYPE } from '@/shared/constants/itemType';
 import { resolveSellingPrice, type PriceTierRule } from '@/features/pos/priceResolver';
 import { resolveBranchPricing, selectPriceTiers } from '@/features/products/branchPricing';
 import { isValidRoundingAmount } from '@/features/transactions/rounding';
-import { calculateDiscount } from '@/features/customer-groups/lib/calculateDiscount';
+import { calculateGroupDiscount } from '@/features/customer-groups/lib/calculateDiscount';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAYMENT_METHODS = new Set(['tunai', 'qris', 'kartu']);
@@ -248,6 +248,7 @@ export async function applyOnlineTransaction(
             where: { id: input.customerId, tenantId, deletedAt: null },
             select: {
               id: true,
+              discountType: true,
               customerGroup: { select: { id: true, discount: true, deletedAt: true } },
             },
           })
@@ -398,8 +399,11 @@ export async function applyOnlineTransaction(
     const discountPercent = Number.isFinite(discountPercentRaw)
       ? Math.min(100, Math.max(0, discountPercentRaw))
       : 0;
-    const groupDiscount =
-      discountPercent > 0 ? calculateDiscount(subtotal, discountPercent).discountAmount : 0;
+    const groupDiscount = calculateGroupDiscount(
+      lines.map((line) => ({ subtotal: line.itemSubtotal })),
+      discountPercent,
+      customer?.discountType ?? null,
+    );
 
     const manualDiscount = roundMoney(input.manualDiscountAmount ?? 0);
     if (manualDiscount > Math.max(0, subtotal - groupDiscount)) {

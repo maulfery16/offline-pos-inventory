@@ -58,6 +58,17 @@ export const priceTierRowSchema = z.object({
 export type PriceTierRow = z.infer<typeof priceTierRowSchema>;
 
 // Tab 3 — Selling Price
+export const quickOrderSchema = z
+  .union([
+    z.coerce
+      .number()
+      .int('Urutan produk cepat harus bilangan bulat')
+      .min(1, 'Urutan produk cepat minimal 1')
+      .max(9999, 'Urutan produk cepat maksimal 9999'),
+    z.null(),
+  ])
+  .optional();
+
 export const productPricingSchema = z.object({
   priceScheme: z.enum(['SINGLE', 'BY_QTY', 'BY_LEVEL', 'BY_UNIT'], { error: 'Skema harga wajib dipilih' }),
   basePrice: z.coerce
@@ -70,6 +81,7 @@ export const productPricingSchema = z.object({
     .max(999.99, 'Margin maksimal 999,99%')
     .default(0),
   autoUpdatePrice: z.boolean().default(false),
+  quickOrder: quickOrderSchema,
   priceTiers: z.array(priceTierRowSchema),
 });
 

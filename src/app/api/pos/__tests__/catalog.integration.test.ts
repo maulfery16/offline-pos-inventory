@@ -143,6 +143,7 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('POS catalog integration', (
         unitId: boxUnit.id,
         conversionFactor: 12,
         unitCost: 6000,
+        barcode: `CONV-${suffix}`,
       },
     });
     await prisma.priceTier.create({
@@ -219,7 +220,7 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('POS catalog integration', (
     await prisma.tenant.delete({ where: { id: tenantId } }).catch(() => {});
   });
 
-  it('catalog returns active products with conversions and price tiers, branch batches, units, customers, and groups', async () => {
+  it('catalog returns active products with conversions and price tiers, branch batches, units, and groups', async () => {
     const res = await catalogGet(
       new NextRequest('http://localhost/api/pos/catalog', {
         headers: headersFor({ tenantId, branchId, deviceId }, token),
@@ -250,9 +251,47 @@ describe.skipIf(!(run && !!process.env.JWT_SECRET))('POS catalog integration', (
     expect(json.units).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: boxUnitId, code: expect.any(String) })]),
     );
-    expect(json.customers.map((c: { id: string }) => c.id)).toEqual([customerId]);
-    expect(json.customers.some((c: { id: string }) => c.id === deletedCustomerId)).toBe(false);
+    expect(json.customers).toBeUndefined();
     expect(json.customerGroups.map((g: { id: string }) => g.id)).toEqual([groupId]);
     expect(json.customerGroups[0].discount).toBe(10);
+    expect(json.pagination).toEqual({ page: 1, limit: 25, total: 2, totalPages: 1 });
+    void customerId;
+    void deletedCustomerId;
+  });
+
+  it('paginates and searches products server-side with page-scoped batches', async () => {
+    const get = (query: string) =>
+      catalogGet(
+        new NextRequest(`http://localhost/api/pos/catalog?${query}`, {
+          headers: headersFor({ tenantId, branchId, deviceId }, token),
+        }),
+      );
+
+    const page1 = await (await get('page=1&limit=1')).json();
+    expect(page1.products).toHaveLength(1);
+    expect(page1.products[0].sku).toBe(`CAT-${suffix}`);
+    expect(page1.batches.map((b: { batchNumber: string }) => b.batchNumber)).toEqual(['CAT-BATCH']);
+    expect(page1.pagination).toEqual({ page: 1, limit: 1, total: 2, totalPages: 2 });
+
+    const page2 = await (await get('page=2&limit=1')).json();
+    expect(page2.products).toHaveLength(1);
+    expect(page2.products[0].sku).toBe(`LEG-${suffix}`);
+    expect(page2.batches).toEqual([]);
+    expect(page2.pagination).toEqual({ page: 2, limit: 1, total: 2, totalPages: 2 });
+
+    const search = await (await get('q=legacy')).json();
+    expect(search.products.map((p: { sku: string }) => p.sku)).toEqual([`LEG-${suffix}`]);
+    expect(search.pagination.total).toBe(1);
+
+    const bySku = await (await get(`code=CAT-${suffix}`)).json();
+    expect(bySku.products.map((p: { id: string }) => p.id)).toEqual([productId]);
+    expect(bySku.batches.map((b: { batchNumber: string }) => b.batchNumber)).toEqual(['CAT-BATCH']);
+
+    const byConversionBarcode = await (await get(`code=CONV-${suffix}`)).json();
+    expect(byConversionBarcode.products.map((p: { id: string }) => p.id)).toEqual([productId]);
+
+    const byIds = await (await get(`ids=${productId}`)).json();
+    expect(byIds.products.map((p: { id: string }) => p.id)).toEqual([productId]);
+    expect(byIds.batches.map((b: { batchNumber: string }) => b.batchNumber)).toEqual(['CAT-BATCH']);
   });
 });

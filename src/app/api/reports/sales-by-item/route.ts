@@ -74,6 +74,8 @@ export async function GET(request: NextRequest) {
       branchIdParam = requestedBranch;
     }
 
+    const fromTs = fromDate.toISOString();
+    const toTs = toDate.toISOString();
     const q = (searchParams.get('q') ?? '').trim();
     const sortRaw = searchParams.get('sort') ?? 'revenue';
     const sort: SortKey = sortRaw === 'qty' || sortRaw === 'profit' || sortRaw === 'revenue' ? sortRaw : 'revenue';
@@ -102,8 +104,8 @@ export async function GET(request: NextRequest) {
         JOIN transactions t ON t.id = ti."transactionId"
         WHERE t."tenantId" = ${tenantId}::uuid
           AND t.status <> 'void'
-          AND t."transactionDate" >= ${fromDate}
-          AND t."transactionDate" <= ${toDate}
+          AND t."transactionDate" >= (${fromTs}::timestamptz AT TIME ZONE 'UTC')
+          AND t."transactionDate" <= (${toTs}::timestamptz AT TIME ZONE 'UTC')
           ${branchFilter}
         GROUP BY ti."productId"
       ),

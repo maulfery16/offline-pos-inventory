@@ -1,15 +1,20 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Download } from 'lucide-react';
+import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { formatIDR } from '@/shared/utils';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
-import type { PageSize } from '@/shared/utils/pagination';
+import type { PageSize, PaginationMeta } from '@/shared/utils/pagination';
 import { applyDateChange, defaultReportRange } from '@/features/reports/reportRange';
+import {
+  buildProfitSheetHtml,
+  fetchAllProfitProducts,
+  fetchAllProfitShifts,
+} from '@/features/reports/profitPrint';
 
 interface ReportItem {
   productId: string;
@@ -23,12 +28,15 @@ interface ReportItem {
 
 interface ReportData {
   totalRevenue: number;
+  totalRounding?: number;
+  dailyBucket?: 'day' | 'month';
   totalCOGS: number;
   grossProfit: number;
   grossMarginPct: string;
   transactionCount: number;
   paymentBreakdown: { cash: number; qris: number; card: number };
   items: ReportItem[];
+  pagination?: PaginationMeta;
   daily?: Array<{ date: string; revenue: number; grossProfit: number; transactionCount: number }>;
   branchBreakdown?: Array<{
     branchId: string;
@@ -100,6 +108,8 @@ export default function ProfitReportPage() {
   const [shiftPagination, setShiftPagination] = useState({ total: 0, totalPages: 1 });
   const [productPage, setProductPage] = useState(1);
   const [productPageSize, setProductPageSize] = useState<PageSize>(10);
+  const [isExporting, setIsExporting] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
 
   const fetchShiftHistory = () => {
     if (sessionInfo?.role !== 'owner') return;
@@ -129,8 +139,14 @@ export default function ProfitReportPage() {
     if (!from || !to) return;
     setIsLoadingReport(true);
     setIsErrorReport(false);
-    const scopeQuery = sessionInfo?.role === 'owner' && branchScope === 'all' ? '&branchId=all' : '';
-    apiFetch(`/api/reports/profit?from=${from}&to=${to}${scopeQuery}`)
+    const qs = new URLSearchParams({
+      from,
+      to,
+      page: String(productPage),
+      limit: String(productPageSize),
+    });
+    if (sessionInfo?.role === 'owner' && branchScope === 'all') qs.set('branchId', 'all');
+    apiFetch(`/api/reports/profit?${qs.toString()}`)
       .then((res) => {
         if (!res.ok) throw new Error('Non-OK response');
         return res.json();
@@ -143,7 +159,7 @@ export default function ProfitReportPage() {
   useEffect(() => {
     fetchReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, branchScope]);
+  }, [from, to, branchScope, productPage, productPageSize]);
 
   useEffect(() => {
     fetchShiftHistory();
@@ -152,40 +168,108 @@ export default function ProfitReportPage() {
 
   // Derived values from API response
   const totalRevenue = reportData?.totalRevenue ?? 0;
+  const totalRounding = reportData?.totalRounding ?? 0;
   const totalCOGS = reportData?.totalCOGS ?? 0;
   const grossProfit = reportData?.grossProfit ?? 0;
   const marginPct = reportData ? parseFloat(reportData.grossMarginPct) : 0;
   const trxCount = reportData?.transactionCount ?? 0;
   const products = reportData?.items ?? [];
-  const productTotalPages = Math.max(1, Math.ceil(products.length / productPageSize));
-  const pagedProducts = products.slice(
-    (productPage - 1) * productPageSize,
-    productPage * productPageSize,
-  );
+  const productPagination = reportData?.pagination ?? {
+    page: productPage,
+    limit: productPageSize,
+    total: 0,
+    totalPages: 1,
+  };
   const basket = trxCount > 0 ? totalRevenue / trxCount : 0;
 
-  const exportCsv = () => {
-    if (!reportData || !from || !to) return;
-    const lines = [
-      ['Tanggal', from + ' s/d ' + to].join(','),
-      ['Total Penjualan', reportData.totalRevenue].join(','),
-      ['HPP', reportData.totalCOGS].join(','),
-      ['Laba Kotor', reportData.grossProfit].join(','),
-      ['Margin %', reportData.grossMarginPct].join(','),
-      ['Jumlah Transaksi', reportData.transactionCount].join(','),
-      '',
-      'SKU,Nama Produk,Qty,Penjualan,HPP,Laba Kotor',
-      ...reportData.items.map((item) =>
-        [item.sku, `"${item.productName.replace(/"/g, '""')}"`, item.quantity, item.revenue, item.cogs, item.grossProfit].join(','),
-      ),
-    ];
-    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `laporan-laba-${from}-${to}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+  const exportCsv = async () => {
+    if (!reportData || !from || !to || isExporting) return;
+    setIsExporting(true);
+    try {
+      const allItems: ReportItem[] = [];
+      let pageNo = 1;
+      let totalPages = 1;
+      do {
+        const qs = new URLSearchParams({
+          from,
+          to,
+          page: String(pageNo),
+          limit: '100',
+        });
+        if (branchScope === 'all') qs.set('branchId', 'all');
+        const res = await apiFetch(`/api/reports/profit?${qs.toString()}`);
+        if (!res.ok) throw new Error('export failed');
+        const chunk = (await res.json()) as ReportData;
+        allItems.push(...chunk.items);
+        totalPages = chunk.pagination?.totalPages ?? 1;
+        pageNo += 1;
+      } while (pageNo <= totalPages);
+      const lines = [
+        ['Tanggal', from + ' s/d ' + to].join(','),
+        ['Total Penjualan', reportData.totalRevenue].join(','),
+        ['Pembulatan', reportData.totalRounding ?? 0].join(','),
+        ['HPP', reportData.totalCOGS].join(','),
+        ['Laba Kotor', reportData.grossProfit].join(','),
+        ['Margin %', reportData.grossMarginPct].join(','),
+        ['Jumlah Transaksi', reportData.transactionCount].join(','),
+        '',
+        'SKU,Nama Produk,Qty,Penjualan,HPP,Laba Kotor',
+        ...allItems.map((item) =>
+          [item.sku, `"${item.productName.replace(/"/g, '""')}"`, item.quantity, item.revenue, item.cogs, item.grossProfit].join(','),
+        ),
+      ];
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `laporan-laba-${from}-${to}.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Gagal mengekspor CSV. Coba lagi.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const printReport = async () => {
+    if (!reportData || !from || !to || isPrinting) return;
+    setIsPrinting(true);
+    // Open before fetching so the browser treats the new tab as part of the click gesture.
+    const win = window.open('', '_blank', 'width=1100,height=800');
+    if (!win) {
+      toast.error('Popup diblokir. Izinkan popup untuk mencetak laporan.');
+      setIsPrinting(false);
+      return;
+    }
+    try {
+      const [allProducts, allShifts] = await Promise.all([
+        fetchAllProfitProducts({ from, to, allBranches: branchScope === 'all' }),
+        fetchAllProfitShifts({ allBranches: branchScope === 'all' }),
+      ]);
+      const html = buildProfitSheetHtml({
+        from,
+        to,
+        scopeLabel: branchScope === 'all' ? 'Semua cabang' : 'Cabang ini',
+        totalRevenue,
+        totalRounding,
+        totalCOGS,
+        grossProfit,
+        grossMarginPct: reportData.grossMarginPct,
+        transactionCount: trxCount,
+        products: allProducts,
+        shifts: allShifts,
+      });
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      win.print();
+    } catch (error) {
+      win.close();
+      toast.error(error instanceof Error ? error.message : 'Gagal menyiapkan laporan cetak');
+    } finally {
+      setIsPrinting(false);
+    }
   };
 
   const handleResolveShift = async (id: string) => {
@@ -257,11 +341,17 @@ export default function ProfitReportPage() {
           </label>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={exportCsv} disabled={!reportData} className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer">
-            <Download className="w-3.5 h-3.5" /> Ekspor CSV
+          <button type="button" onClick={() => void exportCsv()} disabled={!reportData || isExporting} className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer">
+            <Download className="w-3.5 h-3.5" /> {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
           </button>
-          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] cursor-pointer">
-            Cetak
+          <button
+            type="button"
+            onClick={() => void printReport()}
+            disabled={!reportData || isPrinting}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
+          >
+            {isPrinting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {isPrinting ? 'Menyiapkan…' : 'Cetak'}
           </button>
         </div>
       </div>
@@ -373,6 +463,7 @@ export default function ProfitReportPage() {
                   </div>
                   <p className="text-xs text-[#5a6675] m-0">
                     Total {formatIDR(totalRevenue)} penjualan · {formatIDR(grossProfit)} laba kotor · {from} – {to}
+                    {reportData?.dailyBucket === 'month' ? ' · tren bulanan' : ''}
                   </p>
                 </div>
               );
@@ -399,6 +490,14 @@ export default function ProfitReportPage() {
                   <span className="text-[#5a6675]">Total penjualan</span>
                   <strong className="tabular-nums">{formatIDR(totalRevenue)}</strong>
                 </div>
+                {totalRounding !== 0 && (
+                  <div className="flex items-baseline justify-between p-3 rounded-[10px] bg-[#f7f8fa]">
+                    <span className="text-[#5a6675]">Pembulatan</span>
+                    <strong className="tabular-nums">
+                      {totalRounding > 0 ? '+' : '−'}{formatIDR(Math.abs(totalRounding))}
+                    </strong>
+                  </div>
+                )}
                 <div className="flex items-baseline justify-between p-3 rounded-[10px] bg-[#f7f8fa]">
                   <span className="text-[#5a6675]">HPP aktual</span>
                   <strong className="tabular-nums">{formatIDR(totalCOGS)}</strong>
@@ -468,7 +567,7 @@ export default function ProfitReportPage() {
       <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
           <div className="flex items-center justify-between gap-3 p-4 lg:p-5 border-b border-[#e2e6ec]">
             <h2 className="m-0 text-[15px] font-semibold">Kontribusi laba per produk</h2>
-            <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">{products.length} produk</span>
+            <span className="px-2 py-1 rounded-full text-xs font-medium bg-[#e8eef7] text-[#12507f]">{productPagination.total} produk</span>
           </div>
 
           {/* Table skeleton */}
@@ -503,7 +602,7 @@ export default function ProfitReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {pagedProducts.map((p) => {
+                  {products.map((p) => {
                     const pMargin = p.revenue > 0 ? (p.grossProfit / p.revenue) * 100 : 0;
                     return (
                       <tr key={p.productId} className="border-b border-[#e2e6ec]">
@@ -523,12 +622,12 @@ export default function ProfitReportPage() {
               </table>
             </div>
           )}
-          {!isLoadingReport && products.length > 0 && (
+          {!isLoadingReport && productPagination.total > 0 && (
             <TablePagination
               page={productPage}
               pageSize={productPageSize}
-              total={products.length}
-              totalPages={productTotalPages}
+              total={productPagination.total}
+              totalPages={productPagination.totalPages}
               onPageChange={setProductPage}
               onPageSizeChange={(size) => {
                 setProductPageSize(size);

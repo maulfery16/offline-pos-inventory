@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
         LEFT JOIN batch_agg a ON a."productId" = p.id
         WHERE p."tenantId" = ${tenantId}::uuid
           AND p."deletedAt" IS NULL
-          AND p."itemType" NOT IN ('SRV', 'NON_INV')
+          AND p."itemType" NOT IN ('SRV', 'NON-INV')
           AND (
             a."productId" IS NOT NULL
             OR EXISTS (

@@ -216,12 +216,15 @@ export function buildReceipt(
     text(`Ref:${data.paymentReference}`);
     lf();
   }
-  if (data.cashReceived > 0) {
+  const isCash = String(data.paymentMethod ?? '').trim().toLowerCase() === 'tunai';
+  if (isCash && data.cashReceived > 0) {
     text(`Diterima:${formatRupiah(data.cashReceived)}`);
     lf();
   }
-  text(`Kembalian:${formatRupiah(data.change)}`);
-  lf();
+  if (isCash) {
+    text(`Kembalian:${formatRupiah(data.change)}`);
+    lf();
+  }
 
   push([LF, LF, LF]);
   push(CMD_CUT);
@@ -282,10 +285,14 @@ export function buildReceiptHtml(
   const referenceRow = data.paymentReference
     ? `<tr><td>Ref</td><td class="right">${escapeHtml(data.paymentReference)}</td></tr>`
     : '';
+  const isCash = String(data.paymentMethod ?? '').trim().toLowerCase() === 'tunai';
   const cashRow =
-    data.cashReceived > 0
+    isCash && data.cashReceived > 0
       ? `<tr><td>Diterima</td><td class="right">${escapeHtml(formatRupiah(data.cashReceived))}</td></tr>`
       : '';
+  const changeRow = isCash
+    ? `<tr><td>Kembalian</td><td class="right">${escapeHtml(formatRupiah(data.change))}</td></tr>`
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="id">
@@ -318,7 +325,7 @@ export function buildReceiptHtml(
     <tr><td>Pembayaran</td><td class="right">${escapeHtml(data.paymentMethod)}</td></tr>
     ${referenceRow}
     ${cashRow}
-    <tr><td>Kembalian</td><td class="right">${escapeHtml(formatRupiah(data.change))}</td></tr>
+    ${changeRow}
   </table>
 </body>
 </html>`;

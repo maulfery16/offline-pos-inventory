@@ -1,6 +1,7 @@
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { buildPagination, parsePagination } from '@/shared/utils/pagination';
@@ -89,20 +90,35 @@ export async function GET(request: NextRequest) {
             categoryRef: { select: { name: true, deletedAt: true } },
             brandRef: { select: { name: true, deletedAt: true } },
             baseUnit: { select: { code: true, deletedAt: true } },
-            inventoryBatches: {
-              where: { deletedAt: null, branchId },
-              select: { currentQty: true, unitCost: true },
-            },
           },
         }),
       ]);
       total = count;
+      const productIds = rows.map((row) => row.id);
+      const stockRows = productIds.length
+        ? await prisma.$queryRaw<
+            Array<{ productId: string; stockQty: number; stockValue: unknown }>
+          >`
+            SELECT
+              b."productId" AS "productId",
+              COALESCE(SUM(b."currentQty"), 0)::int AS "stockQty",
+              COALESCE(SUM(b."currentQty" * b."unitCost"), 0) AS "stockValue"
+            FROM inventory_batches b
+            WHERE b."tenantId" = ${tenantId}::uuid
+              AND b."branchId" = ${branchId}::uuid
+              AND b."deletedAt" IS NULL
+              AND b."productId" IN (${Prisma.join(productIds.map((id) => Prisma.sql`${id}::uuid`))})
+            GROUP BY b."productId"
+          `
+        : [];
+      const stockByProduct = new Map(
+        stockRows.map((row) => [
+          row.productId,
+          { qty: Number(row.stockQty), value: roundMoney(Number(row.stockValue)) },
+        ]),
+      );
       data = rows.map((row) => {
-        const stockQty = row.inventoryBatches.reduce((sum, batch) => sum + batch.currentQty, 0);
-        const stockValue = row.inventoryBatches.reduce(
-          (sum, batch) => sum + batch.currentQty * Number(batch.unitCost),
-          0,
-        );
+        const stock = stockByProduct.get(row.id);
         return {
           id: row.id,
           sku: row.sku,
@@ -112,8 +128,8 @@ export async function GET(request: NextRequest) {
           brandName: row.brandRef && !row.brandRef.deletedAt ? row.brandRef.name : null,
           unitName: row.baseUnit && !row.baseUnit.deletedAt ? row.baseUnit.code : null,
           basePrice: Number(row.basePrice),
-          stockQty,
-          stockValue: roundMoney(stockValue),
+          stockQty: stock?.qty ?? 0,
+          stockValue: stock?.value ?? 0,
         };
       });
     } else if (masterType === 'suppliers') {

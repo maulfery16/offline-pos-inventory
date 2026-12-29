@@ -4,11 +4,11 @@
 
 import { Prisma } from '@prisma/client';
 import type { Customer } from '@prisma/client';
-import { generateNextCode } from '@/shared/utils/sequenceCode';
+import { nextCodeFromMax } from '@/shared/utils/sequenceCode';
 
 export type SortField = 'code' | 'name';
 
-export { parseCodeSuffix, generateNextCode } from '@/shared/utils/sequenceCode';
+export { parseCodeSuffix, generateNextCode, nextCodeFromMax } from '@/shared/utils/sequenceCode';
 
 /**
  * Filter rows where deletedAt is null (active records)
@@ -59,16 +59,23 @@ export class CodeConflictError extends Error {
   }
 }
 
+/** Highest numeric PL suffix for this tenant, including soft-deleted rows. */
+async function getMaxCustomerSuffix(tenantId: string): Promise<number> {
+  const rows = await prisma.$queryRaw<Array<{ max: number | null }>>`
+    SELECT COALESCE(MAX(CAST(SUBSTRING(code FROM 3) AS INTEGER)), 0)::int AS max
+    FROM customers
+    WHERE tenant_id = ${tenantId}::uuid
+      AND code ~ '^PL[0-9]{1,9}$'
+  `;
+  return rows[0]?.max ?? 0;
+}
+
 /**
  * Preview the next customer code for a tenant.
  * Considers ALL codes including soft-deleted to prevent reuse.
  */
 export async function getNextCodePreview(tenantId: string): Promise<string> {
-  const rows = await prisma.customer.findMany({
-    where: { tenantId },
-    select: { code: true },
-  });
-  return generateNextCode(rows.map((r) => r.code));
+  return nextCodeFromMax(await getMaxCustomerSuffix(tenantId));
 }
 
 /**
@@ -82,10 +89,7 @@ export async function createCustomer(
 ): Promise<Customer> {
   let attempt = 0;
   while (attempt < 3) {
-    const allCodes = await prisma.customer
-      .findMany({ where: { tenantId }, select: { code: true } })
-      .then((rows) => rows.map((r) => r.code));
-    const code = generateNextCode(allCodes);
+    const code = nextCodeFromMax(await getMaxCustomerSuffix(tenantId));
     try {
       return await prisma.customer.create({
         data: {

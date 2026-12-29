@@ -25,6 +25,10 @@ import {
   STOCK_OUT_REASONS, STOCK_OUT_REASON_LABELS,
 } from '@/features/inventory/stockOut';
 import { buildStockOutSheetHtml } from '@/features/inventory/stockOutSheet';
+import {
+  fetchAllStockOutItems,
+  type StockOutDetailItem,
+} from '@/features/inventory/stockOutRows';
 import { formatIDR } from '@/shared/utils';
 
 interface BatchRow {
@@ -68,17 +72,6 @@ interface Conflict {
 interface SupplierOption {
   id: string;
   name: string;
-}
-
-interface StockOutDetailItem {
-  id: string;
-  productName: string;
-  sku: string;
-  batchNumber: string | null;
-  expiryDate: string | null;
-  qty: number;
-  unitCost: number;
-  note: string | null;
 }
 
 interface StockOutDetail {
@@ -190,6 +183,7 @@ export default function StockOutPage() {
   const [historyError, setHistoryError] = useState(false);
   const [detail, setDetail] = useState<StockOutDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [printingDetail, setPrintingDetail] = useState(false);
   const [detailPageSize, setDetailPageSize] = useState<PageSize>(10);
   const [credits, setCredits] = useState<SupplierCreditData | null>(null);
   const [creditsPageSize, setCreditsPageSize] = useState<PageSize>(10);
@@ -489,33 +483,45 @@ export default function StockOutPage() {
     }
   };
 
-  const printDetail = (doc: StockOutDetail) => {
-    const html = buildStockOutSheetHtml({
-      documentNumber: doc.documentNumber,
-      outDate: doc.outDate,
-      reason: doc.reason,
-      notes: doc.notes,
-      supplierName: doc.supplierName,
-      totalCost: doc.totalCost,
-      userName: doc.userName,
-      items: doc.items.map((item) => ({
-        productName: item.productName,
-        sku: item.sku,
-        batchNumber: item.batchNumber,
-        expiryDate: item.expiryDate,
-        qty: item.qty,
-        unitCost: item.unitCost,
-      })),
-    });
+  const printDetail = async (doc: StockOutDetail) => {
+    if (printingDetail) return;
+    setPrintingDetail(true);
+    // Open before fetching so the browser treats the new tab as part of the click gesture.
     const win = window.open('', '_blank', 'width=920,height=720');
     if (!win) {
       toast.error('Popup diblokir. Izinkan popup untuk mencetak dokumen.');
+      setPrintingDetail(false);
       return;
     }
-    win.document.write(html);
-    win.document.close();
-    win.focus();
-    win.print();
+    try {
+      const allItems = await fetchAllStockOutItems(doc.id);
+      const html = buildStockOutSheetHtml({
+        documentNumber: doc.documentNumber,
+        outDate: doc.outDate,
+        reason: doc.reason,
+        notes: doc.notes,
+        supplierName: doc.supplierName,
+        totalCost: doc.totalCost,
+        userName: doc.userName,
+        items: allItems.map((item) => ({
+          productName: item.productName,
+          sku: item.sku,
+          batchNumber: item.batchNumber,
+          expiryDate: item.expiryDate,
+          qty: item.qty,
+          unitCost: item.unitCost,
+        })),
+      });
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      win.print();
+    } catch (error) {
+      win.close();
+      toast.error(error instanceof Error ? error.message : 'Gagal memuat detail untuk dicetak');
+    } finally {
+      setPrintingDetail(false);
+    }
   };
 
   if (!isAdmin) return null;
@@ -1160,10 +1166,15 @@ export default function StockOutPage() {
               <DialogFooter className="flex-row flex-wrap justify-end gap-2 border-t border-[#e2e6ec] bg-[#f7f8fa] p-4">
                 <button
                   type="button"
-                  onClick={() => printDetail(detail)}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-4 text-[13px] font-semibold text-[#475569] hover:border-[#0f6d5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
+                  onClick={() => void printDetail(detail)}
+                  disabled={printingDetail}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] border border-[#cbd2dc] bg-white px-4 text-[13px] font-semibold text-[#475569] hover:border-[#0f6d5f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
                 >
-                  <Printer className="h-4 w-4" aria-hidden="true" />
+                  {printingDetail ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Printer className="h-4 w-4" aria-hidden="true" />
+                  )}
                   Cetak
                 </button>
                 <button

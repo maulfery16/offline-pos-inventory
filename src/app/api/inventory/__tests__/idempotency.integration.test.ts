@@ -106,7 +106,13 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
   beforeAll(async () => {
     const device = await getOrCreateTestDevice();
     const admin = await prisma.user.findFirst({
-      where: { tenantId: device.tenantId, role: 'admin', deletedAt: null, isActive: true },
+      where: {
+        tenantId: device.tenantId,
+        branchId: device.branchId,
+        role: 'admin',
+        deletedAt: null,
+        isActive: true,
+      },
       select: { id: true, name: true, email: true },
     });
     if (!admin) throw new Error('test:db needs an active admin user');
@@ -439,6 +445,20 @@ describe.skipIf(!run)('stock document routes: idempotency and void', () => {
       branchId: fx.branch2Id,
     });
     expect(crossBranch.status).toBe(403);
+
+    const tooMany = await call(inboundPost as never, '/api/inbound', {
+      ...body,
+      requestId: randomUUID(),
+      invoiceNumber: `BIG-${requestId}`,
+      items: Array.from({ length: 501 }, () => ({
+        productId: 'UNKNOWN-PRODUCT',
+        unitId: fx.unitId,
+        qty: 1,
+        unitCost: 500,
+      })),
+    });
+    expect(tooMany.status).toBe(400);
+    expect(String(tooMany.body.error)).toContain('Maksimal 500 baris');
   });
 
   it('scopes receipt history to the branch and to admin/owner only', async () => {

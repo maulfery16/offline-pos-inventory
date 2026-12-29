@@ -53,6 +53,16 @@ const store = vi.hoisted(() => {
 
 vi.mock('@/core/db/prisma', () => ({
   prisma: {
+    $queryRaw: async (_query: unknown, ...values: unknown[]) => {
+      const tenantId = values[0] as string;
+      let max = 0;
+      for (const row of store.rows) {
+        if (row.tenantId !== tenantId) continue;
+        const match = /^PL(\d{1,9})$/.exec(row.code);
+        if (match) max = Math.max(max, Number.parseInt(match[1], 10));
+      }
+      return [{ max }];
+    },
     customer: {
       findMany: async ({
         where,

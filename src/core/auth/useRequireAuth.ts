@@ -8,6 +8,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSessionToken, getDeviceToken, getSessionInfo, decodeSessionToken } from './client';
+import { hasAllowedRole } from './roles';
 import type { JWTPayload } from './types';
 
 /**
@@ -44,10 +45,7 @@ export function useRequireAuth(allowedRoles?: string[]) {
     }
 
     if (allowedRoles && allowedRoles.length > 0) {
-      const allowed =
-        allowedRoles.includes(payload.role) ||
-        (payload.role === 'owner' && allowedRoles.includes('admin'));
-      if (!allowed) {
+      if (!hasAllowedRole(payload.role, allowedRoles)) {
         // Redirect to correct dashboard based on actual role
         if (payload.role === 'kasir') router.replace('/pos');
         else if (payload.role === 'owner') router.replace('/reports/profit');

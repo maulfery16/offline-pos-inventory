@@ -54,7 +54,8 @@ Always call `codegraph_codegraph_explore` (or `codegraph explore "<query>"` via 
 
 ### Data & REST API
 - All client data reads/writes use REST APIs via `apiFetch`; PostgreSQL is the single source of truth. No local/offline database.
-- POS catalog: `GET /api/pos/catalog`; checkout: `POST /api/transactions`; recent sales/receipt history: `GET /api/transactions/recent`.
+- POS catalog: `GET /api/pos/catalog` (`quick=1` returns only current-branch quick products ordered by `ProductBranch.quickOrder`; `code`/`ids` lookups stay unfiltered); checkout: `POST /api/transactions`; recent sales/receipt history: `GET /api/transactions/recent`.
+- Per-branch quick products: `ProductBranch.quickOrder` (`null` = not shown, `1..9999` = order) with auto-shift on conflict and unique partial index per tenant/branch; managed on the product form, default POS grid.
 - Inventory reads: `GET /api/inventory/stock` and `GET /api/inventory/summary`; inventory document APIs: inbound, stock-count, stock-out, transfer, opening, batch block, movements, reports.
 - Checkout validates stock/expiry, prices, discounts, manual-discount approval, rounding, and total on the server; FEFO deduction and `StockMovement` happen atomically. Stale price/total returns 409; insufficient stock returns 409 without negative/anomaly batches.
 - `Device.lastSeenAt` updates from authenticated requests and token refresh; device registration stays required for auth/revocation.
@@ -167,7 +168,7 @@ Required (`.env`):
 
 1. **Indonesian locale** — `date-fns` locale `id` used for formatting; routes/identifiers use English while user-facing copy stays Indonesian.
 2. **WebUSB** for thermal printers — types in `@types/w3c-web-usb`; fallback iframe print.
-3. **Product import** — `/api/products/import` reads `.xlsx` with `read-excel-file`; max 5 MB / 5000 rows.
+3. **Product import** — `/api/products/import` reads `.xlsx` with `read-excel-file` (`readSheet`); max 5 MB / 5000 rows; downloadable template at `public/templates/template-import-produk.xlsx` (linked as "Unduh Template" on `/products`).
 4. **Legacy cleanup** — `LegacyServiceWorkerCleanup` runs once on app load to unregister old service workers/caches/IndexedDB; `clearLegacyOfflineState({ clearHeldCart: true })` runs on device eject/re-register.
 
 ## iPos 4 Reference (Feature Benchmark)

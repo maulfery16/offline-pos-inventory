@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import * as XLSX from 'xlsx';
 
 const TENANT_CODE = process.env.E2E_TENANT_CODE ?? 'RBBL';
 const BRANCH_CODE = process.env.E2E_BRANCH_CODE ?? 'BGBGN';
@@ -53,6 +54,16 @@ test('cashier sale via REST, shift closes, and held cart survives reload', async
   await expect(product).toBeVisible({ timeout: 25_000 });
   await product.click();
 
+  // Checkout CTA stays in the viewport without scrolling the page.
+  const payButton = page.getByRole('button', { name: /Bayar & cetak struk/ });
+  await expect(payButton).toBeVisible();
+  expect(
+    await payButton.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= window.innerHeight;
+    }),
+  ).toBe(true);
+
   // Held cart survives a reload (persisted in localStorage).
   await page.getByRole('button', { name: 'Tahan' }).click();
   await page.reload();
@@ -91,6 +102,41 @@ test('cashier sale via REST, shift closes, and held cart survives reload', async
   await context.close();
 });
 
+test('mobile POS opens the cart sheet with the pay action in view', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const stamp = Date.now();
+
+  await registerDevice(page, `E2E Mobile ${stamp}`);
+  await page.locator('#cashier').click();
+  await page.getByRole('option', { name: 'Budi Santoso' }).click();
+  await enterPinAndSubmit(page, '1234');
+  await expect(page).toHaveURL(/\/pos$/);
+
+  const product = page.getByRole('button', { name: /Indomie Goreng/i }).first();
+  await expect(product).toBeVisible({ timeout: 25_000 });
+  await product.click();
+
+  const cartBar = page.getByRole('button', { name: 'Buka keranjang dan pembayaran' });
+  await expect(cartBar).toBeVisible();
+  await cartBar.click();
+
+  const payButton = page.getByRole('button', { name: /Bayar & cetak struk/ });
+  await expect(payButton).toBeVisible();
+  expect(
+    await payButton.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= window.innerHeight;
+    }),
+  ).toBe(true);
+
+  await page.getByRole('button', { name: 'Uang pas' }).click();
+  await expect(payButton).toBeEnabled();
+  await page.getByRole('button', { name: 'Tutup keranjang' }).click();
+  await expect(cartBar).toBeVisible();
+  await context.close();
+});
+
 test('admin login uses selected branch, manages cashiers, and is blocked from analytics/settings', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -125,6 +171,7 @@ test('admin login uses selected branch, manages cashiers, and is blocked from an
   await expect(page.getByPlaceholder('Cari barang, SKU, atau batch…')).toHaveValue('SKU-001');
 
   await page.goto('/products');
+  await page.getByRole('button', { name: /^Filter/ }).click();
   await page.getByLabel('Filter jenis').click();
   await page.getByPlaceholder('Cari jenis…').fill('MAKANAN');
   await expect(page.getByRole('option', { name: 'MAKANAN INSTAN' })).toBeVisible();
@@ -451,5 +498,228 @@ test('WebUSB printer profile/test-print and global barcode scanner work', async 
   await page.keyboard.press('Enter');
   await expect(page.getByText(/Keranjang ·/)).toContainText('1');
   await expect(page.getByText('Indomie Goreng').first()).toBeVisible();
+  await context.close();
+});
+
+test('product filters use desktop popover, mobile sheet, active chips, and status hint', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const stamp = Date.now();
+  await registerDevice(page, `E2E Produk Filter ${stamp}`);
+  await page.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
+  await page.getByLabel('Email kerja').fill('siti@rbbl.id');
+  await page.locator('#password').fill('admin123');
+  await page.getByRole('button', { name: 'Masuk ke dasbor' }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+
+  await page.goto('/products');
+  await expect(page.getByText('Status: Aktif')).toBeVisible({ timeout: 25_000 });
+  const filterButton = page.getByRole('button', { name: /^Filter/ });
+  await filterButton.click();
+  const popover = page.getByRole('dialog', { name: 'Filter produk' });
+  await expect(popover).toBeVisible();
+  await expect(popover.getByLabel('Filter status produk')).toContainText('Aktif');
+
+  await popover.getByLabel('Filter jenis').click();
+  await page.getByPlaceholder('Cari jenis…').fill('MINUMAN');
+  await page.getByRole('option', { name: 'MINUMAN' }).click();
+  await popover.getByRole('button', { name: 'Terapkan' }).click();
+  await expect(popover).toHaveCount(0);
+  await expect(page.getByText('Jenis: MINUMAN')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Edit Aqua 600ml/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Edit Indomie Goreng/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Hapus filter jenis' }).click();
+  await expect(page.getByRole('button', { name: /Edit Indomie Goreng/ })).toBeVisible();
+
+  await page.getByLabel('Cari produk').fill('zzzz-tidak-ada');
+  await expect(page.getByRole('button', { name: 'Cari juga di produk nonaktif' })).toBeVisible({
+    timeout: 10_000,
+  });
+  await page.getByRole('button', { name: 'Cari juga di produk nonaktif' }).click();
+  await expect(page.getByText('Status: Semua')).toBeVisible();
+  await page.getByLabel('Cari produk').fill('');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await filterButton.click();
+  const sheet = page.getByRole('dialog', { name: 'Filter produk' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByLabel('Filter status produk')).toContainText('Semua');
+  await sheet.getByRole('button', { name: 'Reset' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByText('Status: Aktif')).toBeVisible();
+  await context.close();
+});
+
+test('products page downloads import template and imports an Excel file', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const stamp = Date.now();
+  await registerDevice(page, `E2E Import Produk ${stamp}`);
+  await page.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
+  await page.getByLabel('Email kerja').fill('siti@rbbl.id');
+  await page.locator('#password').fill('admin123');
+  await page.getByRole('button', { name: 'Masuk ke dasbor' }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+
+  await page.goto('/products');
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Unduh Template' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('template-import-produk.xlsx');
+
+  const sku = `E2EIMP-${stamp}`;
+  const name = `Produk Import E2E ${stamp}`;
+  const ws = XLSX.utils.aoa_to_sheet([
+    [
+      'Kode Item', 'Barcode', 'Nama Item', 'Jenis', 'Merek', 'Rak',
+      'Tipe Item', 'Konversi', 'Satuan', 'Harga Pokok', 'Harga Jual',
+      'Lacak Kedaluwarsa', 'Keterangan',
+    ],
+    [sku, '', name, '', '', '', 'INV', 1, 'PCS', 1000, 1500, 'tidak', 'E2E import'],
+  ]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Produk');
+  const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'produk-uji.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer,
+  });
+  await expect(page.getByText(/Import selesai: 1 produk baru/)).toBeVisible({ timeout: 15_000 });
+
+  await page.getByLabel('Cari produk').fill(sku);
+  await expect(page.getByText(name).last()).toBeVisible({ timeout: 15_000 });
+
+  const listRes = await page.request.get(`/api/products?search=${encodeURIComponent(sku)}&limit=10`);
+  const listJson = (await listRes.json()) as { data: Array<{ id: string; sku: string }> };
+  const imported = listJson.data.find((row) => row.sku === sku);
+  if (imported) {
+    await page.request.delete(`/api/products/${imported.id}`);
+  }
+  await context.close();
+});
+
+test('stock count print sheet includes all matching rows beyond first page', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const target = window as unknown as { __printHtml: string };
+    target.__printHtml = '';
+    window.open = (() => ({
+      document: {
+        write: (html: string) => {
+          target.__printHtml = html;
+        },
+        close: () => {},
+      },
+      focus: () => {},
+      print: () => {},
+      close: () => {},
+    }) as unknown as Window) as typeof window.open;
+  });
+  const stamp = Date.now();
+  await registerDevice(page, `E2E Opname Print ${stamp}`);
+  await page.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
+  await page.getByLabel('Email kerja').fill('siti@rbbl.id');
+  await page.locator('#password').fill('admin123');
+  await page.getByRole('button', { name: 'Masuk ke dasbor' }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+
+  const batchesRes = await page.request.get('/api/inventory/batches?includeEmpty=1&page=1&limit=100');
+  expect(batchesRes.ok()).toBe(true);
+  const batchesJson = (await batchesRes.json()) as {
+    pagination: { total: number };
+  };
+  expect(batchesJson.pagination.total).toBeGreaterThan(10);
+
+  await page.goto('/inventory/stock-count');
+  const printButton = page.getByRole('button', { name: 'Cetak lembar' });
+  await expect(printButton).toBeEnabled({ timeout: 25_000 });
+  await printButton.click();
+
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __printHtml: string }).__printHtml), {
+      timeout: 15_000,
+    })
+    .toContain('Lembar hitung stok opname');
+  const html = await page.evaluate(
+    () => (window as unknown as { __printHtml: string }).__printHtml,
+  );
+  const tbody = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? '';
+  const printedRows = (tbody.match(/<tr>/g) ?? []).length;
+  expect(printedRows).toBe(batchesJson.pagination.total);
+  await context.close();
+});
+
+test('edit product can clear base selling price and recalculate margin', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const stamp = Date.now();
+  await registerDevice(page, `E2E Edit Harga ${stamp}`);
+  await page.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
+  await page.getByLabel('Email kerja').fill('siti@rbbl.id');
+  await page.locator('#password').fill('admin123');
+  await page.getByRole('button', { name: 'Masuk ke dasbor' }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+
+  const listRes = await page.request.get('/api/products?search=Aqua%20600ml&limit=10');
+  expect(listRes.ok()).toBe(true);
+  const listJson = (await listRes.json()) as { data: Array<{ id: string; sku: string }> };
+  const product = listJson.data.find((row) => row.sku === 'SKU-002') ?? listJson.data[0];
+  expect(product?.id).toBeTruthy();
+
+  await page.goto(`/products/${product.id}/edit`);
+  await page.getByRole('tab', { name: 'Harga Jual' }).click();
+  const basePrice = page.locator('form input[type="text"]').first();
+  const margin = page.locator('#produk-margin');
+  await expect(basePrice).toHaveValue(/Rp\s*4\.000/);
+
+  await basePrice.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  await expect(basePrice).toHaveValue('');
+
+  await page.keyboard.type('3500');
+  await expect(basePrice).toHaveValue(/Rp\s*3\.500/);
+  await expect(margin).toHaveValue(/16,67%/);
+  await context.close();
+});
+
+test('POS defaults to curated quick products and toggle/search reveal all products', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const stamp = Date.now();
+  await registerDevice(page, `E2E Quick ${stamp}`);
+  await page.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
+  await page.getByLabel('Email kerja').fill('siti@rbbl.id');
+  await page.locator('#password').fill('admin123');
+  await page.getByRole('button', { name: 'Masuk ke dasbor' }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+
+  await page.goto('/products');
+  await expect(page.getByText('Cepat #1').last()).toBeVisible({ timeout: 25_000 });
+
+  await page.goto('/pos');
+  await expect(page.getByRole('heading', { name: 'Pindai & pilih barang' })).toBeVisible();
+  const quickButton = page.getByRole('button', { name: 'Produk cepat' });
+  const allButton = page.getByRole('button', { name: 'Semua produk' });
+  await expect(quickButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /Indomie Goreng/i }).first()).toBeVisible({
+    timeout: 25_000,
+  });
+  await expect(page.getByRole('button', { name: /Mie Sedaap Goreng/i })).toHaveCount(0);
+
+  await allButton.click();
+  await expect(allButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /Mie Sedaap Goreng/i }).first()).toBeVisible();
+
+  await quickButton.click();
+  await expect(page.getByRole('button', { name: /Mie Sedaap Goreng/i })).toHaveCount(0);
+
+  await page.getByPlaceholder('Pindai barcode atau ketik nama barang…').fill('Mie Sedaap');
+  await expect(allButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /Mie Sedaap Goreng/i }).first()).toBeVisible();
   await context.close();
 });

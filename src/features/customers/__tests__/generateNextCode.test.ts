@@ -1,7 +1,7 @@
 /** Feature: master-customers, Task 3.3 */
 
 import { describe, it, expect } from 'vitest';
-import { generateNextCode } from '../handlers';
+import { generateNextCode, nextCodeFromMax } from '../handlers';
 
 describe('generateNextCode', () => {
   it('empty set → "PL0001"', () => {
@@ -44,5 +44,11 @@ describe('generateNextCode', () => {
 
   it('codes from another prefix are ignored', () => {
     expect(generateNextCode(['PL0009'], 'SP')).toBe('SP0001');
+  });
+
+  it('nextCodeFromMax formats the next suffix with overflow and prefix support', () => {
+    expect(nextCodeFromMax(0)).toBe('PL0001');
+    expect(nextCodeFromMax(2, 'SP')).toBe('SP0003');
+    expect(nextCodeFromMax(9999)).toBe('PL10000');
   });
 });

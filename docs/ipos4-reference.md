@@ -16,7 +16,7 @@ point to the relevant iPos 4 module in this table and be written in
 | Current app feature | iPos 4 reference | Parity notes |
 |---------------------|------------------|--------------|
 | Auth: device JWT, cashier PIN, admin/owner roles | User, Multi-Access User, Warehouse/Department restrictions | Role/branch access, PIN reset, audit sensitive actions |
-| POS (`/pos`): cart, cash/QRIS/card, multi-unit, price tiers, hold | Cashier (POS): multi-discount, cash drawer, rounding, e-money, sales commissions, 4 sales | Discounts, transaction returns/voids, cashier shift in POS, cash drawer/float |
+| POS (`/pos`): cart, cash/QRIS/card, multi-unit, price tiers, hold, per-branch quick products grid | Cashier (POS): multi-discount, cash drawer, rounding, e-money, sales commissions, 4 sales | Discounts, transaction returns/voids, cashier shift in POS, cash drawer/float; quick grid curated per branch via product form |
 | Product master: item type, units + conversions, price tiers, barcode, rack | Item Master: multi-unit conversions, multi selling prices (unit/qty/level), tiered discounts, barcode printing, product images, minimum stock | Tenant reference validation, barcode printing, product images |
 | Customers & customer groups | Customer Master, Customer Groups, Customer Points | Group discounts at POS, customer transaction history |
 | Suppliers & inbound goods (batch, expiry, COGS, freight/discount) | Supplier Master, Purchasing, Purchase Returns, Purchase Price History | Purchase returns via stock-out + supplier credit; no PO/down payment/payables yet |

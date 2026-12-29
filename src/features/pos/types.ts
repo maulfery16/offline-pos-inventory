@@ -28,6 +28,7 @@ export interface PosProduct {
   barcode: string | null;
   reorderPoint: number;
   trackExpiry: boolean;
+  quickOrder?: number | null;
   unitConversions: PosUnitConversion[];
   priceTiers: PosPriceTier[];
 }
@@ -53,6 +54,7 @@ export interface PosCustomer {
   id: string;
   name: string;
   customerGroupId: string;
+  discountType: 'PER_ITEM' | 'PER_FAKTUR' | null;
 }
 
 export interface PosCustomerGroup {
@@ -67,8 +69,13 @@ export interface PosCatalog {
   products: PosProduct[];
   batches: PosBatch[];
   units: PosUnit[];
-  customers: PosCustomer[];
   customerGroups: PosCustomerGroup[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
 }
 
 export interface RecentSaleItem {

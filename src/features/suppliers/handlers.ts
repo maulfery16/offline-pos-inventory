@@ -6,12 +6,23 @@ import { Prisma } from '@prisma/client';
 import type { Supplier } from '@prisma/client';
 
 import { prisma } from '@/core/db/prisma';
-import { generateNextCode } from '@/shared/utils/sequenceCode';
+import { nextCodeFromMax } from '@/shared/utils/sequenceCode';
 import type { SupplierInput } from './schemas';
 
 export type SortField = 'code' | 'name';
 
 const CODE_PREFIX = 'SP';
+
+/** Highest numeric SP suffix for this tenant, including soft-deleted rows. */
+async function getMaxSupplierSuffix(tenantId: string): Promise<number> {
+  const rows = await prisma.$queryRaw<Array<{ max: number | null }>>`
+    SELECT COALESCE(MAX(CAST(SUBSTRING(code FROM 3) AS INTEGER)), 0)::int AS max
+    FROM suppliers
+    WHERE tenant_id = ${tenantId}::uuid
+      AND code ~ '^SP[0-9]{1,9}$'
+  `;
+  return rows[0]?.max ?? 0;
+}
 
 /** Custom error for code conflict after all retries */
 export class CodeConflictError extends Error {
@@ -26,11 +37,7 @@ export class CodeConflictError extends Error {
  * Considers ALL codes including soft-deleted to prevent reuse.
  */
 export async function getNextCodePreview(tenantId: string): Promise<string> {
-  const rows = await prisma.supplier.findMany({
-    where: { tenantId },
-    select: { code: true },
-  });
-  return generateNextCode(rows.map((r) => r.code), CODE_PREFIX);
+  return nextCodeFromMax(await getMaxSupplierSuffix(tenantId), CODE_PREFIX);
 }
 
 /**
@@ -44,10 +51,7 @@ export async function createSupplier(
 ): Promise<Supplier> {
   let attempt = 0;
   while (attempt < 3) {
-    const allCodes = await prisma.supplier
-      .findMany({ where: { tenantId }, select: { code: true } })
-      .then((rows) => rows.map((r) => r.code));
-    const code = generateNextCode(allCodes, CODE_PREFIX);
+    const code = nextCodeFromMax(await getMaxSupplierSuffix(tenantId), CODE_PREFIX);
     try {
       return await prisma.supplier.create({
         data: {

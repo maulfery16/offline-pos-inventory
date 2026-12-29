@@ -1,13 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, BookOpen, Download, Loader2 } from 'lucide-react';
 
-import { useInventoryProducts } from '@/features/inventory/hooks/useInventoryProducts';
+import {
+  fetchInventoryProductsByIds,
+  lookupInventoryProduct,
+  toInventoryProductFromOption,
+  type InventoryProductOption,
+} from '@/features/inventory/productClient';
+import type { InventoryProduct } from '@/features/inventory/types';
 import { useKeyboardScanner } from '@/features/pos/hardware/useKeyboardScanner';
-import { resolveBarcode } from '@/features/pos/barcodeResolver';
 import { toast } from 'sonner';
 import { apiFetch, decodeSessionRole } from '@/core/auth/client';
 import { cn, formatDateTime } from '@/shared/utils';
@@ -16,21 +21,10 @@ import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-s
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
 import { MOVEMENT_TYPE_LABELS } from '@/features/inventory/movements';
-import { ITEM_TYPE } from '@/shared/constants/itemType';
-
-interface Movement {
-  id: string;
-  type: string;
-  qtyDelta: number;
-  unitCost: number;
-  batchNumber: string | null;
-  referenceType: string | null;
-  referenceNumber: string | null;
-  note: string | null;
-  userName: string | null;
-  createdAt: string;
-  balance: number;
-}
+import {
+  fetchAllStockCardMovements,
+  type StockCardMovement,
+} from '@/features/inventory/stockCardRows';
 
 interface CardData {
   product: { id: string; name: string; sku: string };
@@ -38,13 +32,16 @@ interface CardData {
   hasMore: boolean;
   from: string | null;
   to: string | null;
-  movements: Movement[];
+  movements: StockCardMovement[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
 export default function StockCardPage() {
   const router = useRouter();
-  const { products: allProducts, unitConversions, error: stockError, refetch: refetchStock } = useInventoryProducts();
+  const [knownProducts, setKnownProducts] = useState<Record<string, InventoryProduct>>({});
+  const rememberProduct = useCallback((product: InventoryProduct) => {
+    setKnownProducts((prev) => ({ ...prev, [product.id]: product }));
+  }, []);
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -58,6 +55,7 @@ export default function StockCardPage() {
   const [to, setTo] = useState('');
   const [data, setData] = useState<CardData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
@@ -66,20 +64,18 @@ export default function StockCardPage() {
     setPage(1);
   }, [productId, from, to]);
 
-  const products = useMemo(
-    () => allProducts.filter((product) => product.itemType !== ITEM_TYPE.SRV && product.itemType !== ITEM_TYPE.NON_INV),
-    [allProducts],
-  );
-  const productById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
-
   useKeyboardScanner((rawCode) => {
-    const match = resolveBarcode(rawCode, allProducts, unitConversions);
-    if (!match) {
-      toast.error('Barcode tidak ditemukan.');
-      return;
-    }
-    setProductId(match.product.id);
-    toast.success(`${match.product.name} ditampilkan.`);
+    void lookupInventoryProduct(rawCode)
+      .then((product) => {
+        if (!product) {
+          toast.error('Barcode tidak ditemukan.');
+          return;
+        }
+        rememberProduct(product);
+        setProductId(product.id);
+        toast.success(`${product.name} ditampilkan.`);
+      })
+      .catch(() => toast.error('Barcode tidak ditemukan.'));
   }, { captureInputs: true, minLength: 4 });
 
   useEffect(() => {
@@ -87,6 +83,19 @@ export default function StockCardPage() {
     const requested = params.get('product');
     if (requested) setProductId(requested);
   }, []);
+
+  useEffect(() => {
+    if (!productId || knownProducts[productId]) return;
+    let cancelled = false;
+    fetchInventoryProductsByIds([productId])
+      .then(([product]) => {
+        if (!cancelled && product) rememberProduct(product);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [productId, knownProducts, rememberProduct]);
 
   useEffect(() => {
     if (!productId) {
@@ -137,34 +146,46 @@ export default function StockCardPage() {
     );
   }, [data]);
 
-  const exportMovements = () => {
-    if (!data) return;
-    const header = ['Waktu', 'Tipe', 'Referensi', 'Batch', 'Masuk', 'Keluar', 'Saldo', 'HPP', 'Catatan'];
-    const lines = data.movements.map((movement) =>
-      [
-        formatDateTime(movement.createdAt),
-        MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type,
-        movement.referenceNumber ?? '',
-        movement.batchNumber ?? '',
-        movement.qtyDelta > 0 ? movement.qtyDelta : '',
-        movement.qtyDelta < 0 ? Math.abs(movement.qtyDelta) : '',
-        movement.balance,
-        movement.unitCost,
-        movement.note ?? movement.userName ?? '',
-      ].map(escapeCsvCell).join(','),
-    );
-    const csv = `\uFEFF${[header.join(','), ...lines].join('\n')}`;
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `kartu-stok-${data.product.sku}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+  const exportMovements = async () => {
+    if (!data || isExporting) return;
+    setIsExporting(true);
+    try {
+      const allMovements = await fetchAllStockCardMovements({
+        productId: data.product.id,
+        from: data.from ?? '',
+        to: data.to ?? '',
+      });
+      const header = ['Waktu', 'Tipe', 'Referensi', 'Batch', 'Masuk', 'Keluar', 'Saldo', 'HPP', 'Catatan'];
+      const lines = allMovements.map((movement) =>
+        [
+          formatDateTime(movement.createdAt),
+          MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type,
+          movement.referenceNumber ?? '',
+          movement.batchNumber ?? '',
+          movement.qtyDelta > 0 ? movement.qtyDelta : '',
+          movement.qtyDelta < 0 ? Math.abs(movement.qtyDelta) : '',
+          movement.balance,
+          movement.unitCost,
+          movement.note ?? movement.userName ?? '',
+        ].map(escapeCsvCell).join(','),
+      );
+      const csv = `\uFEFF${[header.join(','), ...lines].join('\n')}`;
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `kartu-stok-${data.product.sku}.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengekspor kartu stok');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   if (!isAdmin) return null;
 
-  const selected = productId ? productById.get(productId) : undefined;
+  const selected = productId ? knownProducts[productId] : undefined;
   const category = selected?.categoryName ?? null;
   return (
     <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
@@ -188,11 +209,12 @@ export default function StockCardPage() {
         <div className="flex flex-wrap items-end gap-3">
           <label className="grid flex-1 min-w-[240px] max-w-[460px] gap-1.5 text-xs font-medium text-[#5a6675]">
             Pilih produk
-            <AsyncSearchableSelect<{ id: string; name: string; sku: string }>
+            <AsyncSearchableSelect<InventoryProductOption>
               endpoint="/api/products"
               extraQuery="stockOnly=1"
               value={productId}
               onValueChange={setProductId}
+              onSelectRow={(option) => rememberProduct(toInventoryProductFromOption(option))}
               selectedOption={
                 selected
                   ? { value: selected.id, label: `${selected.name} · ${selected.sku}` }
@@ -238,12 +260,6 @@ export default function StockCardPage() {
         </div>
       </section>
 
-      {stockError && (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
-          <span>{stockError}</span>
-          <button type="button" onClick={() => void refetchStock()} className="rounded-[8px] border border-[#a52b22] px-3 py-1.5 text-xs font-semibold hover:bg-white/60">Coba lagi</button>
-        </div>
-      )}
       {error ? (
         <p role="alert" className="rounded-[14px] border border-[#e8b4ae] bg-[#fbe8e5] px-4 py-3 text-[13px] text-[#a52b22]">
           {error}
@@ -280,12 +296,16 @@ export default function StockCardPage() {
                 </p>
                 <button
                   type="button"
-                  onClick={exportMovements}
-                  disabled={data.movements.length === 0}
+                  onClick={() => void exportMovements()}
+                  disabled={data.pagination.total === 0 || isExporting}
                   className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[8px] border border-[#cbd2dc] bg-white px-2.5 text-xs font-semibold text-[#0f6d5f] hover:border-[#0f6d5f] disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]"
                 >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  Ekspor CSV
+                  {isExporting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
                 </button>
               </div>
             </div>

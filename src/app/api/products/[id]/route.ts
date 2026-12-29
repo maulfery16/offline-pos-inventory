@@ -14,6 +14,7 @@ import { logError } from '@/core/observability/logger';
 import { writeAudit } from '@/core/audit/logAudit';
 import { recordPriceChange } from '@/features/products/priceHistory';
 import { effectiveBasePrice } from '@/features/pos/priceResolver';
+import { applyBranchQuickOrder } from '@/features/products/quickOrder';
 
 
 interface RouteContext {
@@ -48,6 +49,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
             priceScheme: true,
             margin: true,
             autoUpdatePrice: true,
+            quickOrder: true,
           },
         },
         unitConversions: {
@@ -92,6 +94,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json({
       ...rest,
       ...pricing,
+      quickOrder: branchSetting?.quickOrder ?? null,
       unitConversions,
       priceTiers,
     });
@@ -112,12 +115,21 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: 'Missing tenant context' }, { status: 401 });
     }
 
-    const result = await prisma.product.updateMany({
-      where: { id: id, tenantId, deletedAt: null },
-      data: { deletedAt: new Date() },
+    const deleted = await prisma.$transaction(async (tx) => {
+      const result = await tx.product.updateMany({
+        where: { id: id, tenantId, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+      if (result.count === 0) return false;
+      // Deleted products must not keep occupying quick-grid slots in any branch.
+      await tx.productBranch.updateMany({
+        where: { tenantId, productId: id },
+        data: { quickOrder: null },
+      });
+      return true;
     });
 
-    if (result.count === 0) {
+    if (!deleted) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
@@ -336,6 +348,15 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
           autoUpdatePrice: data.autoUpdatePrice,
         },
       });
+
+      if (data.quickOrder !== undefined) {
+        await applyBranchQuickOrder(tx, {
+          tenantId,
+          branchId,
+          productId: id,
+          quickOrder: data.quickOrder,
+        });
+      }
 
       await recordPriceChange(tx, {
         tenantId,

@@ -466,6 +466,9 @@ model ProductBranch {
   priceScheme     String   @default("SINGLE") @db.VarChar(20)
   margin          Decimal  @default(0) @db.Decimal(5, 2)
   autoUpdatePrice Boolean  @default(false)
+  /// Nullable per-branch POS quick-grid order; 1..9999 means shown, null hides it.
+  /// Unique partial index on non-null values lives in migration 20261229010000.
+  quickOrder      Int?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -474,6 +477,7 @@ model ProductBranch {
 
   @@unique([tenantId, branchId, productId])
   @@index([tenantId, productId])
+  @@index([tenantId, branchId, quickOrder])
   @@map("product_branches")
 }
 
