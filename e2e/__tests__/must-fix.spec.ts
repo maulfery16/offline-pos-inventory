@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import * as XLSX from 'xlsx';
 
 const TENANT_CODE = process.env.E2E_TENANT_CODE ?? 'RBBL';
 const BRANCH_CODE = process.env.E2E_BRANCH_CODE ?? 'BGBGN';
@@ -547,6 +548,56 @@ test('product filters use desktop popover, mobile sheet, active chips, and statu
   await sheet.getByRole('button', { name: 'Reset' }).click();
   await expect(sheet).toHaveCount(0);
   await expect(page.getByText('Status: Aktif')).toBeVisible();
+  await context.close();
+});
+
+test('products page downloads import template and imports an Excel file', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const stamp = Date.now();
+  await registerDevice(page, `E2E Import Produk ${stamp}`);
+  await page.getByRole('button', { name: /Admin \/ Manajer Toko/ }).click();
+  await page.getByLabel('Email kerja').fill('siti@rbbl.id');
+  await page.locator('#password').fill('admin123');
+  await page.getByRole('button', { name: 'Masuk ke dasbor' }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+
+  await page.goto('/products');
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Unduh Template' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('template-import-produk.xlsx');
+
+  const sku = `E2EIMP-${stamp}`;
+  const name = `Produk Import E2E ${stamp}`;
+  const ws = XLSX.utils.aoa_to_sheet([
+    [
+      'Kode Item', 'Barcode', 'Nama Item', 'Jenis', 'Merek', 'Rak',
+      'Tipe Item', 'Konversi', 'Satuan', 'Harga Pokok', 'Harga Jual',
+      'Lacak Kedaluwarsa', 'Keterangan',
+    ],
+    [sku, '', name, '', '', '', 'INV', 1, 'PCS', 1000, 1500, 'tidak', 'E2E import'],
+  ]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Produk');
+  const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'produk-uji.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer,
+  });
+  await expect(page.getByText(/Import selesai: 1 produk baru/)).toBeVisible({ timeout: 15_000 });
+
+  await page.getByLabel('Cari produk').fill(sku);
+  await expect(page.getByText(name).last()).toBeVisible({ timeout: 15_000 });
+
+  const listRes = await page.request.get(`/api/products?search=${encodeURIComponent(sku)}&limit=10`);
+  const listJson = (await listRes.json()) as { data: Array<{ id: string; sku: string }> };
+  const imported = listJson.data.find((row) => row.sku === sku);
+  if (imported) {
+    await page.request.delete(`/api/products/${imported.id}`);
+  }
   await context.close();
 });
 

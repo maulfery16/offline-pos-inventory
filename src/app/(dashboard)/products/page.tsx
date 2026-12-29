@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronsUpDown,
   Upload,
+  Download,
   Printer,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -469,6 +470,15 @@ export default function ProductsPage() {
             <p className="mt-0.5 text-[12px] text-[#5a6675]">Kelola produk untuk tenant ini.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="/templates/template-import-produk.xlsx"
+              download="template-import-produk.xlsx"
+              title="Unduh contoh format import (.xlsx) berisi contoh baris dan sheet Petunjuk"
+              className="flex min-h-[44px] items-center gap-1.5 rounded-[10px] border border-[#e2e6ec] bg-white px-3 py-2 text-[14px] font-medium text-[#5a6675] transition-colors hover:border-[#0f6d5f] hover:text-[#0f6d5f]"
+            >
+              <Download className="h-4 w-4" />
+              Unduh Template
+            </a>
             <button
               onClick={() => csvInputRef.current?.click()}
               disabled={csvImporting}
@@ -510,6 +520,9 @@ export default function ProductsPage() {
                 </li>
               ))}
             </ul>
+            <p className="m-0 mt-2 text-[12px] text-[#5a6675]">
+              Arti kode alasan dan contoh format ada di sheet Petunjuk pada Template Excel.
+            </p>
           </details>
         )}
         <input

@@ -168,7 +168,7 @@ Required (`.env`):
 
 1. **Indonesian locale** — `date-fns` locale `id` used for formatting; routes/identifiers use English while user-facing copy stays Indonesian.
 2. **WebUSB** for thermal printers — types in `@types/w3c-web-usb`; fallback iframe print.
-3. **Product import** — `/api/products/import` reads `.xlsx` with `read-excel-file`; max 5 MB / 5000 rows.
+3. **Product import** — `/api/products/import` reads `.xlsx` with `read-excel-file` (`readSheet`); max 5 MB / 5000 rows; downloadable template at `public/templates/template-import-produk.xlsx` (linked as "Unduh Template" on `/products`).
 4. **Legacy cleanup** — `LegacyServiceWorkerCleanup` runs once on app load to unregister old service workers/caches/IndexedDB; `clearLegacyOfflineState({ clearHeldCart: true })` runs on device eject/re-register.
 
 ## iPos 4 Reference (Feature Benchmark)

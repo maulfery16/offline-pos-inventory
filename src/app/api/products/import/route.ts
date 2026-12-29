@@ -2,12 +2,13 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import readXlsxFile from 'read-excel-file/node';
+import { readSheet } from 'read-excel-file/node';
 import { prisma } from '@/core/db/prisma';
 import { authenticateRole } from '@/core/auth/requireRole';
 import { logError } from '@/core/observability/logger';
 import { writeAudit } from '@/core/audit/logAudit';
 import { xlsxUncompressedSize } from '@/features/products/xlsxSize';
+import { parseImportPrice } from '@/features/products/importPrice';
 
 const MAX_PRODUCTS = 1000;
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
@@ -65,7 +66,7 @@ export async function POST(request: NextRequest) {
     }
     let matrix: unknown[][];
     try {
-      matrix = (await readXlsxFile(buffer)) as unknown as unknown[][];
+      matrix = (await readSheet(buffer)) as unknown as unknown[][];
     } catch {
       return NextResponse.json({ error: 'File Excel tidak dapat dibaca' }, { status: 400 });
     }
@@ -173,8 +174,8 @@ export async function POST(request: NextRequest) {
         const rawItemType = getCol(baseRowData, 'Tipe Item', 'tipe item');
         const itemType = validItemTypes.includes(rawItemType.toUpperCase()) ? rawItemType.toUpperCase() : 'INV';
         const baseUnit = getCol(baseRowData, 'Satuan');
-        const baseCost = parseFloat(String(getCol(baseRowData, 'Harga Pokok', 'harga pokok')).replace(/[^0-9.-]/g, '')) || 0;
-        const basePrice = parseFloat(String(getCol(baseRowData, 'Harga Jual', 'harga jual')).replace(/[^0-9.-]/g, '')) || 0;
+        const baseCostParsed = parseImportPrice(getCol(baseRowData, 'Harga Pokok', 'harga pokok'));
+        const basePriceParsed = parseImportPrice(getCol(baseRowData, 'Harga Jual', 'harga jual'));
         const note = getCol(baseRowData, 'Keterangan');
         const baseBarcode = getCol(baseRowData, 'Barcode') || null;
         const rawTrackExpiry = getCol(
@@ -193,6 +194,13 @@ export async function POST(request: NextRequest) {
           skipped++;
           continue;
         }
+        if (!baseCostParsed.ok || !basePriceParsed.ok) {
+          errors.push({ row: baseRows[0].rowNum, itemCode, reason: 'INVALID_PRICE' });
+          skipped++;
+          continue;
+        }
+        const baseCost = baseCostParsed.value;
+        const basePrice = basePriceParsed.value;
 
         // Look this up before the barcode checks: a re-import must ignore the
         // product's own existing conversions, otherwise it deletes them and
@@ -250,8 +258,13 @@ export async function POST(request: NextRequest) {
           const conversionUnit = getCol(convRow.row, 'Satuan');
           const conversion = parseInt(getCol(convRow.row, 'Konversi')) || 2;
           const conversionBarcode = getCol(convRow.row, 'Barcode') || null;
-          const conversionCost = parseFloat(String(getCol(convRow.row, 'Harga Pokok', 'harga pokok')).replace(/[^0-9.-]/g, '')) || 0;
-          const conversionPrice = parseFloat(String(getCol(convRow.row, 'Harga Jual', 'harga jual')).replace(/[^0-9.-]/g, '')) || 0;
+          const conversionCostParsed = parseImportPrice(getCol(convRow.row, 'Harga Pokok', 'harga pokok'));
+          const conversionPriceParsed = parseImportPrice(getCol(convRow.row, 'Harga Jual', 'harga jual'));
+          if (!conversionCostParsed.ok || !conversionPriceParsed.ok) {
+            errors.push({ row: convRow.rowNum, itemCode, reason: 'INVALID_PRICE' });
+            hasConversionError = true;
+            continue;
+          }
 
           if (!conversionUnit) {
             errors.push({ row: convRow.rowNum, itemCode, reason: 'MISSING_UNIT' });
@@ -291,8 +304,8 @@ export async function POST(request: NextRequest) {
             unit: conversionUnit,
             factor: conversion,
             barcode: conversionBarcode,
-            unitCost: conversionCost,
-            price: conversionPrice,
+            unitCost: conversionCostParsed.value,
+            price: conversionPriceParsed.value,
           });
         }
         if (hasConversionError) {
@@ -339,12 +352,7 @@ export async function POST(request: NextRequest) {
         }
 
         // If any conversion unit has a price, use BY_UNIT so that price applies at POS
-        const hasConversionPrice = conversionRows.some((r: { row: Record<string, unknown> }) => {
-          const sellingPrice = parseFloat(
-            String(getCol(r.row, 'Harga Jual', 'harga jual')).replace(/[^0-9.-]/g, ''),
-          ) || 0;
-          return sellingPrice > 0;
-        });
+        const hasConversionPrice = parsedConversions.some((conv) => conv.price > 0);
         const importedPriceScheme = hasConversionPrice ? 'BY_UNIT' : 'SINGLE';
 
         let productId: string;
