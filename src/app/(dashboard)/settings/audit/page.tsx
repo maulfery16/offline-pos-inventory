@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, startTransition } from 'react';
 import { RefreshCw, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
@@ -56,7 +56,9 @@ export default function AuditLogPage() {
   }, [actionFilter, page, pageSize]);
 
   useEffect(() => {
-    void load();
+    startTransition(() => {
+      void load();
+    });
   }, [load]);
 
   if (!auth) return null;

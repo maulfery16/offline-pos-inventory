@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, startTransition } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -386,11 +386,11 @@ export const RetailShell: React.FC<RetailShellProps> = ({
   const pageTitle = title ?? getPageTitle(pathname, navigationItems);
 
   const [userRole, setUserRole] = useState<string | null>(null);
-  useEffect(() => { setUserRole(decodeSessionRole()); }, []);
+  useEffect(() => { startTransition(() => setUserRole(decodeSessionRole())); }, []);
   const [activeBranchId, setActiveBranchId] = useState<string>('');
   const [switchingBranch, setSwitchingBranch] = useState(false);
   useEffect(() => {
-    setActiveBranchId(getSessionInfo()?.branchId ?? '');
+    startTransition(() => setActiveBranchId(getSessionInfo()?.branchId ?? ''));
   }, []);
   const handleSwitchBranch = async (branchId: string) => {
     if (!branchId || branchId === activeBranchId || switchingBranch) return;
@@ -428,7 +428,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
   };
 
   const [tenantInfo, setTenantInfoState] = useState(() => getTenantInfo());
-  useEffect(() => { setTenantInfoState(getTenantInfo()); }, []);
+  useEffect(() => { startTransition(() => setTenantInfoState(getTenantInfo())); }, []);
   const tenantName = tenantInfo?.tenantName ?? 'Toko';
   const branchName = tenantInfo?.branchName ?? 'Cabang';
 
@@ -456,7 +456,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
   useEffect(() => {
     try {
       const raw = localStorage.getItem(EXPANDED_STORAGE_KEY);
-      if (raw) setExpanded(JSON.parse(raw) as Record<string, boolean>);
+      if (raw) startTransition(() => setExpanded(JSON.parse(raw) as Record<string, boolean>));
     } catch {
       // corrupt value — start collapsed
     }
@@ -480,7 +480,9 @@ export const RetailShell: React.FC<RetailShellProps> = ({
   }, [pathname]);
 
   // Close on route change
-  useEffect(() => { closeDrawer(); }, [pathname]);
+  useEffect(() => {
+    startTransition(() => closeDrawer());
+  }, [pathname]);
 
   // Close when viewport expands to desktop
   useEffect(() => {
@@ -543,7 +545,7 @@ export const RetailShell: React.FC<RetailShellProps> = ({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isDrawerOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isDrawerOpen]);
 
   const renderNavRow = (item: NavigationItem, onClick?: () => void) => {
     const key          = itemKeyOf(item);

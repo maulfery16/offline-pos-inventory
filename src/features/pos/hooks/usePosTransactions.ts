@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import {useCallback, useEffect, useState, startTransition } from 'react';
 import { apiFetch } from '@/core/auth/client';
 import type { RecentSale, RecentSalesResponse } from '../types';
 
@@ -37,7 +37,9 @@ export function usePosTransactions(): {
   }, []);
 
   useEffect(() => {
-    void refetch();
+    startTransition(() => {
+      void refetch();
+    });
   }, [refetch]);
 
   return { data, todayCount, isLoading, error, refetch };

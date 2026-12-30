@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, startTransition } from 'react';
 import { apiFetch } from '@/core/auth/client';
 
 interface PaginatedResponse<T> {
@@ -35,7 +35,9 @@ export function usePaginatedOptions<T>({
   headers,
 }: UsePaginatedOptionsParams) {
   const headersRef = useRef(headers);
-  headersRef.current = headers;
+  useEffect(() => {
+    headersRef.current = headers;
+  });
   const [debouncedSearch, setDebouncedSearch] = useState(search);
   const [items, setItems] = useState<T[]>([]);
   const [page, setPage] = useState(1);
@@ -105,7 +107,9 @@ export function usePaginatedOptions<T>({
       abortRef.current?.abort();
       return;
     }
-    void fetchPage(1, false);
+    startTransition(() => {
+      void fetchPage(1, false);
+    });
   }, [fetchPage, enabled]);
 
   useEffect(() => () => abortRef.current?.abort(), []);

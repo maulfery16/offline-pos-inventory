@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@/shared/utils/zodResolver';
 import { toast } from 'sonner';
@@ -32,7 +32,7 @@ export default function StoreInfoPage() {
   const [tenantCode, setTenantCode] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const originalRef = useRef<FormState | null>(null);
+  const [original, setOriginal] = useState<FormState | null>(null);
 
   const {
     register,
@@ -58,7 +58,7 @@ export default function StoreInfoPage() {
           phone: data.phone ?? '',
           email: data.email ?? '',
         };
-        originalRef.current = state;
+        setOriginal(state);
         reset(state);
       } catch (err) {
         console.error(err);
@@ -71,9 +71,9 @@ export default function StoreInfoPage() {
   }, [auth, reset]);
 
   const onSave = handleSubmit(async (data) => {
-    if (!originalRef.current || !auth?.tenantId) return;
+    if (!original || !auth?.tenantId) return;
     const changed = computeDiff(
-      originalRef.current as unknown as Record<string, unknown>,
+      original as unknown as Record<string, unknown>,
       (data as unknown) as Record<string, unknown>,
     ) as Partial<FormState>;
     if (Object.keys(changed).length === 0) {
@@ -98,7 +98,7 @@ export default function StoreInfoPage() {
         phone: updated.phone ?? '',
         email: updated.email ?? '',
       };
-      originalRef.current = newState;
+      setOriginal(newState);
       reset(newState);
       toast.success('Informasi toko berhasil disimpan');
     } catch (err) {
@@ -177,7 +177,7 @@ export default function StoreInfoPage() {
           <div className="flex items-center justify-end gap-3 border-t border-[#e2e6ec] pt-4">
             <button
               type="button"
-              onClick={() => originalRef.current && reset(originalRef.current)}
+              onClick={() => original && reset(original)}
               disabled={saving}
               className={cn('h-9 rounded-[10px] border border-[#cbd2dc] px-4', 'text-[13px] font-medium text-[#5a6675]', 'transition-colors hover:bg-[#f6f8fa] disabled:opacity-50')}
             >

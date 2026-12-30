@@ -321,6 +321,7 @@ export async function apiFetch(
     if (response.status === 401) {
       clearSessionToken()
       // Preserve device token — user only needs to re-login, not re-register.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload clears in-memory session state
       window.location.href = '/login'
     }
   }

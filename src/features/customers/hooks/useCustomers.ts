@@ -1,6 +1,6 @@
 'use client'
 /** Feature: master-customers, Task 8.1 */
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, startTransition } from 'react'
 import { apiFetch } from '@/core/auth/client'
 import type { CustomerRow, SortField } from '../types'
 
@@ -76,7 +76,9 @@ export function useCustomers(params: UseCustomersParams): UseCustomersResult {
   }, [debouncedQ, page, pageSize, sort, order, customerGroupId])
 
   useEffect(() => {
-    void fetchCustomers()
+    startTransition(() => {
+      void fetchCustomers()
+    });
   }, [fetchCustomers])
 
   return { data, total, totalPages, isLoading, isError }

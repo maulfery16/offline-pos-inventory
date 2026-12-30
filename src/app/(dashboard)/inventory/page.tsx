@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, startTransition } from 'react';
 import Link from 'next/link';
 import { ClipboardCheck, Search } from 'lucide-react';
 import { apiFetch } from '@/core/auth/client';
@@ -69,7 +69,7 @@ export default function InventoryPage() {
   }, [search]);
 
   useEffect(() => {
-    setPage(1);
+    startTransition(() => setPage(1));
   }, [filter]);
 
   useEffect(() => {

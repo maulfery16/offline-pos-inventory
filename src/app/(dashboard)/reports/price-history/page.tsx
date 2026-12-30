@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, startTransition } from 'react';
 import { Info, RefreshCw } from 'lucide-react';
 import { cn, formatIDR } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
@@ -96,8 +96,10 @@ export default function PriceHistoryReportPage() {
   useEffect(() => {
     if (sessionInfo?.role !== 'owner' || !from || !to) return;
     const controller = new AbortController();
-    setIsLoading(true);
-    setIsError(false);
+    startTransition(() => {
+      setIsLoading(true);
+      setIsError(false);
+    });
     const qs = new URLSearchParams({
       from,
       to,

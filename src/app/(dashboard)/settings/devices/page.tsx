@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, startTransition } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { apiFetch } from '@/core/auth/client';
@@ -60,7 +60,9 @@ export default function DevicesPage() {
   }, [page, pageSize]);
 
   useEffect(() => {
-    void fetchDevices();
+    startTransition(() => {
+      void fetchDevices();
+    });
   }, [fetchDevices]);
 
   async function handleRevoke(id: string) {

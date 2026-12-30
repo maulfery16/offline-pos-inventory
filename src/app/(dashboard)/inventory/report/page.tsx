@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, startTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
@@ -57,8 +57,10 @@ export default function InventoryReportPage() {
   useEffect(() => {
     const role = decodeSessionRole();
     if (role === 'admin' || role === 'owner') {
-      setIsAdmin(true);
-      setIsOwner(role === 'owner');
+      startTransition(() => {
+        setIsAdmin(true);
+        setIsOwner(role === 'owner');
+      });
     } else {
       router.replace('/inventory');
     }
@@ -73,7 +75,7 @@ export default function InventoryReportPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    setPage(1);
+    startTransition(() => setPage(1));
   }, [from, to, scopeBranch]);
 
   const load = useCallback(async () => {
@@ -99,7 +101,9 @@ export default function InventoryReportPage() {
   }, [from, to, scopeBranch, page, pageSize]);
 
   useEffect(() => {
-    if (isAdmin) void load();
+    startTransition(() => {
+      if (isAdmin) void load();
+    });
   }, [isAdmin, load]);
 
   const exportReport = (format: ExportFormat) =>

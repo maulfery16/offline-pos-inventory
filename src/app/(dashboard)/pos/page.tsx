@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { useState, useCallback, useRef, useEffect, useMemo, startTransition } from 'react';
 import Link from 'next/link';
 import { ScanBarcode, Pause, Trash2, Check, Banknote, QrCode, CreditCard, Printer, AlertCircle, X, ChevronUp } from 'lucide-react';
 import { NumericFormat } from 'react-number-format';
@@ -204,7 +204,9 @@ export default function PosPage() {
   }, []);
 
   useEffect(() => {
-    if (catalog) mergeCatalogSnapshot(catalog);
+    startTransition(() => {
+      if (catalog) mergeCatalogSnapshot(catalog);
+    });
   }, [catalog, mergeCatalogSnapshot]);
 
   // Master data for POS price resolution comes from the cached REST catalog pages.
@@ -303,7 +305,7 @@ export default function PosPage() {
   );
 
   // Map REST catalog products to the Product interface used by the UI
-  const now = Date.now();
+  const [now] = useState(() => Date.now());
   const wibDay = (ms: number) => {
     if (!Number.isFinite(ms)) return ''
     const shifted = ms + 7 * 60 * 60 * 1000
@@ -553,8 +555,9 @@ export default function PosPage() {
       p.unitConversions.map((c) => ({ productId: p.id, ...c })),
     );
     const match = resolveBarcode(pendingScan.code, candidates, conversions);
-    setPendingScan(null);
-    if (!match) {
+    startTransition(() => {
+      setPendingScan(null);
+      if (!match) {
       failScan('Barcode tidak ditemukan. Cari manual atau tambah produk baru.');
       return;
     }
@@ -563,9 +566,10 @@ export default function PosPage() {
     if (added) {
       setScanError('');
       scanFeedback(true);
-    } else {
-      scanFeedback(false);
-    }
+      } else {
+        scanFeedback(false);
+      }
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingScan, knownProducts, knownBatches, customerGroupId]);
 

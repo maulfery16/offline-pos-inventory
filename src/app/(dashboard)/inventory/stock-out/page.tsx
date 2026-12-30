@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, startTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -119,6 +119,7 @@ const toDateInput = (date: Date | null): string => {
 const todayInput = (): string => toDateInput(new Date());
 
 export default function StockOutPage() {
+  const [now] = useState(() => Date.now());
   const router = useRouter();
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -153,7 +154,7 @@ export default function StockOutPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
     const role = decodeSessionRole();
-    if (role === 'admin' || role === 'owner') setIsAdmin(true);
+    if (role === 'admin' || role === 'owner') startTransition(() => setIsAdmin(true));
     else router.replace('/inventory');
   }, [router]);
 
@@ -224,12 +225,12 @@ export default function StockOutPage() {
 
   useEffect(() => {
     if (Object.keys(batchRowMap).length === 0) return;
-    setKnownRows((prev) => ({ ...prev, ...batchRowMap }));
+    startTransition(() => setKnownRows((prev) => ({ ...prev, ...batchRowMap })));
   }, [batchRowMap]);
 
   useEffect(() => {
     if (prefillRow) {
-      setKnownRows((prev) => ({ ...prev, [prefillRow.batchId]: prefillRow }));
+      startTransition(() => setKnownRows((prev) => ({ ...prev, [prefillRow.batchId]: prefillRow })));
     }
   }, [prefillRow]);
 
@@ -238,15 +239,17 @@ export default function StockOutPage() {
     const params = new URLSearchParams(window.location.search);
     const batch = params.get('batch');
     const requestedReason = params.get('reason');
-    if (requestedReason && (STOCK_OUT_REASONS as readonly string[]).includes(requestedReason)) {
-      setReason(requestedReason);
-    }
-    if (batch) setPrefillBatch(batch);
+    startTransition(() => {
+      if (requestedReason && (STOCK_OUT_REASONS as readonly string[]).includes(requestedReason)) {
+        setReason(requestedReason);
+      }
+      if (batch) setPrefillBatch(batch);
+    });
   }, []);
 
   useEffect(() => {
     if (!prefillBatch) {
-      setPrefillRow(null);
+      startTransition(() => setPrefillRow(null));
       return;
     }
     const controller = new AbortController();
@@ -328,11 +331,15 @@ export default function StockOutPage() {
   }, [creditsPageSize]);
 
   useEffect(() => {
-    if (isAdmin) void loadHistory();
+    startTransition(() => {
+      if (isAdmin) void loadHistory();
+    });
   }, [isAdmin, loadHistory]);
 
   useEffect(() => {
-    if (isAdmin) void loadCredits();
+    startTransition(() => {
+      if (isAdmin) void loadCredits();
+    });
   }, [isAdmin, loadCredits]);
 
   const readQty = (value?: string): number | null => {
@@ -714,7 +721,7 @@ export default function StockOutPage() {
                         <p className="m-0 text-[13px] tabular-nums text-[#182230]">{row.batchNumber || 'Tanpa nomor'}</p>
                         <p className={cn(
                           'm-0 mt-0.5 text-xs',
-                          row.expiryDate && row.expiryDate.getTime() < Date.now() ? 'font-medium text-[#a52b22]' : 'text-[#5a6675]',
+                          row.expiryDate && row.expiryDate.getTime() < now ? 'font-medium text-[#a52b22]' : 'text-[#5a6675]',
                         )}>
                           {row.expiryDate ? `Exp ${formatDate(row.expiryDate)}` : 'Tanpa kedaluwarsa'}
                         </p>

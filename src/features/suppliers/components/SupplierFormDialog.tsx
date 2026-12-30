@@ -1,7 +1,7 @@
 'use client';
 /** Feature: master-supplier */
-import { useEffect, useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useEffect, useRef, useState, startTransition } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@/shared/utils/zodResolver';
 import { toast } from 'sonner';
 
@@ -48,8 +48,8 @@ export function SupplierFormDialog({
   const {
     register,
     handleSubmit,
+    control,
     setValue,
-    watch,
     reset,
     setError,
     formState: { errors },
@@ -67,15 +67,15 @@ export function SupplierFormDialog({
     },
   });
 
-  const provinceId = watch('provinceId') ?? null;
-  const regencyId = watch('regencyId') ?? null;
-  const districtId = watch('districtId') ?? null;
-  const villageId = watch('villageId') ?? null;
+  const provinceId = useWatch({ control, name: 'provinceId' }) ?? null;
+  const regencyId = useWatch({ control, name: 'regencyId' }) ?? null;
+  const districtId = useWatch({ control, name: 'districtId' }) ?? null;
+  const villageId = useWatch({ control, name: 'villageId' }) ?? null;
 
   // Hydrate on open; fetch the next code for new records.
   useEffect(() => {
     if (!open) {
-      setSubmitError(null);
+      startTransition(() => setSubmitError(null));
       return;
     }
 
@@ -105,8 +105,10 @@ export function SupplierFormDialog({
         districtId: null,
         villageId: null,
       });
-      setNextCodeLoading(true);
-      setNextCode('');
+      startTransition(() => {
+        setNextCodeLoading(true);
+        setNextCode('');
+      });
       (async () => {
         try {
           const res = await apiFetch('/api/suppliers/next-code', { signal });

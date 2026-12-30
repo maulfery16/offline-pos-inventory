@@ -4,7 +4,7 @@
  * using an in-memory Prisma double (no live DB).
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import * as XLSX from 'xlsx';
+import writeXlsxFile from 'write-excel-file/node';
 
 const h = vi.hoisted(() => {
   type Row = Record<string, any>;
@@ -610,25 +610,26 @@ describe('POST /api/products/[id]/reactivate', () => {
 
 describe('POST /api/products/import', () => {
   function buildWorkbookBuffer() {
-    const sheet = XLSX.utils.json_to_sheet([
-      {
-        'Kode Item': 'IMP-1',
-        Barcode: '',
-        'Nama Item': 'Produk Import',
-        Jenis: '',
-        Merek: '',
-        Rak: '',
-        'Tipe Item': 'INV',
-        Konversi: 1,
-        Satuan: 'pcs',
-        'Harga Pokok': 1000,
-        'Harga Jual': 2000,
-        Keterangan: '',
-      },
-    ]);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, sheet, 'Sheet1');
-    return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    return writeXlsxFile(
+      [
+        [
+          'Kode Item',
+          'Barcode',
+          'Nama Item',
+          'Jenis',
+          'Merek',
+          'Rak',
+          'Tipe Item',
+          'Konversi',
+          'Satuan',
+          'Harga Pokok',
+          'Harga Jual',
+          'Keterangan',
+        ],
+        ['IMP-1', '', 'Produk Import', '', '', '', 'INV', 1, 'pcs', 1000, 2000, ''],
+      ],
+      { sheet: 'Sheet1' },
+    ).toBuffer();
   }
 
   function importRequest(buffer: Buffer) {
@@ -644,7 +645,7 @@ describe('POST /api/products/import', () => {
   it('rolls back the whole batch when a write fails mid-import', async () => {
     h.state.failOn.add('product.create');
 
-    const res = await importProducts(importRequest(buildWorkbookBuffer()));
+    const res = await importProducts(importRequest(await buildWorkbookBuffer()));
 
     expect(res.status).toBe(500);
     expect(h.state.products).toHaveLength(0);

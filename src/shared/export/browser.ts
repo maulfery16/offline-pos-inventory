@@ -31,7 +31,7 @@ export function downloadCsvDocument(doc: ExportDocument): void {
 
 export async function downloadXlsxDocument(doc: ExportDocument): Promise<void> {
   const { buildXlsxArrayBuffer } = await import('./xlsx');
-  const blob = new Blob([buildXlsxArrayBuffer(doc)], {
+  const blob = new Blob([await buildXlsxArrayBuffer(doc)], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
   downloadBlob(blob, `${doc.filename}.xlsx`);

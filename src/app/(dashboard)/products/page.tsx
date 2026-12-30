@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, startTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
@@ -76,6 +76,55 @@ interface Product {
   quickOrder?: number | null;
   deletedAt: string | null;
 }
+function SortIcon({
+  field,
+  sortField,
+  sortDir,
+}: {
+  field: ProductSortField;
+  sortField: ProductSortField;
+  sortDir: ProductSortDir;
+}) {
+  if (sortField !== field)
+    return <ChevronsUpDown className="ml-1 inline h-3 w-3 flex-none text-[#8a94a3]" />;
+  return sortDir === 'asc' ? (
+    <ChevronUp className="ml-1 inline h-3 w-3 flex-none text-[#182230]" />
+  ) : (
+    <ChevronDown className="ml-1 inline h-3 w-3 flex-none text-[#182230]" />
+  );
+}
+
+function SortableHead({
+  field,
+  label,
+  sortField,
+  sortDir,
+  onSort,
+}: {
+  field: ProductSortField;
+  label: string;
+  sortField: ProductSortField;
+  sortDir: ProductSortDir;
+  onSort: (_field: ProductSortField) => void;
+}) {
+  return (
+    <TableHead
+      aria-sort={
+        sortField === field ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+      }
+      className="whitespace-nowrap text-[12px] text-[#5a6675]"
+    >
+      <button
+        type="button"
+        onClick={() => onSort(field)}
+        className="inline-flex items-center rounded-[6px] font-medium text-inherit transition-colors hover:text-[#0f6d5f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]/30"
+      >
+        {label} <SortIcon field={field} sortField={sortField} sortDir={sortDir} />
+      </button>
+    </TableHead>
+  );
+}
+
 export default function ProductsPage() {
   const auth = useAuthPayload();
   useRequireAuth(['admin']);
@@ -121,7 +170,7 @@ export default function ProductsPage() {
     return () => clearTimeout(timer);
   }, [search]);
   useEffect(() => {
-    setPage(1);
+    startTransition(() => setPage(1));
   }, [sortField, sortDir, statusFilter, itemType, unitId, categoryId, brandId]);
   const fetchProducts = useCallback(async (pageToFetch: number = page) => {
     setLoading(true);
@@ -155,7 +204,9 @@ export default function ProductsPage() {
     }
   }, [page, pageSize, debouncedSearch, statusFilter, sortField, sortDir, itemType, unitId, categoryId, brandId]);
   useEffect(() => {
-    void fetchProducts();
+    startTransition(() => {
+      void fetchProducts();
+    });
   }, [fetchProducts]);
 
   useEffect(() => {
@@ -191,37 +242,6 @@ export default function ProductsPage() {
       setSortDir('asc');
     }
   };
-  const SortIcon = ({ field }: { field: 'name' | 'sku' | 'defaultPrice' }) => {
-    if (sortField !== field)
-      return <ChevronsUpDown className="ml-1 inline h-3 w-3 flex-none text-[#8a94a3]" />;
-    return sortDir === 'asc' ? (
-      <ChevronUp className="ml-1 inline h-3 w-3 flex-none text-[#182230]" />
-    ) : (
-      <ChevronDown className="ml-1 inline h-3 w-3 flex-none text-[#182230]" />
-    );
-  };
-  const SortableHead = ({
-    field,
-    label,
-  }: {
-    field: 'name' | 'sku' | 'defaultPrice';
-    label: string;
-  }) => (
-    <TableHead
-      aria-sort={
-        sortField === field ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
-      }
-      className="whitespace-nowrap text-[12px] text-[#5a6675]"
-    >
-      <button
-        type="button"
-        onClick={() => handleSort(field)}
-        className="inline-flex items-center rounded-[6px] font-medium text-inherit transition-colors hover:text-[#0f6d5f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f]/30"
-      >
-        {label} <SortIcon field={field} />
-      </button>
-    </TableHead>
-  );
   const openAdd = () => {
     router.push('/products/new');
   };
@@ -745,13 +765,13 @@ export default function ProductsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <SortableHead field="name" label="Nama" />
-                    <SortableHead field="sku" label="Kode Item" />
+                    <SortableHead field="name" label="Nama" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+                    <SortableHead field="sku" label="Kode Item" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
                     <TableHead className="whitespace-nowrap text-[12px]">Tipe</TableHead>
                     <TableHead className="whitespace-nowrap text-[12px]">Satuan</TableHead>
                     <TableHead className="whitespace-nowrap text-[12px]">Jenis</TableHead>
                     <TableHead className="whitespace-nowrap text-[12px]">Merek</TableHead>
-                    <SortableHead field="defaultPrice" label="Harga Jual" />
+                    <SortableHead field="defaultPrice" label="Harga Jual" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
                     <TableHead className="whitespace-nowrap text-[12px]">
                       <span className="sr-only">Aksi</span>
                     </TableHead>

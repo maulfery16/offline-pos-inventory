@@ -1,7 +1,7 @@
 /** Feature: master-customers, Task 11.1 */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, startTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { BookUser, PlusCircle } from 'lucide-react';
 
@@ -22,9 +22,9 @@ export default function CustomersPage() {
     if (role !== 'admin' && role !== 'owner') {
       router.replace('/');
     } else {
-      setIsAdmin(true);
+      startTransition(() => setIsAdmin(true));
     }
-    setRoleChecked(true);
+    startTransition(() => setRoleChecked(true));
   }, [router]);
 
   // --- Delete dialog state --------------------------------------------------

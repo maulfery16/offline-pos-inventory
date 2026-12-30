@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, Pencil, PlusCircle, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -156,7 +156,10 @@ function InlineEditRow({
   initialDiscount,
   initialPriceLevel,
   errors,
-  inputRefs,
+  codeRef,
+  nameRef,
+  discountRef,
+  priceLevelRef,
   onDraftChange,
   onSave,
   onCancel,
@@ -168,12 +171,10 @@ function InlineEditRow({
   initialDiscount: string;
   initialPriceLevel: string;
   errors: FieldErrors;
-  inputRefs: {
-    code: { current: HTMLInputElement | null };
-    name: { current: HTMLInputElement | null };
-    discount: { current: HTMLInputElement | null };
-    priceLevel: { current: HTMLInputElement | null };
-  };
+  codeRef: { current: HTMLInputElement | null };
+  nameRef: { current: HTMLInputElement | null };
+  discountRef: { current: HTMLInputElement | null };
+  priceLevelRef: { current: HTMLInputElement | null };
   onDraftChange: (_field: 'code' | 'name' | 'discount' | 'priceLevel', _value: string) => void;
   onSave: () => void;
   onCancel: () => void;
@@ -189,9 +190,9 @@ function InlineEditRow({
   // hidden input must not steal focus from the mobile card form.
   useEffect(() => {
     if (mode !== 'new') return;
-    const el = inputRefs.code.current;
+    const el = codeRef.current;
     if (el && el.offsetParent !== null) el.focus();
-  }, [mode, inputRefs]);
+  }, [mode, codeRef]);
 
   const isCodeImmutable = mode === 'edit';
 
@@ -201,9 +202,7 @@ function InlineEditRow({
       <TableCell className="py-2">
         <div className="grid gap-1">
           <input
-            ref={el => {
-              inputRefs.code.current = el;
-            }}
+            ref={codeRef}
             type="text"
             value={code}
             maxLength={20}
@@ -226,9 +225,7 @@ function InlineEditRow({
       <TableCell className="py-2">
         <div className="grid gap-1">
           <input
-            ref={el => {
-              inputRefs.name.current = el;
-            }}
+            ref={nameRef}
             type="text"
             value={name}
             maxLength={100}
@@ -249,9 +246,7 @@ function InlineEditRow({
       <TableCell className="py-2">
         <div className="grid gap-1">
           <input
-            ref={el => {
-              inputRefs.discount.current = el;
-            }}
+            ref={discountRef}
             type="number"
             inputMode="decimal"
             step="0.01"
@@ -275,9 +270,7 @@ function InlineEditRow({
       <TableCell className="py-2">
         <div className="grid gap-1">
           <input
-            ref={el => {
-              inputRefs.priceLevel.current = el;
-            }}
+            ref={priceLevelRef}
             type="number"
             inputMode="numeric"
             step="1"
@@ -352,7 +345,10 @@ function MobileGroupForm({
   mode,
   draft,
   errors,
-  mobileInputRefs,
+  codeRef,
+  nameRef,
+  discountRef,
+  priceLevelRef,
   onDraftChange,
   onSave,
   onCancel,
@@ -361,12 +357,10 @@ function MobileGroupForm({
   mode: 'new' | 'edit';
   draft: { code: string; name: string; discount: string; priceLevel: string };
   errors: FieldErrors;
-  mobileInputRefs: {
-    code: { current: HTMLInputElement | null };
-    name: { current: HTMLInputElement | null };
-    discount: { current: HTMLInputElement | null };
-    priceLevel: { current: HTMLInputElement | null };
-  };
+  codeRef: { current: HTMLInputElement | null };
+  nameRef: { current: HTMLInputElement | null };
+  discountRef: { current: HTMLInputElement | null };
+  priceLevelRef: { current: HTMLInputElement | null };
   onDraftChange: (_field: 'code' | 'name' | 'discount' | 'priceLevel', _value: string) => void;
   onSave: () => void;
   onCancel: () => void;
@@ -384,9 +378,7 @@ function MobileGroupForm({
         <label htmlFor={`mobile-code-${mode}`} className={labelClass}>Kode</label>
         <input
           id={`mobile-code-${mode}`}
-          ref={el => {
-            mobileInputRefs.code.current = el;
-          }}
+          ref={codeRef}
           type="text"
           value={draft.code}
           maxLength={20}
@@ -407,9 +399,7 @@ function MobileGroupForm({
         <label htmlFor={`mobile-name-${mode}`} className={labelClass}>Nama grup</label>
         <input
           id={`mobile-name-${mode}`}
-          ref={el => {
-            mobileInputRefs.name.current = el;
-          }}
+          ref={nameRef}
           type="text"
           value={draft.name}
           maxLength={100}
@@ -425,9 +415,7 @@ function MobileGroupForm({
         <label htmlFor={`mobile-discount-${mode}`} className={labelClass}>Potongan (%)</label>
         <input
           id={`mobile-discount-${mode}`}
-          ref={el => {
-            mobileInputRefs.discount.current = el;
-          }}
+          ref={discountRef}
           type="number"
           inputMode="decimal"
           step="0.01"
@@ -446,9 +434,7 @@ function MobileGroupForm({
         <label htmlFor={`mobile-priceLevel-${mode}`} className={labelClass}>Level harga</label>
         <input
           id={`mobile-priceLevel-${mode}`}
-          ref={el => {
-            mobileInputRefs.priceLevel.current = el;
-          }}
+          ref={priceLevelRef}
           type="number"
           inputMode="numeric"
           step="1"
@@ -488,6 +474,32 @@ function MobileGroupForm({
 // CustomerGroupsPage
 // ---------------------------------------------------------------------------
 
+function AddButton({
+  onClick,
+  disabled,
+  className,
+}: {
+  onClick: () => void;
+  disabled: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        'flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-white bg-[#0f6d5f] transition-opacity hover:opacity-90 active:opacity-80',
+        'disabled:cursor-not-allowed disabled:opacity-50',
+        className,
+      )}
+    >
+      <PlusCircle className="h-4 w-4" />
+      Tambah Grup
+    </button>
+  );
+}
+
 export default function CustomerGroupsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
@@ -502,21 +514,29 @@ export default function CustomerGroupsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Refs for focus-on-error (Req 3.9) — order: code → group → discount → price level
-  const [inputRefs] = useState(() => ({
-    code: { current: null as HTMLInputElement | null },
-    name: { current: null as HTMLInputElement | null },
-    discount: { current: null as HTMLInputElement | null },
-    priceLevel: { current: null as HTMLInputElement | null },
-  }));
+  const codeRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const discountRef = useRef<HTMLInputElement>(null);
+  const priceLevelRef = useRef<HTMLInputElement>(null);
+  const inputRefs = {
+    code: codeRef,
+    name: nameRef,
+    discount: discountRef,
+    priceLevel: priceLevelRef,
+  };
 
   // Mirror refs for the mobile card form (task 7.7) — desktop and mobile
   // inputs are both mounted (CSS-hidden), so each needs its own ref.
-  const [mobileInputRefs] = useState(() => ({
-    code: { current: null as HTMLInputElement | null },
-    name: { current: null as HTMLInputElement | null },
-    discount: { current: null as HTMLInputElement | null },
-    priceLevel: { current: null as HTMLInputElement | null },
-  }));
+  const mobileCodeRef = useRef<HTMLInputElement>(null);
+  const mobileNameRef = useRef<HTMLInputElement>(null);
+  const mobileDiscountRef = useRef<HTMLInputElement>(null);
+  const mobilePriceLevelRef = useRef<HTMLInputElement>(null);
+  const mobileInputRefs = {
+    code: mobileCodeRef,
+    name: mobileNameRef,
+    discount: mobileDiscountRef,
+    priceLevel: mobilePriceLevelRef,
+  };
 
   const isAnyActive = state.isAddingNew || state.editingId !== null;
 
@@ -793,20 +813,6 @@ export default function CustomerGroupsPage() {
   // Add Group button — disabled while editing/adding (Req 3.12)
   // -------------------------------------------------------------------------
 
-  const AddButton = ({ className }: { className?: string }) => (
-    <button
-      onClick={handleStartAdd}
-      disabled={isAnyActive}
-      className={cn(
-        'flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-white bg-[#0f6d5f] transition-opacity hover:opacity-90 active:opacity-80',
-        'disabled:cursor-not-allowed disabled:opacity-50',
-        className,
-      )}
-    >
-      <PlusCircle className="h-4 w-4" />
-      Tambah Grup
-    </button>
-  );
 
   // -------------------------------------------------------------------------
   // Render
@@ -823,7 +829,7 @@ export default function CustomerGroupsPage() {
               Kelola klasifikasi pelanggan beserta potongan dan level harga.
             </p>
           </div>
-          <AddButton />
+          <AddButton onClick={handleStartAdd} disabled={isAnyActive} />
         </div>
 
         {/* Loading */}
@@ -850,7 +856,7 @@ export default function CustomerGroupsPage() {
             <p className="text-[13px] text-[#8a94a3]">
               Belum ada grup pelanggan. Tambahkan grup pertama.
             </p>
-            <AddButton />
+            <AddButton onClick={handleStartAdd} disabled={isAnyActive} />
           </div>
         ) : (
           <>
@@ -877,7 +883,10 @@ export default function CustomerGroupsPage() {
                         initialDiscount={group.discount.toFixed(2)}
                         initialPriceLevel={String(group.priceLevel)}
                         errors={errors}
-                        inputRefs={inputRefs}
+                        codeRef={codeRef}
+                        nameRef={nameRef}
+                        discountRef={discountRef}
+                        priceLevelRef={priceLevelRef}
                         onDraftChange={handleDraftChange}
                         onSave={() => void handleSaveEdit(group)}
                         onCancel={handleCancel}
@@ -896,7 +905,10 @@ export default function CustomerGroupsPage() {
                   {state.isAddingNew && (
                     <InlineNewRow
                       errors={errors}
-                      inputRefs={inputRefs}
+                      codeRef={codeRef}
+                        nameRef={nameRef}
+                        discountRef={discountRef}
+                        priceLevelRef={priceLevelRef}
                       onDraftChange={handleDraftChange}
                       onSave={() => void handleSaveNew()}
                       onCancel={handleCancel}
@@ -925,7 +937,10 @@ export default function CustomerGroupsPage() {
                             priceLevel: state.draftPriceLevel,
                           }}
                           errors={errors}
-                          mobileInputRefs={mobileInputRefs}
+                          codeRef={mobileCodeRef}
+                          nameRef={mobileNameRef}
+                          discountRef={mobileDiscountRef}
+                          priceLevelRef={mobilePriceLevelRef}
                           onDraftChange={handleDraftChange}
                           onSave={() => void handleSaveEdit(group)}
                           onCancel={handleCancel}
@@ -977,7 +992,10 @@ export default function CustomerGroupsPage() {
                       priceLevel: state.draftPriceLevel,
                     }}
                     errors={errors}
-                    mobileInputRefs={mobileInputRefs}
+                    codeRef={mobileCodeRef}
+                          nameRef={mobileNameRef}
+                          discountRef={mobileDiscountRef}
+                          priceLevelRef={mobilePriceLevelRef}
                     onDraftChange={handleDraftChange}
                     onSave={() => void handleSaveNew()}
                     onCancel={handleCancel}

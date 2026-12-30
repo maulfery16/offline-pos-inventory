@@ -219,6 +219,32 @@ function InlineNewRow({
 // ---------------------------------------------------------------------------
 // MerekPage
 // ---------------------------------------------------------------------------
+function AddButton({
+  onClick,
+  disabled,
+  className,
+}: {
+  onClick: () => void;
+  disabled: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        'flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-white bg-[#0f6d5f] transition-opacity hover:opacity-90 active:opacity-80',
+        'disabled:cursor-not-allowed disabled:opacity-50',
+        className,
+      )}
+    >
+      <PlusCircle className="h-4 w-4" />
+      Tambah Merek
+    </button>
+  );
+}
+
 export default function BrandsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
@@ -367,20 +393,6 @@ export default function BrandsPage() {
   // -------------------------------------------------------------------------
   // Add Brand button
   // -------------------------------------------------------------------------
-  const AddButton = ({ className }: { className?: string }) => (
-    <button
-      onClick={handleStartAdd}
-      disabled={isAnyActive}
-      className={cn(
-        'flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-white bg-[#0f6d5f] transition-opacity hover:opacity-90 active:opacity-80',
-        'disabled:cursor-not-allowed disabled:opacity-50',
-        className,
-      )}
-    >
-      <PlusCircle className="h-4 w-4" />
-      Tambah Merek
-    </button>
-  );
   // -------------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------------
@@ -395,7 +407,7 @@ export default function BrandsPage() {
               Kelola merek/brand produk.
             </p>
           </div>
-          <AddButton />
+          <AddButton onClick={handleStartAdd} disabled={isAnyActive} />
         </div>
         {/* Search */}
         {!isLoading && (brands.length > 0 || Boolean(search.trim())) && (
@@ -437,7 +449,7 @@ export default function BrandsPage() {
             <p className="text-[13px] text-[#8a94a3]">
               Belum ada merek. Tambahkan merek pertama.
             </p>
-            <AddButton />
+            <AddButton onClick={handleStartAdd} disabled={isAnyActive} />
           </div>
         ) : filteredBrands.length === 0 && !state.isAddingNew ? (
           /* No match */
