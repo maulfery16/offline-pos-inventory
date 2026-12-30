@@ -20,9 +20,9 @@ describe('buildSalesByItemCsv', () => {
         },
       ],
     );
-    expect(csv).toContain('Tanggal,2026-12-01 s/d 2026-12-31');
-    expect(csv).toContain('SKU,Produk,Qty,Transaksi,Penjualan,HPP,Laba Kotor,Margin (%)');
-    expect(csv).toContain(`SKU-1,"'=SUM(1,2)",3,2,30000,0.1,29999.9,99.99`);
+    expect(csv).toContain('Tanggal;2026-12-01 s/d 2026-12-31');
+    expect(csv).toContain('SKU;Produk;Qty;Transaksi;Penjualan;HPP;Laba Kotor;Margin (%)');
+    expect(csv).toContain(`SKU-1;"'=SUM(1,2)";3;2;30000;0.1;29999.9;99.99`);
   });
 
   it('still exports summary and header with zero rows', () => {
@@ -32,7 +32,7 @@ describe('buildSalesByItemCsv', () => {
       { totalQty: 0, totalRevenue: 0, totalCogs: 0, totalGrossProfit: 0 },
       [],
     );
-    expect(csv).toContain('Total qty,0');
-    expect(csv).toContain('SKU,Produk,Qty,Transaksi,Penjualan,HPP,Laba Kotor,Margin (%)');
+    expect(csv).toContain('Total qty;0');
+    expect(csv).toContain('SKU;Produk;Qty;Transaksi;Penjualan;HPP;Laba Kotor;Margin (%)');
   });
 });

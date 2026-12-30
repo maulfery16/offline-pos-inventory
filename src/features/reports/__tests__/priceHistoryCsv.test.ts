@@ -16,8 +16,8 @@ describe('buildPriceHistoryCsv', () => {
         changedBy: 'Budi',
       },
     ]);
-    expect(csv).toContain('Tanggal,2026-12-01 s/d 2026-12-31');
-    expect(csv).toContain('Tanggal,SKU,Produk,Cabang,Harga Lama,Harga Baru,Perubahan,Sumber,Oleh,Referensi');
+    expect(csv).toContain('Tanggal;2026-12-01 s/d 2026-12-31');
+    expect(csv).toContain('Tanggal;SKU;Produk;Cabang;Harga Lama;Harga Baru;Perubahan;Sumber;Oleh;Referensi');
     expect(csv).toContain(`"'=SUM(1,2)"`);
     expect(csv).toContain('"Cabang, A"');
     expect(csv).toContain('12500');
@@ -38,6 +38,6 @@ describe('buildPriceHistoryCsv', () => {
       },
     ]);
     expect(csv).not.toContain('0.19999999999999998');
-    expect(csv).toContain(',0.2,');
+    expect(csv).toContain(';0.2;');
   });
 });

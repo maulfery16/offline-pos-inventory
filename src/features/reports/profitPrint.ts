@@ -56,7 +56,7 @@ export async function fetchAllProfitProducts(params: {
     });
     if (params.allBranches) qs.set('branchId', 'all');
     const res = await apiFetch(`/api/reports/profit?${qs.toString()}`);
-    if (!res.ok) throw new Error('Gagal memuat laporan laba untuk dicetak');
+    if (!res.ok) throw new Error('Gagal memuat laporan laba. Coba lagi.');
     const chunk = (await res.json()) as {
       items?: ProfitPrintProduct[];
       pagination?: PaginationMeta;

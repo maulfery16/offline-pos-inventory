@@ -1,8 +1,10 @@
 /**
- * Builds CSV exports for the master report (products, suppliers, customers).
+ * Builds export data for the master report (products, suppliers, customers).
  */
 
-import { escapeCsvCell } from '@/shared/utils/csv';
+import { serializeCsv } from '@/shared/export/document';
+import type { ExportDocument } from '@/shared/export/document';
+import { wibDate } from './reportRange';
 
 export type MasterType = 'products' | 'suppliers' | 'customers';
 
@@ -36,46 +38,65 @@ export interface MasterCustomerRow {
 
 export type MasterRow = MasterProductRow | MasterSupplierRow | MasterCustomerRow;
 
-const line = (cells: Array<string | number | null>) => cells.map(escapeCsvCell).join(',');
+/** Builds the shared export document for the master-data report. */
+export function buildMasterExport(type: MasterType, rows: MasterRow[]): ExportDocument {
+  const title =
+    type === 'products'
+      ? 'Laporan master produk'
+      : type === 'suppliers'
+        ? 'Laporan master supplier'
+        : 'Laporan master pelanggan';
+  const sections =
+    type === 'products'
+      ? [
+          {
+            headers: ['SKU', 'Nama', 'Jenis', 'Kategori', 'Merek', 'Satuan', 'Harga Jual', 'Stok', 'Nilai Stok'],
+            rows: (rows as MasterProductRow[]).map((row) => [
+              row.sku,
+              row.name,
+              row.itemType,
+              row.categoryName,
+              row.brandName,
+              row.unitName,
+              row.basePrice,
+              row.stockQty,
+              row.stockValue,
+            ]),
+          },
+        ]
+      : type === 'suppliers'
+        ? [
+            {
+              headers: ['Kode', 'Nama', 'Telepon', 'Email'],
+              rows: (rows as MasterSupplierRow[]).map((row) => [
+                row.code,
+                row.name,
+                row.phone,
+                row.email,
+              ]),
+            },
+          ]
+        : [
+            {
+              headers: ['Kode', 'Nama', 'Grup', 'Diskon Grup (%)', 'Telepon', 'Email'],
+              rows: (rows as MasterCustomerRow[]).map((row) => [
+                row.code,
+                row.name,
+                row.groupName,
+                row.groupDiscount,
+                row.phone,
+                row.email,
+              ]),
+            },
+          ];
+  return {
+    title,
+    filename: `laporan-master-${type}-${wibDate(Date.now())}`,
+    sections,
+  };
+}
 
-/**
- * Builds the master-data report CSV for products, suppliers, or customers.
- *
- * @param type - Dataset to export.
- * @param rows - Rows for the selected dataset.
- * @returns CSV string.
- */
+/** Semicolon-separated CSV for the master-data report. */
 export function buildMasterCsv(type: MasterType, rows: MasterRow[]): string {
-  if (type === 'products') {
-    return [
-      line(['SKU', 'Nama', 'Jenis', 'Kategori', 'Merek', 'Satuan', 'Harga Jual', 'Stok', 'Nilai Stok']),
-      ...(rows as MasterProductRow[]).map((row) =>
-        line([
-          row.sku,
-          row.name,
-          row.itemType,
-          row.categoryName,
-          row.brandName,
-          row.unitName,
-          row.basePrice,
-          row.stockQty,
-          row.stockValue,
-        ]),
-      ),
-    ].join('\n');
-  }
-  if (type === 'suppliers') {
-    return [
-      line(['Kode', 'Nama', 'Telepon', 'Email']),
-      ...(rows as MasterSupplierRow[]).map((row) =>
-        line([row.code, row.name, row.phone, row.email]),
-      ),
-    ].join('\n');
-  }
-  return [
-    line(['Kode', 'Nama', 'Grup', 'Diskon Grup (%)', 'Telepon', 'Email']),
-    ...(rows as MasterCustomerRow[]).map((row) =>
-      line([row.code, row.name, row.groupName, row.groupDiscount, row.phone, row.email]),
-    ),
-  ].join('\n');
+  return serializeCsv(buildMasterExport(type, rows));
 }

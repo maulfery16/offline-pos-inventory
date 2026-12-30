@@ -1,8 +1,9 @@
 /**
- * Builds CSV export rows for the cash report.
+ * Builds export data for the cash report.
  */
 
-import { escapeCsvCell } from '@/shared/utils/csv';
+import { serializeCsv } from '@/shared/export/document';
+import type { ExportDocument } from '@/shared/export/document';
 import type { CashSummary } from './cashSummary';
 
 export interface CashCsvRow {
@@ -31,38 +32,49 @@ function formatWibDateTime(iso: string): string {
   });
 }
 
-/**
- * Builds the cash report CSV from summary data and mutation rows.
- *
- * @param input - Date range, summary totals, and rows.
- * @returns CSV string.
- */
+/** Builds the shared export document for the cash report. */
+export function buildCashExport(input: {
+  from: string;
+  to: string;
+  summary: CashSummary;
+  rows: CashCsvRow[];
+}): ExportDocument {
+  const { from, to, summary, rows } = input;
+  return {
+    title: `Laporan kas ${from} s/d ${to}`,
+    filename: `laporan-kas-${from}-${to}`,
+    sections: [
+      {
+        rows: [
+          ['Tanggal', `${from} s/d ${to}`],
+          ['Kas awal', summary.openingCash],
+          ['Penjualan tunai', summary.cashSales],
+          ['Kas masuk', summary.cashIn],
+          ['Kas keluar', summary.cashOut],
+          ['Selisih shift', summary.variance],
+        ],
+      },
+      {
+        headers: ['Tanggal', 'Tipe', 'Keterangan', 'Petugas', 'Cabang', 'Jumlah'],
+        rows: rows.map((row) => [
+          formatWibDateTime(row.createdAt),
+          TYPE_LABEL[row.type] ?? row.type,
+          row.note ?? '',
+          row.userName ?? '',
+          row.branchName,
+          row.amount,
+        ]),
+      },
+    ],
+  };
+}
+
+/** Semicolon-separated CSV for the cash report. */
 export function buildCashCsv(input: {
   from: string;
   to: string;
   summary: CashSummary;
   rows: CashCsvRow[];
 }): string {
-  const { from, to, summary, rows } = input;
-  const line = (cells: Array<string | number | null>) => cells.map(escapeCsvCell).join(',');
-  return [
-    line(['Tanggal', `${from} s/d ${to}`]),
-    line(['Kas awal', summary.openingCash]),
-    line(['Penjualan tunai', summary.cashSales]),
-    line(['Kas masuk', summary.cashIn]),
-    line(['Kas keluar', summary.cashOut]),
-    line(['Selisih shift', summary.variance]),
-    '',
-    line(['Tanggal', 'Tipe', 'Keterangan', 'Petugas', 'Cabang', 'Jumlah']),
-    ...rows.map((row) =>
-      line([
-        formatWibDateTime(row.createdAt),
-        TYPE_LABEL[row.type] ?? row.type,
-        row.note ?? '',
-        row.userName ?? '',
-        row.branchName,
-        row.amount,
-      ]),
-    ),
-  ].join('\n');
+  return serializeCsv(buildCashExport(input));
 }

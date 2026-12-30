@@ -7,6 +7,11 @@ import { apiFetch } from '@/core/auth/client';
 import { cn, formatIDR } from '@/shared/utils';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
+import { fetchAllStockOverviewRows } from '@/features/inventory/stockOverviewRows';
+import { buildStockOverviewExport } from '@/features/inventory/stockOverviewExport';
 
 interface InventoryItem {
   id: string;
@@ -50,6 +55,7 @@ export default function InventoryPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const { exporting, run } = useExportDocument();
   const lastKeyRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const pendingAbortRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -153,6 +159,21 @@ export default function InventoryPage() {
 
   const reload = () => setTick((value) => value + 1);
 
+  const exportReport = (format: ExportFormat) =>
+    run(format, async () => {
+      const snapshotFilter = filter;
+      const snapshotSearch = debouncedSearch;
+      const rows = await fetchAllStockOverviewRows({
+        filter: snapshotFilter,
+        search: snapshotSearch,
+      });
+      return buildStockOverviewExport({
+        filter: snapshotFilter,
+        search: snapshotSearch,
+        rows,
+      });
+    });
+
   return (
     <div className="grid gap-6 min-w-0 [&>*]:min-w-0">
       {error && (
@@ -199,13 +220,20 @@ export default function InventoryPage() {
                 Stok sistem per batch. Untuk menyamakan dengan rak, gunakan stok opname.
               </p>
             </div>
-            <Link
-              href="/inventory/stock-count"
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] bg-[#0f6d5f] px-4 text-[13px] font-semibold text-white hover:bg-[#0b564a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2"
-            >
-              <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
-              Stok opname
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <ExportMenu
+                onExport={exportReport}
+                disabled={!data || isLoading || Boolean(error)}
+                busy={exporting !== null}
+              />
+              <Link
+                href="/inventory/stock-count"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] bg-[#0f6d5f] px-4 text-[13px] font-semibold text-white hover:bg-[#0b564a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f6d5f] focus-visible:ring-offset-2"
+              >
+                <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+                Stok opname
+              </Link>
+            </div>
           </div>
           <div className="flex items-center justify-between gap-3 flex-wrap p-4 lg:p-5 border-b border-[#e2e6ec]">
             {/* Tabs */}

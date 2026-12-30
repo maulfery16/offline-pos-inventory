@@ -1,15 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
-import { Download, Info, RefreshCw } from 'lucide-react';
+import { Info, RefreshCw } from 'lucide-react';
 import { cn, formatIDR } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize } from '@/shared/utils/pagination';
 import { applyDateChange, defaultReportRange } from '@/features/reports/reportRange';
-import { buildSalesByItemCsv } from '@/features/reports/salesByItemCsv';
+import { buildSalesByItemExport } from '@/features/reports/salesByItemCsv';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
 
 type SortKey = 'revenue' | 'qty' | 'profit';
 
@@ -63,8 +65,8 @@ export default function SalesByItemReportPage() {
   const [data, setData] = useState<SalesByItemResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
   const [tick, setTick] = useState(0);
+  const { exporting, run } = useExportDocument();
   const latestKeyRef = useRef(`${from}|${to}|${branchScope}|${debouncedSearch}|${sort}`);
 
   useEffect(() => {
@@ -130,13 +132,12 @@ export default function SalesByItemReportPage() {
     setIsLoading(true);
   };
 
-  const exportCsv = async () => {
-    if (!data || isError || isExporting) return;
-    const snapshotKey = `${from}|${to}|${branchScope}|${debouncedSearch}|${sort}`;
-    const exportFrom = data.from;
-    const exportTo = data.to;
-    setIsExporting(true);
-    try {
+  const exportReport = (format: ExportFormat) =>
+    run(format, async () => {
+      if (!data || isError) return null;
+      const snapshotKey = `${from}|${to}|${branchScope}|${debouncedSearch}|${sort}`;
+      const exportFrom = data.from;
+      const exportTo = data.to;
       const allRows: SalesByItemRow[] = [];
       let pageNo = 1;
       let totalPages = 1;
@@ -152,27 +153,15 @@ export default function SalesByItemReportPage() {
         if (data.branchId === null) qs.set('branchId', 'all');
         if (debouncedSearch) qs.set('q', debouncedSearch);
         const res = await apiFetch(`/api/reports/sales-by-item?${qs.toString()}`);
-        if (!res.ok) throw new Error('export failed');
+        if (!res.ok) throw new Error('Gagal mengekspor laporan. Coba lagi.');
         const chunk = (await res.json()) as SalesByItemResponse;
         allRows.push(...chunk.data);
         totalPages = chunk.pagination.totalPages;
         pageNo += 1;
       } while (pageNo <= totalPages);
-      if (latestKeyRef.current !== snapshotKey) return;
-      const csv = buildSalesByItemCsv(exportFrom, exportTo, data.summary, allRows);
-      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `laporan-penjualan-item-${exportFrom}-${exportTo}.csv`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.error('Gagal mengekspor CSV. Coba lagi.');
-    } finally {
-      setIsExporting(false);
-    }
-  };
+      if (latestKeyRef.current !== snapshotKey) return null;
+      return buildSalesByItemExport(exportFrom, exportTo, data.summary, allRows);
+    });
 
   const kpiCards = [
     { label: 'Qty terjual', value: String(summary?.totalQty ?? 0), sub: 'Satuan dasar' },
@@ -273,14 +262,11 @@ export default function SalesByItemReportPage() {
             ))}
           </select>
         </div>
-        <button
-          type="button"
-          onClick={() => void exportCsv()}
-          disabled={!data || isLoading || isError || isExporting}
-          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5" /> {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
-        </button>
+        <ExportMenu
+          onExport={exportReport}
+          disabled={!data || isLoading || isError}
+          busy={exporting !== null}
+        />
       </div>
 
       {isError && !isLoading && (

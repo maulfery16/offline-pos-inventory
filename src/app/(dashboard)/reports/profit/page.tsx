@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Download, Loader2 } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
@@ -15,6 +15,10 @@ import {
   fetchAllProfitProducts,
   fetchAllProfitShifts,
 } from '@/features/reports/profitPrint';
+import { buildProfitExport, isProfitExportCurrent } from '@/features/reports/profitExport';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
 
 interface ReportItem {
   productId: string;
@@ -108,8 +112,15 @@ export default function ProfitReportPage() {
   const [shiftPagination, setShiftPagination] = useState({ total: 0, totalPages: 1 });
   const [productPage, setProductPage] = useState(1);
   const [productPageSize, setProductPageSize] = useState<PageSize>(10);
-  const [isExporting, setIsExporting] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
+  const { exporting, run } = useExportDocument();
+  const loadedKeyRef = useRef<string | null>(null);
+  const filterKey = `${from}|${to}|${branchScope}`;
+  const filterKeyRef = useRef(filterKey);
+
+  useEffect(() => {
+    filterKeyRef.current = filterKey;
+  }, [filterKey]);
 
   const fetchShiftHistory = () => {
     if (sessionInfo?.role !== 'owner') return;
@@ -139,6 +150,7 @@ export default function ProfitReportPage() {
     if (!from || !to) return;
     setIsLoadingReport(true);
     setIsErrorReport(false);
+    const requestKey = `${from}|${to}|${branchScope}`;
     const qs = new URLSearchParams({
       from,
       to,
@@ -151,8 +163,14 @@ export default function ProfitReportPage() {
         if (!res.ok) throw new Error('Non-OK response');
         return res.json();
       })
-      .then((json: ReportData) => setReportData(json))
-      .catch(() => setIsErrorReport(true))
+      .then((json: ReportData) => {
+        setReportData(json);
+        loadedKeyRef.current = requestKey;
+      })
+      .catch(() => {
+        loadedKeyRef.current = null;
+        setIsErrorReport(true);
+      })
       .finally(() => setIsLoadingReport(false));
   };
 
@@ -182,58 +200,71 @@ export default function ProfitReportPage() {
   };
   const basket = trxCount > 0 ? totalRevenue / trxCount : 0;
 
-  const exportCsv = async () => {
-    if (!reportData || !from || !to || isExporting) return;
-    setIsExporting(true);
-    try {
-      const allItems: ReportItem[] = [];
-      let pageNo = 1;
-      let totalPages = 1;
-      do {
-        const qs = new URLSearchParams({
-          from,
-          to,
-          page: String(pageNo),
-          limit: '100',
-        });
-        if (branchScope === 'all') qs.set('branchId', 'all');
-        const res = await apiFetch(`/api/reports/profit?${qs.toString()}`);
-        if (!res.ok) throw new Error('export failed');
-        const chunk = (await res.json()) as ReportData;
-        allItems.push(...chunk.items);
-        totalPages = chunk.pagination?.totalPages ?? 1;
-        pageNo += 1;
-      } while (pageNo <= totalPages);
-      const lines = [
-        ['Tanggal', from + ' s/d ' + to].join(','),
-        ['Total Penjualan', reportData.totalRevenue].join(','),
-        ['Pembulatan', reportData.totalRounding ?? 0].join(','),
-        ['HPP', reportData.totalCOGS].join(','),
-        ['Laba Kotor', reportData.grossProfit].join(','),
-        ['Margin %', reportData.grossMarginPct].join(','),
-        ['Jumlah Transaksi', reportData.transactionCount].join(','),
-        '',
-        'SKU,Nama Produk,Qty,Penjualan,HPP,Laba Kotor',
-        ...allItems.map((item) =>
-          [item.sku, `"${item.productName.replace(/"/g, '""')}"`, item.quantity, item.revenue, item.cogs, item.grossProfit].join(','),
-        ),
-      ];
-      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `laporan-laba-${from}-${to}.csv`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.error('Gagal mengekspor CSV. Coba lagi.');
-    } finally {
-      setIsExporting(false);
+  const exportReport = (format: ExportFormat) => {
+    if (format === 'print') return printReport();
+    const snapshot = reportData;
+    const exportFrom = from;
+    const exportTo = to;
+    const exportBranchScope = branchScope;
+    const exportKey = `${exportFrom}|${exportTo}|${exportBranchScope}`;
+    if (
+      !snapshot ||
+      !exportFrom ||
+      !exportTo ||
+      !isProfitExportCurrent({
+        loadedKey: loadedKeyRef.current,
+        currentKey: exportKey,
+        isLoading: isLoadingReport,
+        isError: isErrorReport,
+        hasData: true,
+      })
+    ) {
+      return Promise.resolve();
     }
+    return run(format, async () => {
+      const allItems = await fetchAllProfitProducts({
+        from: exportFrom,
+        to: exportTo,
+        allBranches: exportBranchScope === 'all',
+      });
+      if (filterKeyRef.current !== exportKey || loadedKeyRef.current !== exportKey) {
+        return null;
+      }
+      return buildProfitExport({
+        from: exportFrom,
+        to: exportTo,
+        totalRevenue: snapshot.totalRevenue,
+        totalRounding: snapshot.totalRounding ?? 0,
+        totalCOGS: snapshot.totalCOGS,
+        grossProfit: snapshot.grossProfit,
+        grossMarginPct: snapshot.grossMarginPct,
+        transactionCount: snapshot.transactionCount,
+        items: allItems,
+      });
+    });
   };
 
   const printReport = async () => {
-    if (!reportData || !from || !to || isPrinting) return;
+    const snapshot = reportData;
+    const exportFrom = from;
+    const exportTo = to;
+    const exportBranchScope = branchScope;
+    const exportKey = `${exportFrom}|${exportTo}|${exportBranchScope}`;
+    if (
+      !snapshot ||
+      !exportFrom ||
+      !exportTo ||
+      isPrinting ||
+      !isProfitExportCurrent({
+        loadedKey: loadedKeyRef.current,
+        currentKey: exportKey,
+        isLoading: isLoadingReport,
+        isError: isErrorReport,
+        hasData: true,
+      })
+    ) {
+      return;
+    }
     setIsPrinting(true);
     // Open before fetching so the browser treats the new tab as part of the click gesture.
     const win = window.open('', '_blank', 'width=1100,height=800');
@@ -244,19 +275,27 @@ export default function ProfitReportPage() {
     }
     try {
       const [allProducts, allShifts] = await Promise.all([
-        fetchAllProfitProducts({ from, to, allBranches: branchScope === 'all' }),
-        fetchAllProfitShifts({ allBranches: branchScope === 'all' }),
+        fetchAllProfitProducts({
+          from: exportFrom,
+          to: exportTo,
+          allBranches: exportBranchScope === 'all',
+        }),
+        fetchAllProfitShifts({ allBranches: exportBranchScope === 'all' }),
       ]);
+      if (filterKeyRef.current !== exportKey || loadedKeyRef.current !== exportKey) {
+        win.close();
+        return;
+      }
       const html = buildProfitSheetHtml({
-        from,
-        to,
-        scopeLabel: branchScope === 'all' ? 'Semua cabang' : 'Cabang ini',
-        totalRevenue,
-        totalRounding,
-        totalCOGS,
-        grossProfit,
-        grossMarginPct: reportData.grossMarginPct,
-        transactionCount: trxCount,
+        from: exportFrom,
+        to: exportTo,
+        scopeLabel: exportBranchScope === 'all' ? 'Semua cabang' : 'Cabang ini',
+        totalRevenue: snapshot.totalRevenue,
+        totalRounding: snapshot.totalRounding ?? 0,
+        totalCOGS: snapshot.totalCOGS,
+        grossProfit: snapshot.grossProfit,
+        grossMarginPct: snapshot.grossMarginPct,
+        transactionCount: snapshot.transactionCount,
         products: allProducts,
         shifts: allShifts,
       });
@@ -341,18 +380,11 @@ export default function ProfitReportPage() {
           </label>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void exportCsv()} disabled={!reportData || isExporting} className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer">
-            <Download className="w-3.5 h-3.5" /> {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void printReport()}
-            disabled={!reportData || isPrinting}
-            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
-          >
-            {isPrinting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {isPrinting ? 'Menyiapkan…' : 'Cetak'}
-          </button>
+          <ExportMenu
+            onExport={exportReport}
+            disabled={!reportData || isLoadingReport || isErrorReport}
+            busy={exporting !== null || isPrinting}
+          />
         </div>
       </div>
 

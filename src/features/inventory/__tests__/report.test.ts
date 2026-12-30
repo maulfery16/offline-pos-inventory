@@ -19,6 +19,7 @@ describe('buildInventoryReportCsv', () => {
       { from: '2026-12-01', to: '2026-12-31' },
     );
     expect(csv.split('\n')[1]).toContain('Saldo awal');
+    expect(csv).toContain('Produk;SKU;Saldo awal');
     expect(csv).toContain('"Gula, ""Premium"""');
   });
 });

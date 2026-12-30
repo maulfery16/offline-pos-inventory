@@ -1,15 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Download, Info, RefreshCw } from 'lucide-react';
-import { toast } from 'sonner';
+import { Info, RefreshCw } from 'lucide-react';
 import { cn, formatIDR } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
 import { useRequireAuth } from '@/core/auth/useRequireAuth';
 import { TablePagination } from '@/shared/components/ui/table-pagination';
 import type { PageSize, PaginationMeta } from '@/shared/utils/pagination';
 import { applyDateChange, defaultReportRange } from '@/features/reports/reportRange';
-import { buildPurchaseCsv } from '@/features/reports/purchaseCsv';
+import { buildPurchaseExport } from '@/features/reports/purchaseCsv';
+import { ExportMenu } from '@/shared/components/ExportMenu';
+import type { ExportFormat } from '@/shared/export/browser';
+import { useExportDocument } from '@/shared/export/useExportDocument';
 
 interface SupplierRow {
   supplierId: string;
@@ -75,8 +77,8 @@ export default function PurchaseReportPage() {
   const [data, setData] = useState<PurchaseReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
   const [tick, setTick] = useState(0);
+  const { exporting, run } = useExportDocument();
 
   const [supplierPageSize, setSupplierPageSize] = useState<PageSize>(10);
   const [itemPageSize, setItemPageSize] = useState<PageSize>(10);
@@ -162,10 +164,9 @@ export default function PurchaseReportPage() {
     totalPages: 1,
   };
 
-  const exportCsv = async () => {
-    if (!data || isError || isExporting) return;
-    setIsExporting(true);
-    try {
+  const exportReport = (format: ExportFormat) =>
+    run(format, async () => {
+      if (!data || isError) return null;
       const allItems: ItemRow[] = [];
       let pageNo = 1;
       let totalPages = 1;
@@ -178,31 +179,19 @@ export default function PurchaseReportPage() {
         });
         if (data.branchId === null) qs.set('branchId', 'all');
         const res = await apiFetch(`/api/reports/purchase?${qs.toString()}`);
-        if (!res.ok) throw new Error('export failed');
+        if (!res.ok) throw new Error('Gagal mengekspor laporan. Coba lagi.');
         const chunk = (await res.json()) as PurchaseReport;
         allItems.push(...chunk.perItem);
         totalPages = chunk.pagination?.items.totalPages ?? 1;
         pageNo += 1;
       } while (pageNo <= totalPages);
-      const csv = buildPurchaseCsv({
+      return buildPurchaseExport({
         from: data.from,
         to: data.to,
         summary: data.summary,
         perItem: allItems,
       });
-      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `laporan-pembelian-${data.from}-${data.to}.csv`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.error('Gagal mengekspor CSV. Coba lagi.');
-    } finally {
-      setIsExporting(false);
-    }
-  };
+    });
 
   const tableSection = (
     title: string,
@@ -300,14 +289,11 @@ export default function PurchaseReportPage() {
             />
           </label>
         </div>
-        <button
-          type="button"
-          onClick={() => void exportCsv()}
-          disabled={!data || isLoading || isError || isExporting}
-          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-[13px] font-medium bg-white border border-[#cbd2dc] rounded-[8px] hover:border-[#0f6d5f] disabled:opacity-50 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5" /> {isExporting ? 'Mengekspor…' : 'Ekspor CSV'}
-        </button>
+        <ExportMenu
+          onExport={exportReport}
+          disabled={!data || isLoading || isError}
+          busy={exporting !== null}
+        />
       </div>
 
       {isError && !isLoading && (

@@ -1,8 +1,9 @@
 /**
- * Builds the inventory report CSV export.
+ * Builds export data for the inventory report.
  */
 
-import { escapeCsvCell } from '@/shared/utils/csv';
+import { serializeCsv } from '@/shared/export/document';
+import type { ExportDocument } from '@/shared/export/document';
 
 export interface InventoryReportCsvRow {
   productName: string;
@@ -15,38 +16,41 @@ export interface InventoryReportCsvRow {
   outValue: number;
 }
 
-function cell(value: string | number): string {
-  return escapeCsvCell(value);
+/** Builds the shared export document for the inventory report. */
+export function buildInventoryReportExport(
+  rows: InventoryReportCsvRow[],
+  meta: { from: string; to: string },
+): ExportDocument {
+  const heading = `Laporan persediaan ${meta.from} s/d ${meta.to}`;
+  return {
+    title: heading,
+    filename: `laporan-persediaan-${meta.from}-${meta.to}`,
+    sections: [
+      {
+        heading,
+        headers: [
+          'Produk', 'SKU', 'Saldo awal', 'Masuk', 'Keluar', 'Saldo akhir',
+          'Nilai masuk', 'Nilai keluar',
+        ],
+        rows: rows.map((row) => [
+          row.productName,
+          row.sku,
+          row.openingQty,
+          row.inQty,
+          row.outQty,
+          row.closingQty,
+          row.inValue,
+          row.outValue,
+        ]),
+      },
+    ],
+  };
 }
 
-/**
- * Builds the inventory report CSV from rows and report date metadata.
- *
- * @param rows - Inventory report rows.
- * @param meta - Report date range.
- * @returns CSV string.
- */
+/** Semicolon-separated CSV for the inventory report. */
 export function buildInventoryReportCsv(
   rows: InventoryReportCsvRow[],
   meta: { from: string; to: string },
 ): string {
-  const header = [
-    'Produk', 'SKU', 'Saldo awal', 'Masuk', 'Keluar', 'Saldo akhir',
-    'Nilai masuk', 'Nilai keluar',
-  ];
-  const lines = rows.map((row) =>
-    [
-      row.productName,
-      row.sku,
-      row.openingQty,
-      row.inQty,
-      row.outQty,
-      row.closingQty,
-      row.inValue,
-      row.outValue,
-    ]
-      .map(cell)
-      .join(','),
-  );
-  return `\uFEFF${[`Laporan persediaan ${meta.from} s/d ${meta.to}`, header.join(','), ...lines].join('\n')}`;
+  return serializeCsv(buildInventoryReportExport(rows, meta));
 }

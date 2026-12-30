@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { escapeCsvCell } from '../csv';
 
 describe('escapeCsvCell', () => {
-  it('guards spreadsheet formulas in strings', () => {
+  it('neutralizes formula-looking text', () => {
     expect(escapeCsvCell('=HYPERLINK("x")')).toMatch(/^"'=/);
     expect(escapeCsvCell('+cmd')).toBe("'+cmd");
     expect(escapeCsvCell('-2')).toBe("'-2");
@@ -10,18 +10,20 @@ describe('escapeCsvCell', () => {
     expect(escapeCsvCell('\tx')).toBe("'\tx");
   });
 
-  it('keeps numbers numeric', () => {
+  it('keeps numeric values numeric', () => {
     expect(escapeCsvCell(-2)).toBe('-2');
     expect(escapeCsvCell(10)).toBe('10');
   });
 
-  it('quotes commas, quotes and newlines', () => {
+  it('quotes delimiters, quotes, and newlines', () => {
     expect(escapeCsvCell('Gula, "Premium"')).toBe('"Gula, ""Premium"""');
+    expect(escapeCsvCell('Gula; Premium')).toBe('"Gula; Premium"');
     expect(escapeCsvCell('a\nb')).toBe('"a\nb"');
   });
 
-  it('leaves plain text untouched', () => {
+  it('keeps plain text and empty values unquoted', () => {
     expect(escapeCsvCell('Gula Pasir')).toBe('Gula Pasir');
     expect(escapeCsvCell(null)).toBe('');
+    expect(escapeCsvCell(undefined)).toBe('');
   });
 });

@@ -1,8 +1,9 @@
 /**
- * Builds CSV export rows for the selling-price history report.
+ * Builds export data for the selling-price history report.
  */
 
-import { escapeCsvCell } from '@/shared/utils/csv';
+import { serializeCsv } from '@/shared/export/document';
+import type { ExportDocument } from '@/shared/export/document';
 import { roundMoney } from '@/shared/utils/currency';
 
 export interface PriceHistoryCsvRow {
@@ -34,37 +35,41 @@ function formatWibDateTime(iso: string): string {
   });
 }
 
-/**
- * Builds the selling-price history CSV for a date range.
- *
- * @param from - Start date.
- * @param to - End date.
- * @param rows - Price-history rows.
- * @returns CSV string.
- */
+/** Builds the shared export document for the price-history report. */
+export function buildPriceHistoryExport(
+  from: string,
+  to: string,
+  rows: PriceHistoryCsvRow[],
+): ExportDocument {
+  return {
+    title: `Riwayat harga jual ${from} s/d ${to}`,
+    filename: `history-harga-jual-${from}-${to}`,
+    sections: [
+      { rows: [['Tanggal', `${from} s/d ${to}`]] },
+      {
+        headers: ['Tanggal', 'SKU', 'Produk', 'Cabang', 'Harga Lama', 'Harga Baru', 'Perubahan', 'Sumber', 'Oleh', 'Referensi'],
+        rows: rows.map((row) => [
+          formatWibDateTime(row.changedAt),
+          row.productSku,
+          row.productName,
+          row.branchName ?? 'Global',
+          row.oldPrice,
+          row.newPrice,
+          roundMoney(row.newPrice - row.oldPrice),
+          SOURCE_LABEL[row.source] ?? row.source,
+          row.changedBy ?? '',
+          row.referenceLabel ?? '',
+        ]),
+      },
+    ],
+  };
+}
+
+/** Semicolon-separated CSV for the price-history report. */
 export function buildPriceHistoryCsv(
   from: string,
   to: string,
   rows: PriceHistoryCsvRow[],
 ): string {
-  const line = (cells: Array<string | number | null>) => cells.map(escapeCsvCell).join(',');
-  return [
-    line(['Tanggal', `${from} s/d ${to}`]),
-    '',
-    line(['Tanggal', 'SKU', 'Produk', 'Cabang', 'Harga Lama', 'Harga Baru', 'Perubahan', 'Sumber', 'Oleh', 'Referensi']),
-    ...rows.map((row) =>
-      line([
-        formatWibDateTime(row.changedAt),
-        row.productSku,
-        row.productName,
-        row.branchName ?? 'Global',
-        row.oldPrice,
-        row.newPrice,
-        roundMoney(row.newPrice - row.oldPrice),
-        SOURCE_LABEL[row.source] ?? row.source,
-        row.changedBy ?? '',
-        row.referenceLabel ?? '',
-      ]),
-    ),
-  ].join('\n');
+  return serializeCsv(buildPriceHistoryExport(from, to, rows));
 }
