@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, startTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -178,12 +178,13 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'da
 }
 
 export default function StockCountPage() {
+  const [now] = useState(() => Date.now());
   const router = useRouter();
 
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
     const role = decodeSessionRole();
-    if (role === 'admin' || role === 'owner') setIsAdmin(true);
+    if (role === 'admin' || role === 'owner') startTransition(() => setIsAdmin(true));
     else router.replace('/inventory');
   }, [router]);
 
@@ -236,7 +237,7 @@ export default function StockCountPage() {
   }, [search]);
 
   useEffect(() => {
-    setPage(1);
+    startTransition(() => setPage(1));
   }, [filter, categoryFilter, rackFilter]);
 
   const {
@@ -261,7 +262,7 @@ export default function StockCountPage() {
 
   useEffect(() => {
     if (rows.length === 0) return;
-    setKnownRows((prev) => {
+    startTransition(() => setKnownRows((prev) => {
       let changed = false;
       const next = { ...prev };
       for (const row of rows) {
@@ -271,7 +272,7 @@ export default function StockCountPage() {
         }
       }
       return changed ? next : prev;
-    });
+    }));
   }, [rows]);
 
   const knownRowList = useMemo(() => Object.values(knownRows), [knownRows]);
@@ -869,7 +870,7 @@ export default function StockCountPage() {
                             <p className="m-0 text-[13px] tabular-nums text-[#182230]">{row.batchNumber || 'Tanpa nomor'}</p>
                             <p className={cn(
                               'm-0 mt-0.5 text-xs',
-                              row.expiryDate && row.expiryDate.getTime() < Date.now() ? 'font-medium text-[#a52b22]' : 'text-[#5a6675]',
+                              row.expiryDate && row.expiryDate.getTime() < now ? 'font-medium text-[#a52b22]' : 'text-[#5a6675]',
                             )}>
                               {row.expiryDate ? `Exp ${formatDate(row.expiryDate)}` : 'Tanpa kedaluwarsa'}
                             </p>

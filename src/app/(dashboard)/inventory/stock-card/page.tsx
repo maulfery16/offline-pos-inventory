@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, startTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, BookOpen, Loader2 } from 'lucide-react';
@@ -49,7 +49,7 @@ export default function StockCardPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
     const role = decodeSessionRole();
-    if (role === 'admin' || role === 'owner') setIsAdmin(true);
+    if (role === 'admin' || role === 'owner') startTransition(() => setIsAdmin(true));
     else router.replace('/inventory');
   }, [router]);
 
@@ -64,7 +64,7 @@ export default function StockCardPage() {
   const [pageSize, setPageSize] = useState<PageSize>(10);
 
   useEffect(() => {
-    setPage(1);
+    startTransition(() => setPage(1));
   }, [productId, from, to]);
 
   useKeyboardScanner((rawCode) => {
@@ -84,7 +84,7 @@ export default function StockCardPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const requested = params.get('product');
-    if (requested) setProductId(requested);
+    if (requested) startTransition(() => setProductId(requested));
   }, []);
 
   useEffect(() => {
@@ -102,12 +102,14 @@ export default function StockCardPage() {
 
   useEffect(() => {
     if (!productId) {
-      setData(null);
+      startTransition(() => setData(null));
       return;
     }
     let cancelled = false;
-    setIsLoading(true);
-    setError('');
+    startTransition(() => {
+      setIsLoading(true);
+      setError('');
+    });
     const params = new URLSearchParams({
       productId,
       page: String(page),

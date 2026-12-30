@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, startTransition } from 'react';
 import { Info, RefreshCw } from 'lucide-react';
 import { cn, formatIDR } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
@@ -88,17 +88,21 @@ export default function PurchaseReportPage() {
   const [returnPage, setReturnPage] = useState(1);
 
   useEffect(() => {
-    setSupplierPage(1);
-    setItemPage(1);
-    setReturnPage(1);
-    setData(null);
+    startTransition(() => {
+      setSupplierPage(1);
+      setItemPage(1);
+      setReturnPage(1);
+      setData(null);
+    });
   }, [from, to, branchScope]);
 
   useEffect(() => {
     if (sessionInfo?.role !== 'owner' || !from || !to) return;
     const controller = new AbortController();
-    setIsLoading(true);
-    setIsError(false);
+    startTransition(() => {
+      setIsLoading(true);
+      setIsError(false);
+    });
     const qs = new URLSearchParams({
       from,
       to,

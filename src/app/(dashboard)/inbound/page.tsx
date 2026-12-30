@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, startTransition } from 'react';
 import Link from 'next/link';
-import { useForm, useFieldArray, Controller } from 'react-hook-form';
+import { useForm, useWatch, useFieldArray, Controller } from 'react-hook-form';
 import { zodResolver } from '@/shared/utils/zodResolver';
 import { z } from 'zod';
 import {
@@ -104,31 +104,20 @@ function StatusBadge({ level, text }: { level: string; text: string }) {
 
 export default function InboundPage() {
   const [isSaving, setIsSaving] = useState(false);
-  const [isOwner, setIsOwner] = useState(false);
+  const [isOwner] = useState(() => decodeSessionRole() === 'owner');
   const currentBranchId =
     getSessionInfo()?.branchId ?? '';
   const requestIdRef = useRef(crypto.randomUUID());
   const [showMobileSummary, setShowMobileSummary] = useState(false);
 
   // ─── RHF ────────────────────────────────────────────────────────────────────
-  const { register, handleSubmit, control, setError, setValue, reset, watch, formState: { errors } } =
+  const { register, handleSubmit, control, setError, setValue, reset, getValues, formState: { errors } } =
     useForm<InboundFormValues>({
       resolver: zodResolver(inboundFormSchema),
       defaultValues: blankReceipt(),
     });
 
   const { fields, append, remove } = useFieldArray({ control, name: 'lines' });
-
-  useEffect(() => {
-    setIsOwner(decodeSessionRole() === 'owner');
-    if (currentBranchId) {
-      setValue('warehouse', currentBranchId);
-      setSelectedWarehouseOption({
-        value: currentBranchId,
-        label: getTenantInfo()?.branchName ?? 'Cabang ini',
-      });
-    }
-  }, [currentBranchId, setValue]);
 
   const [linesMeta, setLinesMeta] = useState<LineMeta[]>([]);
 
@@ -141,10 +130,23 @@ export default function InboundPage() {
   const [selectedWarehouseOption, setSelectedWarehouseOption] =
     useState<SearchableSelectOption | null>(null);
 
+  useEffect(() => {
+    if (!currentBranchId) return;
+    startTransition(() => {
+      setValue('warehouse', currentBranchId);
+      setSelectedWarehouseOption({
+        value: currentBranchId,
+        label: getTenantInfo()?.branchName ?? 'Cabang ini',
+      });
+    });
+  }, [currentBranchId, setValue]);
+
+
   // ─── Derived totals ─────────────────────────────────────────────────────────
-  const watchedLines = watch('lines') ?? [];
-  const headerDiscount = Number(watch('discount')) || 0;
-  const freightCost = Number(watch('freight')) || 0;
+  const watchedLines = useWatch({ control, name: 'lines' }) ?? [];
+  const headerDiscount = Number(useWatch({ control, name: 'discount' })) || 0;
+  const freightCost = Number(useWatch({ control, name: 'freight' })) || 0;
+  const watchedWarehouse = useWatch({ control, name: 'warehouse' });
   const receiptCosts = allocateReceiptCosts(
     watchedLines.map((line, i) => {
       const meta = linesMeta[i];
@@ -350,7 +352,7 @@ export default function InboundPage() {
   });
 
   const handleConfirmSave = async () => {
-    const data = watch();
+    const data = getValues();
     setIsSaving(true);
     try {
       const payload = {
@@ -403,7 +405,7 @@ export default function InboundPage() {
   };
 
   // ─── Sidebar content (desktop + mobile drawer) ───────────────────────────────
-  const SidebarContent = () => (
+  const sidebarContent = (
     <>
       <section className="bg-white border border-[#e2e6ec] rounded-[14px]">
         <div className="p-4 border-b border-[#e2e6ec]">
@@ -520,7 +522,7 @@ export default function InboundPage() {
             </div>
             <div className="hidden sm:block p-4 border border-[#e2e6ec] rounded-[10px] bg-white">
               <span className="text-xs text-[#5a6675]">Gudang tujuan</span>
-              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{selectedWarehouseOption?.label || watch('warehouse') || <span className="text-[#8a94a3] font-normal">—</span>}</p>
+              <p className="m-0 mt-0.5 text-[15px] font-bold truncate leading-tight">{selectedWarehouseOption?.label || watchedWarehouse || <span className="text-[#8a94a3] font-normal">—</span>}</p>
               <span className="text-xs text-[#5a6675]">Dari form</span>
             </div>
           </section>
@@ -946,7 +948,7 @@ export default function InboundPage() {
 
         {/* ── Sidebar — only at xl (≥ 1280px) ────────────────────────────────── */}
         <aside className="hidden xl:grid gap-4 content-start sticky top-[76px]">
-          <SidebarContent />
+          {sidebarContent}
           <button
             type="button"
             onClick={() => void onSave()}
@@ -963,7 +965,7 @@ export default function InboundPage() {
         {showMobileSummary && (
           <div className="bg-white border-t border-[#e2e6ec] max-h-[60vh] overflow-y-auto">
             <div className="p-4 grid gap-4">
-              <SidebarContent />
+              {sidebarContent}
             </div>
           </div>
         )}

@@ -1,9 +1,9 @@
 /** Feature: master-customers */
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, startTransition } from 'react';
 import { useRouter, useParams } from 'next/navigation';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, useWatch, Controller } from 'react-hook-form';
 import { zodResolver } from '@/shared/utils/zodResolver';
 import { PatternFormat } from 'react-number-format';
 import { toast } from 'sonner';
@@ -52,9 +52,9 @@ export default function EditCustomerPage() {
     if (role !== 'admin' && role !== 'owner') {
       router.replace('/');
     } else {
-      setIsAdmin(true);
+      startTransition(() => setIsAdmin(true));
     }
-    setRoleChecked(true);
+    startTransition(() => setRoleChecked(true));
   }, [router]);
 
   // --- Record state ---------------------------------------------------------
@@ -77,7 +77,6 @@ export default function EditCustomerPage() {
     handleSubmit,
     control,
     setValue,
-    watch,
     reset,
     setError,
     formState: { errors },
@@ -98,10 +97,10 @@ export default function EditCustomerPage() {
   });
 
   // --- Region values --------------------------------------------------------
-  const provinceId = watch('provinceId') ?? null;
-  const regencyId = watch('regencyId') ?? null;
-  const districtId = watch('districtId') ?? null;
-  const villageId = watch('villageId') ?? null;
+  const provinceId = useWatch({ control, name: 'provinceId' }) ?? null;
+  const regencyId = useWatch({ control, name: 'regencyId' }) ?? null;
+  const districtId = useWatch({ control, name: 'districtId' }) ?? null;
+  const villageId = useWatch({ control, name: 'villageId' }) ?? null;
 
   // --- Conditional discount type -------------------------------------------
   const groupHasDiscount = selectedGroupDiscount > 0;
@@ -121,8 +120,10 @@ export default function EditCustomerPage() {
     abortRef.current = new AbortController();
     const signal = abortRef.current.signal;
 
-    setRecordLoading(true);
-    setRecordNotFound(false);
+    startTransition(() => {
+      setRecordLoading(true);
+      setRecordNotFound(false);
+    });
 
     (async () => {
       try {

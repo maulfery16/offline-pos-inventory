@@ -1,5 +1,5 @@
 'use client';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, startTransition } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@/shared/utils/zodResolver';
 import { toast } from 'sonner';
@@ -53,7 +53,7 @@ export default function UsersPage() {
   const [branchId, setBranchId] = useState('');
 
   useEffect(() => {
-    if (!branchId && auth?.branchId) setBranchId(auth.branchId);
+    if (!branchId && auth?.branchId) startTransition(() => setBranchId(auth.branchId));
   }, [auth?.branchId, branchId]);
   const [deactivating, setDeactivating] = useState<string | null>(null);
   const [activating, setActivating] = useState<string | null>(null);
@@ -113,7 +113,9 @@ export default function UsersPage() {
   );
 
   useEffect(() => {
-    void fetchUsers();
+    startTransition(() => {
+      void fetchUsers();
+    });
   }, [fetchUsers]);
 
   const switchRole = (next: UserRoleTab) => {

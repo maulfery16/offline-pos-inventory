@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import {useCallback, useEffect, useState, startTransition } from 'react';
 import { apiFetch } from '@/core/auth/client';
 import type { PaginationMeta } from '@/shared/utils/pagination';
 
@@ -80,7 +80,9 @@ export function useCustomerGroups({
   }, [page, limit]);
 
   useEffect(() => {
-    void refetch();
+    startTransition(() => {
+      void refetch();
+    });
   }, [refetch]);
 
   return { groups, pagination, isLoading, error, refetch };

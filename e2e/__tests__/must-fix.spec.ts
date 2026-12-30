@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import * as XLSX from 'xlsx';
+import writeXlsxFile from 'write-excel-file/node';
 
 const TENANT_CODE = process.env.E2E_TENANT_CODE ?? 'RBBL';
 const BRANCH_CODE = process.env.E2E_BRANCH_CODE ?? 'BGBGN';
@@ -570,17 +570,17 @@ test('products page downloads import template and imports an Excel file', async 
 
   const sku = `E2EIMP-${stamp}`;
   const name = `Produk Import E2E ${stamp}`;
-  const ws = XLSX.utils.aoa_to_sheet([
+  const buffer = await writeXlsxFile(
     [
-      'Kode Item', 'Barcode', 'Nama Item', 'Jenis', 'Merek', 'Rak',
-      'Tipe Item', 'Konversi', 'Satuan', 'Harga Pokok', 'Harga Jual',
-      'Lacak Kedaluwarsa', 'Keterangan',
+      [
+        'Kode Item', 'Barcode', 'Nama Item', 'Jenis', 'Merek', 'Rak',
+        'Tipe Item', 'Konversi', 'Satuan', 'Harga Pokok', 'Harga Jual',
+        'Lacak Kedaluwarsa', 'Keterangan',
+      ],
+      [sku, '', name, '', '', '', 'INV', 1, 'PCS', 1000, 1500, 'tidak', 'E2E import'],
     ],
-    [sku, '', name, '', '', '', 'INV', 1, 'PCS', 1000, 1500, 'tidak', 'E2E import'],
-  ]);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Produk');
-  const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    { sheet: 'Produk' },
+  ).toBuffer();
 
   await page.locator('input[type="file"]').setInputFiles({
     name: 'produk-uji.xlsx',

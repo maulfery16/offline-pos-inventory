@@ -1,8 +1,8 @@
 /** Feature: master-customers, Task 9.1 */
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { useForm, Controller } from 'react-hook-form';
+import { useEffect, useRef, useState, startTransition } from 'react';
+import { useForm, useWatch, Controller } from 'react-hook-form';
 import { zodResolver } from '@/shared/utils/zodResolver';
 import { PatternFormat } from 'react-number-format';
 import { toast } from 'sonner';
@@ -92,7 +92,6 @@ export function CustomerFormDialog({
     handleSubmit,
     control,
     setValue,
-    watch,
     reset,
     setError,
     formState: { errors },
@@ -113,17 +112,19 @@ export function CustomerFormDialog({
   });
 
   // --- Region value for RegionCascadeSearchable -----------------------------
-  const provinceId = watch('provinceId') ?? null;
-  const regencyId = watch('regencyId') ?? null;
-  const districtId = watch('districtId') ?? null;
-  const villageId = watch('villageId') ?? null;
+  const provinceId = useWatch({ control, name: 'provinceId' }) ?? null;
+  const regencyId = useWatch({ control, name: 'regencyId' }) ?? null;
+  const districtId = useWatch({ control, name: 'districtId' }) ?? null;
+  const villageId = useWatch({ control, name: 'villageId' }) ?? null;
 
   // --- On open: hydrate form or fetch next-code ----------------------------
   useEffect(() => {
     if (!open) {
       // Reset state when dialog closes
-      setSubmitError(null);
-      setRecordDeleted(false);
+      startTransition(() => {
+        setSubmitError(null);
+        setRecordDeleted(false);
+      });
       return;
     }
 
@@ -175,8 +176,10 @@ export function CustomerFormDialog({
       });
 
       // Fetch next code
-      setNextCodeLoading(true);
-      setNextCode('');
+      startTransition(() => {
+        setNextCodeLoading(true);
+        setNextCode('');
+      });
       (async () => {
         try {
           const res = await apiFetch('/api/customers/next-code', { signal });

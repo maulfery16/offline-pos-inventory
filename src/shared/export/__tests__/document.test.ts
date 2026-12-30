@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import * as XLSX from 'xlsx';
+import { readSheet } from 'read-excel-file/node';
 import { buildPrintHtml } from '../print';
 import { serializeCsv, spreadsheetRows, type ExportDocument } from '../document';
 import { buildXlsxArrayBuffer } from '../xlsx';
@@ -132,15 +132,13 @@ describe('buildPrintHtml', () => {
 });
 
 describe('buildXlsxArrayBuffer', () => {
-  it('writes numeric cells as numbers and adds column widths', () => {
-    const buffer = buildXlsxArrayBuffer(sampleDocument);
-    const workbook = XLSX.read(buffer, { type: 'array', cellStyles: true });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    expect(sheet.A1.v).toBe('Tanggal');
-    expect(sheet.A4.v).toBe('Produk');
-    expect(sheet.A5.v).toBe('Gula; Premium');
-    expect(sheet.B5.v).toBe(4);
-    expect(sheet.B5.t).toBe('n');
-    expect(Array.isArray(sheet['!cols'])).toBe(true);
+  it('writes numeric cells as numbers under the sanitized sheet title', async () => {
+    const buffer = await buildXlsxArrayBuffer(sampleDocument);
+    const rows = await readSheet(buffer, 'Laporan uji <aman>');
+    expect(rows[0]).toEqual(['Tanggal', '2026-12-01 s/d 2026-12-31']);
+    expect(rows[1]).toEqual(['Catatan', '=SUM(1,2)']);
+    expect(rows[3]).toEqual(['Produk', 'Qty']);
+    expect(rows[4]).toEqual(['Gula; Premium', 4]);
+    expect(rows[5]).toEqual(['<script>alert(1)</script>', 2]);
   });
 });

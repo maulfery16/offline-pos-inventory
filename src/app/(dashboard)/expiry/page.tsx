@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, startTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ShieldAlert, ArrowDownNarrowWide, Lock, Bell, Calculator, History } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
@@ -106,13 +106,15 @@ export default function ExpiryPage() {
   const { exporting, run } = useExportDocument();
 
   useEffect(() => {
-    setPage(1);
+    startTransition(() => setPage(1));
   }, [range, sort]);
 
   useEffect(() => {
     const controller = new AbortController();
-    setIsLoading(true);
-    setError(null);
+    startTransition(() => {
+      setIsLoading(true);
+      setError(null);
+    });
     const params = new URLSearchParams({
       page: String(page),
       limit: String(pageSize),

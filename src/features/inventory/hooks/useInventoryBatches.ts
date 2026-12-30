@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {useCallback, useEffect, useRef, useState, startTransition } from 'react';
 import { apiFetch } from '@/core/auth/client';
 import type { PaginationMeta } from '@/shared/utils/pagination';
 
@@ -89,8 +89,10 @@ export function useInventoryBatches({
     if (!enabled) return;
     const current = ++requestId.current;
     const controller = new AbortController();
-    setIsLoading(true);
-    setError(null);
+    startTransition(() => {
+      setIsLoading(true);
+      setError(null);
+    });
 
     const params = new URLSearchParams({
       page: String(page),

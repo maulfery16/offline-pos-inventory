@@ -1,7 +1,7 @@
 /** Shared layout for account pages (users, account security). */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, startTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSessionToken, getDeviceToken, getSessionInfo, decodeSessionToken } from '@/core/auth/client';
 import type { JWTPayload } from '@/core/auth/types';
@@ -28,7 +28,7 @@ export default function AccountLayout({
       return;
     }
 
-    setReady(true);
+    startTransition(() => setReady(true));
   }, [router]);
 
   if (!ready) return null;

@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, startTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, useWatch, Controller } from 'react-hook-form';
 import { zodResolver } from '@/shared/utils/zodResolver';
 import { Store, Eye, EyeOff, Check, AlertCircle, Tablet } from 'lucide-react';
 import { AsyncSearchableSelect } from '@/shared/components/ui/async-searchable-select';
@@ -17,6 +17,22 @@ type Role = 'kasir' | 'admin' | 'owner';
 // Cashier options are loaded from the API in useEffect
 
 
+const persistSession = (data: {
+  role: string;
+  userName?: string;
+  userId?: string;
+  branchId?: string;
+  tenantId?: string;
+  deviceId?: string;
+  expiresAt?: number;
+}) => {
+  clearSessionToken();
+  setSessionInfo({
+    ...data,
+    expiresAt: data.expiresAt ?? Date.now() + 8 * 60 * 60 * 1000,
+  });
+};
+
 export default function LoginPage() {
   const router = useRouter();
   const [selectedRole, setSelectedRole] = useState<Role>('kasir');
@@ -30,7 +46,9 @@ export default function LoginPage() {
   const [deviceToken, setDeviceTokenState] = useState<string | null>(null);
   const [storedTenantInfo, setStoredTenantInfo] = useState<ReturnType<typeof getTenantInfo>>(null);
   // Re-read tenant info after hydration (localStorage unavailable during SSR)
-  useEffect(() => { setStoredTenantInfo(getTenantInfo()); }, []);
+  useEffect(() => {
+    startTransition(() => setStoredTenantInfo(getTenantInfo()));
+  }, []);
   // Legacy tenantInfo may lack deviceBranchName; resolve it from the registered device branch once.
   useEffect(() => {
     const token = deviceToken;
@@ -79,20 +97,19 @@ export default function LoginPage() {
     handleSubmit: handleSubmitAdmin,
     control: controlAdmin,
     setValue: setAdminValue,
-    watch: watchAdmin,
     formState: { errors: adminErrors },
   } = useForm<AdminLoginForm>({
     resolver: zodResolver(adminLoginSchema),
     defaultValues: { rememberDevice: true, branch: '' },
   });
 
-  const pinRef = useRef('');
-  useEffect(() => { pinRef.current = pin; }, [pin]);
 
   useEffect(() => {
     const token = getDeviceToken();
-    setDeviceTokenState(token);
-    if (!token) setShowRegister(true);
+    startTransition(() => {
+      setDeviceTokenState(token);
+      if (!token) setShowRegister(true);
+    });
   }, []);
 
   const handleRegisterDevice = handleSubmitReg(async (data: DeviceRegistrationForm) => {
@@ -138,24 +155,8 @@ export default function LoginPage() {
   const pinInputRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
-  const persistSession = (data: {
-    role: string;
-    userName?: string;
-    userId?: string;
-    branchId?: string;
-    tenantId?: string;
-    deviceId?: string;
-    expiresAt?: number;
-  }) => {
-    clearSessionToken();
-    setSessionInfo({
-      ...data,
-      expiresAt: data.expiresAt ?? Date.now() + 8 * 60 * 60 * 1000,
-    });
-  };
-
   const onCashierSubmit = handleSubmitCashier(async (data) => {
-    const currentPin = pinRef.current;
+    const currentPin = pin;
     if (currentPin.length < 4) {
       setCashierError('pin', { type: 'manual', message: 'PIN harus 4–6 digit angka.' });
       return;
@@ -270,7 +271,8 @@ export default function LoginPage() {
   };
 
   // Filter branches by role: admin is locked to the device branch.
-  const adminBranch = watchAdmin('branch');
+  const adminBranch = useWatch({ control: controlAdmin, name: 'branch' });
+  const rememberDevice = useWatch({ control: controlAdmin, name: 'rememberDevice' });
   const deviceBranchId = (() => {
     if (!deviceToken) return '';
     const payload = decodeSessionToken<{ branchId?: string }>(deviceToken);
@@ -625,7 +627,7 @@ export default function LoginPage() {
                     />
                     <span>Ingat perangkat ini selama 30 hari</span>
                   </label>
-                  {watchAdmin('rememberDevice') && storedTenantInfo && (
+                  {rememberDevice && storedTenantInfo && (
                     <p className="m-0 text-xs text-[#5a6675]">Perangkat terdaftar di cabang {storedTenantInfo.deviceBranchName ?? storedTenantInfo.branchName}.</p>
                   )}
                 </div>

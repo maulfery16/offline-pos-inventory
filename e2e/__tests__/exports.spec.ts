@@ -1,10 +1,20 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import * as XLSX from 'xlsx';
+import { readSheet } from 'read-excel-file/node';
 
 const TENANT_CODE = process.env.E2E_TENANT_CODE ?? 'RBBL';
 const BRANCH_CODE = process.env.E2E_BRANCH_CODE ?? 'BGBGN';
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'admin123';
+
+// read-excel-file pads every row to the sheet's widest row with nulls.
+async function readRows(path: string) {
+  const rows = await readSheet(await readFile(path));
+  return rows.map((row) => {
+    const cells = [...row];
+    while (cells.length > 0 && cells[cells.length - 1] === null) cells.pop();
+    return cells;
+  });
+}
 
 async function registerAndLoginOwner(page: Page, deviceName: string) {
   await page.goto('/login');
@@ -77,9 +87,7 @@ test('owner downloads transaction history as CSV and XLSX and prints/PDF view', 
 
   const xlsx = await downloadWithMenu(page, /Excel \(\.xlsx\)/);
   expect(xlsx.filename).toMatch(/^riwayat-transaksi-.*\.xlsx$/);
-  const workbook = XLSX.read(await readFile(xlsx.path), { type: 'buffer' });
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 });
+  const rows = await readRows(xlsx.path);
   expect(rows[0]).toEqual(['Tanggal', 'Semua tanggal']);
   expect(rows.some((row) => row.includes('Struk'))).toBe(true);
 
@@ -116,9 +124,7 @@ test('owner downloads cash report CSV/XLSX and prints one titled sheet', async (
 
   const xlsx = await downloadWithMenu(page, /Excel \(\.xlsx\)/);
   expect(xlsx.filename).toMatch(/^laporan-kas-.*\.xlsx$/);
-  const workbook = XLSX.read(await readFile(xlsx.path), { type: 'buffer' });
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 });
+  const rows = await readRows(xlsx.path);
   const openingRow = rows.find((row) => row[0] === 'Kas awal');
   expect(typeof openingRow?.[1]).toBe('number');
   expect(rows.some((row) => row.includes('Jumlah'))).toBe(true);
@@ -151,9 +157,7 @@ test('owner exports stock overview with the active tab and numeric XLSX cells', 
 
   const xlsx = await downloadWithMenu(page, /Excel \(\.xlsx\)/);
   expect(xlsx.filename).toMatch(/^stok-cabang-all-\d{4}-\d{2}-\d{2}\.xlsx$/);
-  const workbook = XLSX.read(await readFile(xlsx.path), { type: 'buffer' });
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 });
+  const rows = await readRows(xlsx.path);
   const headerIndex = rows.findIndex((row) => row.includes('Tersedia'));
   expect(headerIndex).toBeGreaterThanOrEqual(0);
   expect(
@@ -210,9 +214,7 @@ test('owner exports expiry batches with the active range and sort', async ({ bro
 
   const xlsx = await downloadWithMenu(page, /Excel \(\.xlsx\)/);
   expect(xlsx.filename).toMatch(/^laporan-kedaluwarsa-all-.*\.xlsx$/);
-  const workbook = XLSX.read(await readFile(xlsx.path), { type: 'buffer' });
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 });
+  const rows = await readRows(xlsx.path);
   expect(rows[0]).toEqual(['Cabang', expect.any(String)]);
   expect(rows.some((row) => row.includes('Kedaluwarsa'))).toBe(true);
 

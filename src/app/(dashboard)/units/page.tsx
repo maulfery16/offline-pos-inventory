@@ -237,6 +237,32 @@ function InlineNewRow({
 // SatuanPage
 // ---------------------------------------------------------------------------
 
+function AddButton({
+  onClick,
+  disabled,
+  className,
+}: {
+  onClick: () => void;
+  disabled: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        'flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-white bg-[#0f6d5f] transition-opacity hover:opacity-90 active:opacity-80',
+        'disabled:cursor-not-allowed disabled:opacity-50',
+        className,
+      )}
+    >
+      <PlusCircle className="h-4 w-4" />
+      Tambah Satuan
+    </button>
+  );
+}
+
 export default function UnitsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
@@ -410,20 +436,6 @@ export default function UnitsPage() {
   // Add Unit button — shared between header and empty state
   // -------------------------------------------------------------------------
 
-  const AddButton = ({ className }: { className?: string }) => (
-    <button
-      onClick={handleStartAdd}
-      disabled={isAnyActive}
-      className={cn(
-        'flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-white bg-[#0f6d5f] transition-opacity hover:opacity-90 active:opacity-80',
-        'disabled:cursor-not-allowed disabled:opacity-50',
-        className,
-      )}
-    >
-      <PlusCircle className="h-4 w-4" />
-      Tambah Satuan
-    </button>
-  );
 
   // -------------------------------------------------------------------------
   // Render
@@ -440,7 +452,7 @@ export default function UnitsPage() {
               Kelola satuan pengukuran (Unit of Measure) untuk produk.
             </p>
           </div>
-          <AddButton />
+          <AddButton onClick={handleStartAdd} disabled={isAnyActive} />
         </div>
 
         {/* Search */}
@@ -483,7 +495,7 @@ export default function UnitsPage() {
             <p className="text-[13px] text-[#8a94a3]">
               Belum ada satuan. Tambahkan satuan pertama.
             </p>
-            <AddButton />
+            <AddButton onClick={handleStartAdd} disabled={isAnyActive} />
           </div>
         ) : filteredUnits.length === 0 && !state.isAddingNew ? (
           /* No match */

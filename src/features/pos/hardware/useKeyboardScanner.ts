@@ -37,7 +37,9 @@ export function useKeyboardScanner(
     ignoreSelector = DEFAULT_IGNORE_SELECTOR,
   } = options;
   const onScanRef = useRef(onScan);
-  onScanRef.current = onScan;
+  useEffect(() => {
+    onScanRef.current = onScan;
+  });
 
   useEffect(() => {
     if (!enabled) return;

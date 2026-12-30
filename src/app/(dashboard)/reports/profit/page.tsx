@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, startTransition } from 'react';
 import { Info, RefreshCw, Clock, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/shared/utils';
@@ -175,12 +175,12 @@ export default function ProfitReportPage() {
   };
 
   useEffect(() => {
-    fetchReport();
+    startTransition(() => fetchReport());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, branchScope, productPage, productPageSize]);
 
   useEffect(() => {
-    fetchShiftHistory();
+    startTransition(() => fetchShiftHistory());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchScope, shiftPage, shiftPageSize]);
 

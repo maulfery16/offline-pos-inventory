@@ -1,7 +1,7 @@
 'use client';
 /** Feature: master-supplier — inbound receipt history */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, startTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, History, Loader2, PackageSearch } from 'lucide-react';
@@ -42,12 +42,14 @@ export default function InboundHistoryPage() {
   useEffect(() => {
     const role = decodeSessionRole();
     if (role === 'admin' || role === 'owner') {
-      setIsAdmin(true);
-      setIsOwner(role === 'owner');
+      startTransition(() => {
+        setIsAdmin(true);
+        setIsOwner(role === 'owner');
+      });
     } else {
       router.replace('/');
     }
-    setRoleChecked(true);
+    startTransition(() => setRoleChecked(true));
   }, [router]);
 
   // --- List state -----------------------------------------------------------
@@ -71,8 +73,10 @@ export default function InboundHistoryPage() {
   useEffect(() => {
     if (!isAdmin) return;
     let cancelled = false;
-    setIsLoading(true);
-    setIsError(false);
+    startTransition(() => {
+      setIsLoading(true);
+      setIsError(false);
+    });
 
     const qs = new URLSearchParams({
       q: debouncedQ,

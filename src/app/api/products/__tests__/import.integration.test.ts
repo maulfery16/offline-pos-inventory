@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SignJWT } from 'jose';
 import { NextRequest } from 'next/server';
-import * as XLSX from 'xlsx';
+import writeXlsxFile, { type Row } from 'write-excel-file/node';
 import fs from 'node:fs';
 import path from 'node:path';
 import { prisma } from '@/core/db/prisma';
@@ -30,11 +30,8 @@ const HEADERS = [
   'Keterangan',
 ];
 
-function workbook(rows: unknown[][]): Buffer {
-  const ws = XLSX.utils.aoa_to_sheet([HEADERS, ...rows]);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Produk');
-  return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+function workbook(rows: Row[]): Promise<Buffer> {
+  return writeXlsxFile([HEADERS, ...rows], { sheet: 'Produk' }).toBuffer();
 }
 
 describe.skipIf(!run)('POST /api/products/import integration', () => {
@@ -60,7 +57,7 @@ describe.skipIf(!run)('POST /api/products/import integration', () => {
     );
   };
 
-  const upload = async (rows: unknown[][]) => uploadBuffer(workbook(rows));
+  const upload = async (rows: Row[]) => uploadBuffer(await workbook(rows));
 
   beforeAll(async () => {
     const tenant = await prisma.tenant.create({

@@ -9,7 +9,7 @@ import { RetailShell } from '@/shared/layouts';
 import { isDeviceRegistered, getSessionToken, getSessionInfo, refreshDeviceTokenIfNeeded, refreshSessionIfNeeded } from '@/core/auth/client';
 import { Loader2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, startTransition } from 'react';
 
 export default function DashboardLayout({
   children,
@@ -21,9 +21,9 @@ export default function DashboardLayout({
 
   useEffect(() => {
     if (isDeviceRegistered() && (getSessionInfo() || getSessionToken())) {
-      setAuthState('authorized');
+      startTransition(() => setAuthState('authorized'));
     } else {
-      setAuthState('redirecting');
+      startTransition(() => setAuthState('redirecting'));
       router.replace('/login');
     }
   }, [router]);

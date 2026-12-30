@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, startTransition } from 'react';
 import { Info, RefreshCw } from 'lucide-react';
 import { cn, formatIDR } from '@/shared/utils';
 import { apiFetch, getSessionInfo } from '@/core/auth/client';
@@ -83,15 +83,19 @@ export default function CashReportPage() {
   const { exporting, run } = useExportDocument();
 
   useEffect(() => {
-    setPage(1);
-    setData(null);
+    startTransition(() => {
+      setPage(1);
+      setData(null);
+    });
   }, [from, to, branchScope]);
 
   useEffect(() => {
     if (sessionInfo?.role !== 'owner' || !from || !to) return;
     const controller = new AbortController();
-    setIsLoading(true);
-    setIsError(false);
+    startTransition(() => {
+      setIsLoading(true);
+      setIsError(false);
+    });
     const qs = new URLSearchParams({
       from,
       to,

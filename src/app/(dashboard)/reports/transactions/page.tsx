@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, startTransition } from 'react';
 import { RefreshCw, Search, Ban } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/core/auth/client';
@@ -96,7 +96,9 @@ export default function TransactionHistoryPage() {
   }, [from, to, authRole, branchScope, page, pageSize, debouncedSearch]);
 
   useEffect(() => {
-    if (authRole === 'owner') void load();
+    startTransition(() => {
+      if (authRole === 'owner') void load();
+    });
   }, [authRole, load]);
 
   const exportReport = (format: ExportFormat) =>

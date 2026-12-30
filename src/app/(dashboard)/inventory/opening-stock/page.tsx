@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, startTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -77,7 +77,7 @@ export default function OpeningStockPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
     const role = decodeSessionRole();
-    if (role === 'admin' || role === 'owner') setIsAdmin(true);
+    if (role === 'admin' || role === 'owner') startTransition(() => setIsAdmin(true));
     else router.replace('/inventory');
   }, [router]);
 
@@ -142,7 +142,9 @@ export default function OpeningStockPage() {
   }, [historyPageSize]);
 
   useEffect(() => {
-    if (isAdmin) void loadHistory();
+    startTransition(() => {
+      if (isAdmin) void loadHistory();
+    });
   }, [isAdmin, loadHistory]);
 
   const updateRow = (key: string, patch: Partial<OpeningRow>) => {

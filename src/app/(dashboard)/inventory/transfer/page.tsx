@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, startTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -99,8 +99,10 @@ export default function TransferPage() {
   useEffect(() => {
     const role = decodeSessionRole();
     if (role === 'admin' || role === 'owner') {
-      setIsAdmin(true);
-      setIsOwner(role === 'owner');
+      startTransition(() => {
+        setIsAdmin(true);
+        setIsOwner(role === 'owner');
+      });
     } else router.replace('/inventory');
   }, [router]);
 
@@ -156,7 +158,7 @@ export default function TransferPage() {
 
   useEffect(() => {
     if (Object.keys(batchRowMap).length === 0) return;
-    setKnownRows((prev) => ({ ...prev, ...batchRowMap }));
+    startTransition(() => setKnownRows((prev) => ({ ...prev, ...batchRowMap })));
   }, [batchRowMap]);
 
   const loadHistory = useCallback(async (targetPage = 1, targetSize = historyPageSize) => {
@@ -175,7 +177,9 @@ export default function TransferPage() {
   }, [historyPageSize]);
 
   useEffect(() => {
-    if (isAdmin) void loadHistory();
+    startTransition(() => {
+      if (isAdmin) void loadHistory();
+    });
   }, [isAdmin, loadHistory]);
 
   const readQty = (value?: string): number | null => {

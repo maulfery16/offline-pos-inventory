@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import {useCallback, useEffect, useState, startTransition } from 'react';
 import { apiFetch } from '@/core/auth/client';
 import type { PaginationMeta } from '@/shared/utils/pagination';
 
@@ -72,7 +72,9 @@ export function useBrands({
   }, [page, limit, debouncedSearch]);
 
   useEffect(() => {
-    void refetch();
+    startTransition(() => {
+      void refetch();
+    });
   }, [refetch]);
 
   return { brands, pagination, isLoading, error, refetch };

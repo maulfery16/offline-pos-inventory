@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, startTransition } from 'react';
 import { fetchPosCatalog } from '../catalogClient';
 import type { PosCatalog } from '../types';
 
@@ -53,7 +53,9 @@ export function usePosCatalog({
 
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal);
+    startTransition(() => {
+      void load(controller.signal);
+    });
     return () => controller.abort();
   }, [load]);
 

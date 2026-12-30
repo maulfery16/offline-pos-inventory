@@ -1,5 +1,5 @@
 'use client';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, startTransition } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@/shared/utils/zodResolver';
 import { toast } from 'sonner';
@@ -70,7 +70,9 @@ export default function BranchesPage() {
   }, [page, pageSize]);
 
   useEffect(() => {
-    void fetchBranches();
+    startTransition(() => {
+      void fetchBranches();
+    });
   }, [fetchBranches]);
 
   const onSubmit = handleSubmit(async (data) => {

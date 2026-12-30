@@ -1,6 +1,6 @@
 'use client';
 /** Feature: master-supplier */
-import { useState, useEffect, useCallback } from 'react';
+import {useState, useEffect, useCallback, startTransition } from 'react';
 import { apiFetch } from '@/core/auth/client';
 import type { SupplierRow, SortField } from '../types';
 
@@ -83,7 +83,9 @@ export function useSuppliers({
   }, [debouncedQ, page, pageSize, sort, order]);
 
   useEffect(() => {
-    void fetchSuppliers();
+    startTransition(() => {
+      void fetchSuppliers();
+    });
   }, [fetchSuppliers, tick]);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);

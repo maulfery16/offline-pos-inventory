@@ -1,7 +1,7 @@
 'use client';
 /** Feature: master-supplier */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, startTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowDown, ArrowUp, Loader2, Pencil, PlusCircle, Trash2, Truck } from 'lucide-react';
 
@@ -53,9 +53,9 @@ export default function SupplierPage() {
     if (role !== 'admin' && role !== 'owner') {
       router.replace('/');
     } else {
-      setIsAdmin(true);
+      startTransition(() => setIsAdmin(true));
     }
-    setRoleChecked(true);
+    startTransition(() => setRoleChecked(true));
   }, [router]);
 
   // --- List state -----------------------------------------------------------
